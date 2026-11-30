@@ -23,6 +23,7 @@ import {
   type VideoEntry,
   type YoutubePlaylist,
 } from '../utils/videoLibrary'
+import { videoCaptureHref } from '../utils/videoNotes'
 import {
   buildDailyMix,
   dueRewatches,
@@ -103,9 +104,19 @@ export function VideosPage() {
       return false
     }
   })
+  /** When watching on youtube.com, also open ExamPulse Capture in a new tab. */
+  const [openNotesTab, setOpenNotesTab] = useState(() => {
+    try {
+      const raw = localStorage.getItem('exampulse-yt-notes-tab')
+      return raw !== '0'
+    } catch {
+      return true
+    }
+  })
   /** One-shot: play this id in the embed even if preferExternal is on */
   const [forceEmbedId, setForceEmbedId] = useState<string | null>(null)
   const [logNudge, setLogNudge] = useState(false)
+  const [notesTabBlocked, setNotesTabBlocked] = useState<string | null>(null)
   const titleTouched = useRef(false)
   const activeRef = useRef<VideoEntry | null>(null)
   const watchRef = useRef<HTMLElement | null>(null)
@@ -130,10 +141,35 @@ export function VideosPage() {
     [videoLibrary],
   )
 
-  const openWatch = (id: string, opts?: { forceEmbed?: boolean }) => {
+  const toggleOpenNotesTab = (on: boolean) => {
+    setOpenNotesTab(on)
+    try {
+      localStorage.setItem('exampulse-yt-notes-tab', on ? '1' : '0')
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** Open Capture notes tab already linked to this YouTube id. */
+  const openLinkedNotesTab = (entry: VideoEntry, startSec?: number) => {
+    if (!entry.videoId) return null
+    const href = videoCaptureHref({
+      videoId: entry.videoId,
+      timestampSec: startSec && startSec > 5 ? startSec : undefined,
+      section: canonicalizeVideoSection(entry.section),
+    })
+    const win = window.open(href, `exampulse_notes_${entry.videoId}`, 'noopener,noreferrer')
+    return win
+  }
+
+  const openWatch = (
+    id: string,
+    opts?: { forceEmbed?: boolean; withNotesTab?: boolean },
+  ) => {
     setMenuId(null)
     setSeekRequest(null)
     setLogNudge(false)
+    setNotesTabBlocked(null)
     setLivePct(null)
     setLiveWatchedSec(null)
     setLiveDurationSec(null)
@@ -147,11 +183,25 @@ export function VideosPage() {
     setForceEmbedId(null)
     if (preferExternal && entry?.videoId) {
       const start = resumeStartSec(entry)
+      // Same user-gesture: open YouTube + linked notes Capture tab
       window.open(
         youtubeWatchUrl(entry.videoId, { startSec: start }),
         '_blank',
         'noopener,noreferrer',
       )
+      const wantNotes = opts?.withNotesTab ?? openNotesTab
+      if (wantNotes) {
+        const notesWin = openLinkedNotesTab(entry, start)
+        if (!notesWin) {
+          setNotesTabBlocked(
+            videoCaptureHref({
+              videoId: entry.videoId,
+              timestampSec: start > 5 ? start : undefined,
+              section: canonicalizeVideoSection(entry.section),
+            }),
+          )
+        }
+      }
       externalOpenedAt.current = Date.now()
       setActiveId(id) // keep panel open so user can log % when they return
       return
@@ -626,9 +676,10 @@ export function VideosPage() {
               <button
                 type="button"
                 className="btn primary"
-                onClick={() => openWatch(v.id)}
+                onClick={() => openWatch(v.id, { withNotesTab: true })}
+                title="Opens YouTube + a notes tab linked to this video"
               >
-                {v.pct > 0 && v.pct < 90 ? 'Resume' : 'Watch'}
+                {v.pct > 0 && v.pct < 90 ? 'Resume + notes' : 'Watch + notes'}
               </button>
             )}
             <button
@@ -788,8 +839,8 @@ export function VideosPage() {
           <h1>YouTube library</h1>
           {!active && (
             <p className="lede">
-              Add videos or playlists, link syllabus topics, and get smart Up
-              next while you watch.
+              Add videos or playlists. With “Open on YouTube” on, Watch opens
+              YouTube plus a linked Notes tab so you can jot while you watch.
             </p>
           )}
         </div>
@@ -837,6 +888,21 @@ export function VideosPage() {
           </button>
         </div>
       </header>
+
+      {!active && notesTabBlocked && (
+        <div className="yt-section-fix cardish" role="status">
+          <p>Notes tab was blocked by the browser. Open it here:</p>
+          <a
+            className="btn primary"
+            href={notesTabBlocked}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setNotesTabBlocked(null)}
+          >
+            Open linked notes tab
+          </a>
+        </div>
+      )}
 
       {!active && englishVocabCount > 0 && (
         <div className="yt-section-fix cardish" role="status">
@@ -1434,6 +1500,33 @@ export function VideosPage() {
                   in-app player)
                 </span>
               </label>
+              <label className="yt-external-toggle">
+                <input
+                  type="checkbox"
+                  checked={openNotesTab}
+                  onChange={(e) => toggleOpenNotesTab(e.target.checked)}
+                />
+                <span>
+                  Also open a Notes tab linked to this video (side-by-side with
+                  YouTube — write / paste screenshots there)
+                </span>
+              </label>
+              {notesTabBlocked && (
+                <div className="yt-section-fix cardish" role="status">
+                  <p>
+                    Browser blocked the notes tab. Open it once manually:
+                  </p>
+                  <a
+                    className="btn primary"
+                    href={notesTabBlocked}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setNotesTabBlocked(null)}
+                  >
+                    Open notes for this video
+                  </a>
+                </div>
+              )}
 
               <div className="yt-meta-facts" aria-label="Video metadata">
                 <span>

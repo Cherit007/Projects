@@ -112,11 +112,11 @@ export function VideoNotesCapturePage() {
           <p className="eyebrow">
             <Link to="/youtube">← YouTube library</Link>
           </p>
-          <h1>Capture note</h1>
+          <h1>Notes for this video</h1>
           <p className="lede">
-            Watch on youtube.com (to avoid in-app ads). Click your bookmarklet
-            or paste the link here, then save text / screenshots — tagged to the
-            same video in ExamPulse.
+            Keep this tab beside YouTube. The link below is already tied to the
+            video you opened — write notes and paste screenshots; they show up
+            on that video and in section notes in ExamPulse.
           </p>
         </div>
       </header>
