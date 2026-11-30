@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ExternalProgressLog } from '../components/ExternalProgressLog'
 import { TopicPicker } from '../components/TopicPicker'
+import { VideoNotebook } from '../components/VideoNotebook'
 import { VideoNotes } from '../components/VideoNotes'
 import { YouTubeProgressPlayer } from '../components/YouTubeProgressPlayer'
 import { TOPICS } from '../data/topics'
 import { useProgress } from '../hooks/useProgress'
+import { useVideoNotes } from '../hooks/useVideoNotes'
 import {
   PLAYBACK_RATES,
   VIDEO_SECTION_SUGGESTIONS,
@@ -39,15 +42,23 @@ export function VideosPage() {
     addVideos,
     updateVideo,
     removeVideo,
+    remapVideoSections,
+    reassignVideosSection,
     scheduleRewatch,
     addVideoQueue,
     updateVideoQueue,
     removeVideoQueue,
     reorderVideoQueue,
   } = useProgress()
+  const {
+    notesForVideo,
+    notesForSection,
+    addNote,
+    removeNote,
+  } = useVideoNotes()
 
   const [title, setTitle] = useState('')
-  const [section, setSection] = useState<string>(VIDEO_SECTION_SUGGESTIONS[0])
+  const [section, setSection] = useState<string>('GK Static')
   const [customSection, setCustomSection] = useState('')
   const [url, setUrl] = useState('')
   const [channel, setChannel] = useState('')
@@ -101,11 +112,23 @@ export function VideosPage() {
   const seekNonce = useRef(0)
   const externalOpenedAt = useRef<number | null>(null)
 
+  useEffect(() => {
+    remapVideoSections()
+  }, [remapVideoSections])
+
   const resumeStartSec = (entry: VideoEntry) => {
     if (entry.pct >= 90) return 0
     const sec = Math.floor(entry.watchedSec)
     return sec > 5 ? sec : 0
   }
+
+  const englishVocabCount = useMemo(
+    () =>
+      videoLibrary.filter(
+        (v) => canonicalizeVideoSection(v.section) === 'English · Vocab',
+      ).length,
+    [videoLibrary],
+  )
 
   const openWatch = (id: string, opts?: { forceEmbed?: boolean }) => {
     setMenuId(null)
@@ -675,6 +698,17 @@ export function VideosPage() {
                   window.setTimeout(() => jumpTo(sec), 400)
                 }}
               />
+              {v.videoId && (
+                <Link
+                  className="yt-action"
+                  to={`/youtube/capture?v=${v.videoId}&section=${encodeURIComponent(
+                    canonicalizeVideoSection(v.section),
+                  )}`}
+                  onClick={() => setMenuId(null)}
+                >
+                  Notebook / Capture
+                </Link>
+              )}
               <label className="yt-menu-section">
                 <span>Move to section</span>
                 <select
@@ -743,6 +777,10 @@ export function VideosPage() {
         : null
   const activeRate = normalizePlaybackRate(active?.playbackRate)
 
+  const activeNotebookNotes = active?.videoId
+    ? notesForVideo(active.videoId)
+    : []
+
   return (
     <div className={`videos-page yt-library${active ? ' is-watching' : ''}`}>
       <header className="section-head yt-page-head">
@@ -779,6 +817,17 @@ export function VideosPage() {
               )}
             </div>
           )}
+          <Link className="ghost" to="/youtube/capture">
+            Capture note
+          </Link>
+          <Link
+            className="ghost"
+            to={`/youtube/notes?section=${encodeURIComponent(
+              filter !== 'All' ? filter : 'GK Static',
+            )}`}
+          >
+            Section notes
+          </Link>
           <button
             type="button"
             className="btn primary"
@@ -788,6 +837,33 @@ export function VideosPage() {
           </button>
         </div>
       </header>
+
+      {!active && englishVocabCount > 0 && (
+        <div className="yt-section-fix cardish" role="status">
+          <p>
+            <strong>{englishVocabCount}</strong> video
+            {englishVocabCount === 1 ? '' : 's'} are under{' '}
+            <strong>English · Vocab</strong>. If those are your GK / Polity
+            links (section was meant to be “gk static”), move them in one click:
+          </p>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => {
+              const n = reassignVideosSection('English · Vocab', 'GK Static')
+              setFilter('GK Static')
+              setSection('GK Static')
+              setError(
+                n
+                  ? `Moved ${n} video${n === 1 ? '' : 's'} to GK Static.`
+                  : 'Nothing to move.',
+              )
+            }}
+          >
+            Move English · Vocab → GK Static
+          </button>
+        </div>
+      )}
 
       {composerOpen && (
         <section className="video-composer" aria-label="Add to YouTube library">
@@ -1445,6 +1521,41 @@ export function VideosPage() {
                 onSave={(n) => updateVideo(active.id, { notes: n })}
                 onJump={jumpTo}
               />
+
+              {active.videoId && (
+                <VideoNotebook
+                  videoId={active.videoId}
+                  section={canonicalizeVideoSection(active.section)}
+                  libraryVideoId={active.id}
+                  title={active.title}
+                  notes={activeNotebookNotes}
+                  preferExternal={preferExternal}
+                  onAdd={addNote}
+                  onRemove={removeNote}
+                />
+              )}
+
+              <div className="yt-watch-actions" style={{ marginTop: '0.75rem' }}>
+                <Link
+                  className="yt-action"
+                  to={`/youtube/capture?v=${active.videoId ?? ''}&section=${encodeURIComponent(
+                    canonicalizeVideoSection(active.section),
+                  )}`}
+                >
+                  Open Capture
+                </Link>
+                <Link
+                  className="yt-action"
+                  to={`/youtube/notes?section=${encodeURIComponent(
+                    canonicalizeVideoSection(active.section),
+                  )}`}
+                >
+                  Section notes (
+                  {notesForSection(canonicalizeVideoSection(active.section))
+                    .length}
+                  )
+                </Link>
+              </div>
             </div>
           </div>
 
@@ -1609,6 +1720,12 @@ export function VideosPage() {
               <h2 className="roadmap-section-title">{sec}</h2>
               <span className="muted-line">
                 {items.filter((v) => v.pct >= 90).length}/{items.length} done
+                {' · '}
+                <Link
+                  to={`/youtube/notes?section=${encodeURIComponent(sec)}`}
+                >
+                  Notes ({notesForSection(sec).length})
+                </Link>
               </span>
             </div>
             <div className="yt-grid">{items.map((v) => renderThumbCard(v))}</div>

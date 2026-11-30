@@ -25,6 +25,7 @@ const SECTION_FAMILIES: string[][] = [
   ['Reasoning · Puzzles', 'Reasoning · Misc'],
   [
     'GA / Current Affairs',
+    'GK Static',
     'GA · Polity',
     'GA · History',
     'GA · Geography',

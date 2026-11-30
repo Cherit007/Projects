@@ -22,6 +22,8 @@ import { PracticePage } from './pages/PracticePage'
 import { RoadmapPage } from './pages/RoadmapPage'
 import { TopicsPage } from './pages/TopicsPage'
 import { VideosPage } from './pages/VideosPage'
+import { VideoNotesCapturePage } from './pages/VideoNotesCapturePage'
+import { VideoSectionNotesPage } from './pages/VideoSectionNotesPage'
 import './App.css'
 
 const useHashRouter = import.meta.env.BASE_URL.includes('/Projects/exam-tracker')
@@ -43,6 +45,8 @@ function routes() {
         { path: 'pdf', Component: PdfStudyPage },
         { path: 'pdf/:docId', Component: PdfReaderPage },
         { path: 'youtube', Component: VideosPage },
+        { path: 'youtube/capture', Component: VideoNotesCapturePage },
+        { path: 'youtube/notes', Component: VideoSectionNotesPage },
         { path: 'videos', element: <Navigate to="/youtube" replace /> },
         { path: 'group/:groupId', Component: GroupPage },
         { path: '*', element: <Navigate to="/" replace /> },
@@ -72,6 +76,8 @@ function BrowserApp() {
           <Route path="pdf" element={<PdfStudyPage />} />
           <Route path="pdf/:docId" element={<PdfReaderPage />} />
           <Route path="youtube" element={<VideosPage />} />
+          <Route path="youtube/capture" element={<VideoNotesCapturePage />} />
+          <Route path="youtube/notes" element={<VideoSectionNotesPage />} />
           <Route path="videos" element={<Navigate to="/youtube" replace />} />
           <Route path="group/:groupId" element={<GroupPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

@@ -539,6 +539,7 @@ export const VIDEO_SECTION_SUGGESTIONS = [
   'Reasoning · Puzzles',
   'Reasoning · Misc',
   'GA / Current Affairs',
+  'GK Static',
   'GA · Polity',
   'GA · History',
   'GA · Geography',
@@ -552,12 +553,10 @@ export const VIDEO_SECTION_SUGGESTIONS = [
 export function canonicalizeVideoSection(raw: string): string {
   const t = raw.trim().replace(/\s+/g, ' ')
   if (!t) return 'General'
-  const lower = t.toLowerCase()
+  const lower = t.toLowerCase().replace(/[·–—_/]+/g, ' ').replace(/\s+/g, ' ')
   const aliases: Record<string, string> = {
     polity: 'GA · Polity',
     'ga polity': 'GA · Polity',
-    'ga - polity': 'GA · Polity',
-    'ga – polity': 'GA · Polity',
     'indian polity': 'GA · Polity',
     history: 'GA · History',
     'ga history': 'GA · History',
@@ -566,11 +565,22 @@ export function canonicalizeVideoSection(raw: string): string {
     economy: 'GA · Economy',
     'ga economy': 'GA · Economy',
     'current affairs': 'GA / Current Affairs',
+    'ga current affairs': 'GA / Current Affairs',
     ga: 'GA / Current Affairs',
+    // User-facing label for Lucent / static GK (incl. polity packs)
+    'gk static': 'GK Static',
+    gkstatic: 'GK Static',
+    'static gk': 'GK Static',
+    'gk-static': 'GK Static',
+    'g.k. static': 'GK Static',
+    'g k static': 'GK Static',
+    gk: 'GK Static',
+    'static general knowledge': 'GK Static',
   }
   if (aliases[lower]) return aliases[lower]
-  const known = VIDEO_SECTION_SUGGESTIONS.find(
-    (s) => s.toLowerCase() === lower,
-  )
+  const known = VIDEO_SECTION_SUGGESTIONS.find((s) => {
+    const n = s.toLowerCase().replace(/[·–—_/]+/g, ' ').replace(/\s+/g, ' ')
+    return n === lower
+  })
   return known ?? t
 }

@@ -13,6 +13,7 @@ import type { ExamGroup } from '../utils/examGroups'
 import { normalizeExamGroups } from '../utils/examGroups'
 import type { VideoEntry } from '../utils/videoLibrary'
 import {
+  canonicalizeVideoSection,
   normalizeVideoEntries,
   parseYouTubeId,
 } from '../utils/videoLibrary'
@@ -795,6 +796,37 @@ export function useProgress() {
     })
   }, [])
 
+  /** Persist canonical section labels (e.g. "gk static" → "GK Static"). */
+  const remapVideoSections = useCallback(() => {
+    let changed = 0
+    const next = memoryCache.videoLibrary.map((v) => {
+      const sec = canonicalizeVideoSection(v.section)
+      if (sec === v.section) return v
+      changed += 1
+      return { ...v, section: sec, updatedAt: new Date().toISOString() }
+    })
+    if (changed) persist({ ...memoryCache, videoLibrary: next })
+    return changed
+  }, [])
+
+  /** Move every video currently in `fromSection` into `toSection`. */
+  const reassignVideosSection = useCallback(
+    (fromSection: string, toSection: string) => {
+      const from = canonicalizeVideoSection(fromSection)
+      const to = canonicalizeVideoSection(toSection)
+      if (!from || !to || from === to) return 0
+      let changed = 0
+      const next = memoryCache.videoLibrary.map((v) => {
+        if (canonicalizeVideoSection(v.section) !== from) return v
+        changed += 1
+        return { ...v, section: to, updatedAt: new Date().toISOString() }
+      })
+      if (changed) persist({ ...memoryCache, videoLibrary: next })
+      return changed
+    },
+    [],
+  )
+
   const scheduleRewatch = useCallback((id: string) => {
     const v = memoryCache.videoLibrary.find((x) => x.id === id)
     if (!v) return
@@ -1043,6 +1075,8 @@ export function useProgress() {
     addVideos,
     updateVideo,
     removeVideo,
+    remapVideoSections,
+    reassignVideosSection,
     scheduleRewatch,
     addVideoQueue,
     updateVideoQueue,
