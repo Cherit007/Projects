@@ -10180,3 +10180,76 @@ html.notes-pad-active .footer {
   color: var(--an-accent, #0a7c66);
   flex-shrink: 0;
 }
+
+/* Live formatted paper (edit vs preview) */
+.an-pad-edit-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0.1rem 0 0.35rem;
+}
+
+.an-pad-live-preview {
+  padding: 0.45rem 0.55rem 0.55rem;
+  border-radius: 8px;
+  background: rgba(10, 124, 102, 0.05);
+  border: 1px solid rgba(10, 124, 102, 0.12);
+}
+
+.an-pad-live-label {
+  display: block;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--an-accent, #0a7c66);
+  margin-bottom: 0.25rem;
+  font-family: 'Nunito', sans-serif;
+}
+
+.an-pad-live-rich {
+  pointer-events: none;
+}
+
+.an-pad-rich-hit {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 0.15rem 0 0.35rem;
+  cursor: text;
+  font: inherit;
+  color: inherit;
+  border-radius: 6px;
+}
+
+.an-pad-rich-hit:hover {
+  background: rgba(10, 124, 102, 0.04);
+}
+
+.an-pad-rich-hit.title .an-rich-h,
+.an-pad-rich-hit.title .an-rich-p {
+  font-size: calc(1.45rem * var(--an-type-scale, 1));
+  font-weight: 800;
+  line-height: 1.28;
+}
+
+.an-pad-rich-hit.empty {
+  min-height: 2.4rem;
+}
+
+.an-pad-rich-placeholder {
+  color: #c4c4c8;
+  font-weight: 560;
+  font-size: calc(1.05rem * var(--an-type-scale, 1));
+}
+
+.an-pad-rich-hit.title .an-pad-rich-placeholder {
+  font-size: calc(1.45rem * var(--an-type-scale, 1));
+  font-weight: 800;
+}
+
+.an-pad-paper-rich {
+  width: 100%;
+}
