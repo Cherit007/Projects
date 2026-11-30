@@ -179,14 +179,25 @@ function TapeMark({ text }: { text: string }) {
 
 function inline(raw: string, tape: boolean): ReactNode[] {
   const parts: ReactNode[] = []
-  const re = /(\*\*[^*]+\*\*|\*[^*]+\*|==[^=]+==)/g
+  // Font spans first, then bold / italic / cloze
+  const re =
+    /(<span\s+class="an-fs-(s|m|l|xl)">[\s\S]*?<\/span>|\*\*[^*]+\*\*|\*[^*]+\*|==[^=]+==)/g
   let last = 0
   let m: RegExpExecArray | null
   let k = 0
   while ((m = re.exec(raw))) {
     if (m.index > last) parts.push(raw.slice(last, m.index))
     const token = m[0]
-    if (token.startsWith('**')) {
+    const span = token.match(
+      /^<span\s+class="an-fs-(s|m|l|xl)">([\s\S]*?)<\/span>$/,
+    )
+    if (span) {
+      parts.push(
+        <span key={k++} className={`an-fs-${span[1]}`}>
+          {inline(span[2], tape)}
+        </span>,
+      )
+    } else if (token.startsWith('**')) {
       parts.push(<strong key={k++}>{token.slice(2, -2)}</strong>)
     } else if (token.startsWith('==')) {
       const inner = token.slice(2, -2)

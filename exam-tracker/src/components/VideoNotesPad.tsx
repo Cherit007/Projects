@@ -676,9 +676,23 @@ export function VideoNotesPad({
     setCoverOpen(true)
   }
 
+  /** Pull latest WYSIWYG DOM → markdown so Done never saves a stale React copy. */
+  const flushEditorBlocks = useCallback((): VideoNoteBlock[] => {
+    return blocks.map((b) => {
+      if (b.type !== 'text') return b
+      const handle = editorRefs.current.get(b.id)
+      if (!handle) return b
+      const text = handle.getMarkdown()
+      return text === b.text ? b : { ...b, text }
+    })
+  }, [blocks])
+
   const save = useCallback(
     async (opts?: { silent?: boolean }) => {
-      if (!blocksHaveContent(blocks) || busyRef.current) return
+      const flushed = flushEditorBlocks()
+      if (!blocksHaveContent(flushed) || busyRef.current) return
+      // Sync React state to DOM so remounts don't wipe the flush
+      setBlocks(flushed)
       busyRef.current = true
       // Silent/close saves must not flip the UI into busy "…" mode
       if (!opts?.silent) setBusy(true)
@@ -691,7 +705,7 @@ export function VideoNotesPad({
         let saved: VideoNoteEntry
         if (editingId) {
           saved = await onUpdate(editingId, {
-            blocks,
+            blocks: flushed,
             timestampSec: ts,
             section,
             topicIds: tags,
@@ -703,7 +717,7 @@ export function VideoNotesPad({
             section,
             libraryVideoId: row.id,
             timestampSec: ts,
-            blocks,
+            blocks: flushed,
             topicIds: tags,
             fontPreset,
           })
@@ -716,23 +730,24 @@ export function VideoNotesPad({
             : timeDraft
         setEditingId(saved.id)
         if (opts?.silent) {
-          // Keep in-memory blocks so caret/scroll/edit mode stay put
+          // Keep flushed blocks in memory; don't remount from IDB
           setLastSavedSig(
             JSON.stringify({
-              blocks,
+              blocks: flushed,
               topicIds,
               fontPreset,
               timeDraft,
             }),
           )
         } else {
-          const nextBlocks = cloneNoteBlocks(saved)
-          setBlocks(nextBlocks)
+          // Prefer what we just wrote (flushed) over a remount that can
+          // re-parse and drop list structure while the editor is settling.
+          setBlocks(flushed)
           setTopicIds(nextTopics)
           if (saved.fontPreset) setFontPreset(saved.fontPreset)
           setLastSavedSig(
             JSON.stringify({
-              blocks: nextBlocks,
+              blocks: flushed,
               topicIds: nextTopics,
               fontPreset: nextFont,
               timeDraft: nextTime,
@@ -753,7 +768,7 @@ export function VideoNotesPad({
       }
     },
     [
-      blocks,
+      flushEditorBlocks,
       editingId,
       fontPreset,
       libraryVideoId,
@@ -1144,10 +1159,35 @@ export function VideoNotesPad({
             <button
               type="button"
               className="an-pad-icon-btn"
-              title="Smaller text"
-              onClick={() => bumpType(-0.1)}
+              title="Smaller selected text"
+              onMouseDown={(e) => {
+                e.preventDefault()
+                withActiveEditor((h) => h.apply('fontSmaller'))
+              }}
             >
               A−
+            </button>
+            <button
+              type="button"
+              className="an-pad-icon-btn"
+              title="Larger selected text"
+              onMouseDown={(e) => {
+                e.preventDefault()
+                withActiveEditor((h) => h.apply('fontLarger'))
+              }}
+            >
+              A+
+            </button>
+            <span className="an-pad-type-sep" aria-hidden>
+              |
+            </span>
+            <button
+              type="button"
+              className="an-pad-icon-btn"
+              title="Zoom paper out"
+              onClick={() => bumpType(-0.1)}
+            >
+              −
             </button>
             <span className="an-pad-type-pct" aria-live="polite">
               {Math.round(typeScale * 100)}%
@@ -1155,10 +1195,10 @@ export function VideoNotesPad({
             <button
               type="button"
               className="an-pad-icon-btn"
-              title="Larger text"
+              title="Zoom paper in"
               onClick={() => bumpType(0.1)}
             >
-              A+
+              +
             </button>
             <button
               type="button"
@@ -1511,6 +1551,26 @@ export function VideoNotesPad({
             onClick={() => withActiveEditor((h) => h.apply('bold'))}
           >
             <strong>B</strong>
+          </button>
+          <button
+            type="button"
+            title="Smaller selected text"
+            onMouseDown={(e) => {
+              e.preventDefault()
+              withActiveEditor((h) => h.apply('fontSmaller'))
+            }}
+          >
+            A−
+          </button>
+          <button
+            type="button"
+            title="Larger selected text"
+            onMouseDown={(e) => {
+              e.preventDefault()
+              withActiveEditor((h) => h.apply('fontLarger'))
+            }}
+          >
+            A+
           </button>
           <button
             type="button"
