@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  blocksHaveContent,
+  blocksToBody,
+  blocksToImages,
   newNoteId,
+  type VideoNoteBlock,
   type VideoNoteEntry,
   type VideoNoteImage,
 } from '../utils/videoNotes'
@@ -43,31 +47,77 @@ export function useVideoNotes() {
     async (input: {
       videoId: string
       section: string
-      body: string
+      body?: string
       libraryVideoId?: string
       timestampSec?: number
       images?: VideoNoteImage[]
+      blocks?: VideoNoteBlock[]
     }) => {
       const now = new Date().toISOString()
+      const blocks = input.blocks
+      const body = blocks ? blocksToBody(blocks) : (input.body ?? '').trim()
+      const images = blocks ? blocksToImages(blocks) : (input.images ?? [])
+      if (blocks ? !blocksHaveContent(blocks) : !body && !images.length) {
+        throw new Error('Add some text or a screenshot.')
+      }
       const note: VideoNoteEntry = {
         id: newNoteId(),
         videoId: input.videoId,
         libraryVideoId: input.libraryVideoId,
         section: canonicalizeVideoSection(input.section),
-        body: input.body.trim(),
+        body,
         timestampSec: input.timestampSec,
-        images: input.images ?? [],
+        images,
+        blocks: blocks ?? undefined,
         createdAt: now,
         updatedAt: now,
-      }
-      if (!note.body && !note.images.length) {
-        throw new Error('Add some text or a screenshot.')
       }
       await putVideoNote(note)
       setNotes((prev) => [note, ...prev])
       return note
     },
     [],
+  )
+
+  const updateNote = useCallback(
+    async (
+      id: string,
+      patch: {
+        body?: string
+        images?: VideoNoteImage[]
+        blocks?: VideoNoteBlock[]
+        timestampSec?: number
+        section?: string
+      },
+    ) => {
+      const existing = notes.find((n) => n.id === id)
+      if (!existing) throw new Error('Note not found')
+      const blocks = patch.blocks
+      const next: VideoNoteEntry = {
+        ...existing,
+        ...patch,
+        body: blocks ? blocksToBody(blocks) : (patch.body ?? existing.body),
+        images: blocks
+          ? blocksToImages(blocks)
+          : (patch.images ?? existing.images),
+        blocks: blocks ?? patch.blocks ?? existing.blocks,
+        section: patch.section
+          ? canonicalizeVideoSection(patch.section)
+          : existing.section,
+        updatedAt: new Date().toISOString(),
+      }
+      if (
+        next.blocks
+          ? !blocksHaveContent(next.blocks)
+          : !next.body.trim() && !next.images.length
+      ) {
+        throw new Error('Add some text or a screenshot.')
+      }
+      await putVideoNote(next)
+      setNotes((prev) => prev.map((n) => (n.id === id ? next : n)))
+      return next
+    },
+    [notes],
   )
 
   const removeNote = useCallback(async (id: string) => {
@@ -94,6 +144,7 @@ export function useVideoNotes() {
     notes,
     refresh,
     addNote,
+    updateNote,
     removeNote,
     notesForVideo,
     notesForSection,

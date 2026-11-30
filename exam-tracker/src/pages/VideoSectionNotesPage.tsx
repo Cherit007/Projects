@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { NoteBlocksRead } from '../components/NoteRichText'
 import { useProgress } from '../hooks/useProgress'
 import { useVideoNotes } from '../hooks/useVideoNotes'
 import {
@@ -7,7 +8,7 @@ import {
   youtubeThumbnailUrl,
   youtubeWatchUrl,
 } from '../utils/videoLibrary'
-import { formatNoteClock } from '../utils/videoNotes'
+import { formatNoteClock, noteBlocks } from '../utils/videoNotes'
 
 /** Rollup of all notebook entries for one YouTube section (e.g. GK Static). */
 export function VideoSectionNotesPage() {
@@ -162,21 +163,7 @@ export function VideoSectionNotesPage() {
                       </a>
                     )}
                   </header>
-                  {n.body ? <p>{n.body}</p> : null}
-                  {n.images.length > 0 && (
-                    <div className="yt-notebook-imgs">
-                      {n.images.map((img) => (
-                        <a
-                          key={img.id}
-                          href={img.dataUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          <img src={img.dataUrl} alt="" />
-                        </a>
-                      ))}
-                    </div>
-                  )}
+                  <NoteBlocksRead blocks={noteBlocks(n)} />
                 </li>
               ))}
             </ul>

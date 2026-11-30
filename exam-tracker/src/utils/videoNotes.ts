@@ -7,6 +7,11 @@ export type VideoNoteImage = {
   createdAt: string
 }
 
+/** Interleaved Apple Notes–style blocks: text, then pic, then notes under it… */
+export type VideoNoteBlock =
+  | { id: string; type: 'text'; text: string }
+  | { id: string; type: 'image'; image: VideoNoteImage }
+
 export type VideoNoteEntry = {
   id: string
   /** YouTube 11-char id — primary join key */
@@ -19,12 +24,145 @@ export type VideoNoteEntry = {
   /** Optional clip time in seconds */
   timestampSec?: number
   images: VideoNoteImage[]
+  /** Preferred document shape; body/images kept for older readers */
+  blocks?: VideoNoteBlock[]
   createdAt: string
   updatedAt: string
 }
 
 export function newNoteId(prefix = 'vn'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36)}`
+}
+
+export function emptyTextBlock(text = ''): VideoNoteBlock {
+  return { id: newNoteId('blk'), type: 'text', text }
+}
+
+export function imageBlock(image: VideoNoteImage): VideoNoteBlock {
+  return { id: newNoteId('blk'), type: 'image', image }
+}
+
+/** Fresh draft: one empty text block ready to type. */
+export function emptyDraftBlocks(): VideoNoteBlock[] {
+  return [emptyTextBlock()]
+}
+
+/** Resolve blocks for display/edit; migrates legacy body + trailing images. */
+export function noteBlocks(note: VideoNoteEntry): VideoNoteBlock[] {
+  if (note.blocks && note.blocks.length > 0) return note.blocks
+  const out: VideoNoteBlock[] = []
+  if (note.body.trim()) out.push(emptyTextBlock(note.body))
+  for (const image of note.images) {
+    out.push(imageBlock(image))
+  }
+  return out.length ? out : emptyDraftBlocks()
+}
+
+export function blocksToBody(blocks: VideoNoteBlock[]): string {
+  return blocks
+    .filter((b): b is Extract<VideoNoteBlock, { type: 'text' }> => b.type === 'text')
+    .map((b) => b.text)
+    .join('\n\n')
+    .trim()
+}
+
+export function blocksToImages(blocks: VideoNoteBlock[]): VideoNoteImage[] {
+  return blocks
+    .filter(
+      (b): b is Extract<VideoNoteBlock, { type: 'image' }> => b.type === 'image',
+    )
+    .map((b) => b.image)
+}
+
+export function noteTitle(note: VideoNoteEntry): string {
+  const first = noteBlocks(note).find(
+    (b) => b.type === 'text' && b.text.trim(),
+  )
+  if (first && first.type === 'text') {
+    const line = first.text
+      .trim()
+      .split('\n')[0]
+      ?.replace(/^#\s+/, '')
+      .replace(/\*\*/g, '')
+      .replace(/==([^=]+)==/g, '$1')
+      .slice(0, 72)
+    if (line) return line
+  }
+  return note.images.length || noteBlocks(note).some((b) => b.type === 'image')
+    ? 'Photo note'
+    : 'Untitled'
+}
+
+export function blocksHaveContent(blocks: VideoNoteBlock[]): boolean {
+  return blocks.some((b) =>
+    b.type === 'image' ? true : b.text.trim().length > 0,
+  )
+}
+
+/**
+ * Insert a screenshot after the active text block, with a fresh text block
+ * underneath for notes about that image (Apple Notes study flow).
+ */
+export function insertImageAfterText(
+  blocks: VideoNoteBlock[],
+  textBlockId: string | null,
+  images: VideoNoteImage[],
+): { blocks: VideoNoteBlock[]; focusTextId: string } {
+  if (!images.length) {
+    return {
+      blocks,
+      focusTextId: textBlockId || (blocks.find((b) => b.type === 'text')?.id ?? ''),
+    }
+  }
+  const imgBlocks = images.map(imageBlock)
+  const under = emptyTextBlock()
+  const idx = textBlockId
+    ? blocks.findIndex((b) => b.id === textBlockId)
+    : blocks.length - 1
+  const at = idx >= 0 ? idx + 1 : blocks.length
+  const next = [
+    ...blocks.slice(0, at),
+    ...imgBlocks,
+    under,
+    ...blocks.slice(at),
+  ]
+  return { blocks: next, focusTextId: under.id }
+}
+
+/** Wrap selected textarea text, or insert marker pair at caret. */
+export function wrapTextareaSelection(
+  el: HTMLTextAreaElement,
+  before: string,
+  after = before,
+): string {
+  const start = el.selectionStart
+  const end = el.selectionEnd
+  const value = el.value
+  const selected = value.slice(start, end) || 'text'
+  const next =
+    value.slice(0, start) + before + selected + after + value.slice(end)
+  const caret = start + before.length + selected.length + after.length
+  requestAnimationFrame(() => {
+    el.focus()
+    el.setSelectionRange(caret, caret)
+  })
+  return next
+}
+
+export function prefixTextareaLine(
+  el: HTMLTextAreaElement,
+  prefix: string,
+): string {
+  const start = el.selectionStart
+  const value = el.value
+  const lineStart = value.lastIndexOf('\n', start - 1) + 1
+  const next = value.slice(0, lineStart) + prefix + value.slice(lineStart)
+  const caret = start + prefix.length
+  requestAnimationFrame(() => {
+    el.focus()
+    el.setSelectionRange(caret, caret)
+  })
+  return next
 }
 
 export function formatNoteClock(sec: number): string {
@@ -97,10 +235,10 @@ export function videoCaptureHref(opts: {
  * on top of / beside the YouTube player.
  */
 export function openNotesPadWindow(href: string, videoId: string): Window | null {
-  const width = Math.min(440, Math.max(360, Math.round(window.screen.availWidth * 0.28)))
-  const height = Math.min(860, Math.max(560, Math.round(window.screen.availHeight * 0.88)))
-  const left = Math.max(0, window.screen.availWidth - width - 24)
-  const top = Math.max(24, Math.round((window.screen.availHeight - height) / 2))
+  const width = Math.min(480, Math.max(380, Math.round(window.screen.availWidth * 0.3)))
+  const height = Math.min(920, Math.max(620, Math.round(window.screen.availHeight * 0.9)))
+  const left = Math.max(0, window.screen.availWidth - width - 16)
+  const top = Math.max(12, Math.round((window.screen.availHeight - height) / 2))
   const features = [
     `width=${width}`,
     `height=${height}`,
@@ -126,10 +264,10 @@ export function buildCaptureBookmarklet(): string {
     'var t=(u.match(/[?&](?:t|start)=(\\d+)/)||[])[1]||"";',
     'var q="v="+m[1]+(t?"&t="+t:"");',
     `var dest=${JSON.stringify(base)}+${JSON.stringify(prefix)}+q+"&pad=1";`,
-    'var w=Math.min(440,Math.max(360,Math.round(screen.availWidth*0.28)));',
-    'var h=Math.min(860,Math.max(560,Math.round(screen.availHeight*0.88)));',
-    'var l=Math.max(0,screen.availWidth-w-24);',
-    'var t=Math.max(24,Math.round((screen.availHeight-h)/2));',
+    'var w=Math.min(480,Math.max(380,Math.round(screen.availWidth*0.3)));',
+    'var h=Math.min(920,Math.max(620,Math.round(screen.availHeight*0.9)));',
+    'var l=Math.max(0,screen.availWidth-w-16);',
+    'var t=Math.max(12,Math.round((screen.availHeight-h)/2));',
     "window.open(dest,'exampulse_notes_pad_'+m[1],'width='+w+',height='+h+',left='+l+',top='+t+',popup=yes,resizable=yes,scrollbars=yes');",
     '})();',
   ].join('')

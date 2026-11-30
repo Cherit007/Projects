@@ -1,5 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+} from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { NoteBlocksRead } from '../components/NoteRichText'
 import { useProgress } from '../hooks/useProgress'
 import { useVideoNotes } from '../hooks/useVideoNotes'
 import {
@@ -10,10 +17,18 @@ import {
   youtubeWatchUrl,
 } from '../utils/videoLibrary'
 import {
+  blocksHaveContent,
   buildCaptureBookmarklet,
   compressNoteImageFile,
+  emptyDraftBlocks,
   formatNoteClock,
+  insertImageAfterText,
   newNoteId,
+  noteBlocks,
+  noteTitle,
+  prefixTextareaLine,
+  wrapTextareaSelection,
+  type VideoNoteBlock,
   type VideoNoteImage,
 } from '../utils/videoNotes'
 
@@ -25,21 +40,23 @@ export function VideoNotesCapturePage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const { videoLibrary, addVideo, updateVideo } = useProgress()
-  const { ready, notesForVideo, addNote, removeNote } = useVideoNotes()
+  const { ready, notesForVideo, addNote, updateNote, removeNote } =
+    useVideoNotes()
 
   const pad = params.get('pad') === '1'
   const [urlDraft, setUrlDraft] = useState('')
   const [section, setSection] = useState('GK Static')
   const [lookup, setLookup] = useState('')
   const [bookmarkCopied, setBookmarkCopied] = useState(false)
-  const [body, setBody] = useState('')
+  const [blocks, setBlocks] = useState<VideoNoteBlock[]>(() => emptyDraftBlocks())
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [timeDraft, setTimeDraft] = useState('')
-  const [images, setImages] = useState<VideoNoteImage[]>([])
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [activeTextId, setActiveTextId] = useState<string | null>(null)
+  const [focusTextId, setFocusTextId] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-  const editorRef = useRef<HTMLTextAreaElement>(null)
+  const textRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map())
 
   const paramV = params.get('v') || ''
   const paramT = params.get('t')
@@ -51,11 +68,19 @@ export function VideoNotesCapturePage() {
   }, [paramV, paramSection])
 
   useEffect(() => {
-    if (pad) {
-      document.title = 'Notes'
-      window.setTimeout(() => editorRef.current?.focus(), 120)
-    }
+    if (pad) document.title = 'Notes'
   }, [pad])
+
+  useEffect(() => {
+    if (!focusTextId) return
+    const el = textRefs.current.get(focusTextId)
+    if (el) {
+      el.focus()
+      const len = el.value.length
+      el.setSelectionRange(len, len)
+    }
+    setFocusTextId(null)
+  }, [focusTextId, blocks])
 
   const videoId = useMemo(
     () =>
@@ -120,8 +145,19 @@ export function VideoNotesCapturePage() {
   }, [videoLibrary, section])
 
   const videoNotes = videoId ? notesForVideo(videoId) : []
-  const selected =
-    videoNotes.find((n) => n.id === selectedId) ?? videoNotes[0] ?? null
+
+  const setText = (id: string, text: string) => {
+    setBlocks((prev) =>
+      prev.map((b) => (b.id === id && b.type === 'text' ? { ...b, text } : b)),
+    )
+  }
+
+  const removeBlock = (id: string) => {
+    setBlocks((prev) => {
+      const next = prev.filter((b) => b.id !== id)
+      return next.length ? next : emptyDraftBlocks()
+    })
+  }
 
   const addFiles = async (files: FileList | File[] | null) => {
     if (!files) return
@@ -136,7 +172,13 @@ export function VideoNotesCapturePage() {
           createdAt: new Date().toISOString(),
         })
       }
-      if (next.length) setImages((prev) => [...prev, ...next].slice(0, 8))
+      if (!next.length) return
+      setBlocks((prev) => {
+        const result = insertImageAfterText(prev, activeTextId, next)
+        setFocusTextId(result.focusTextId)
+        setActiveTextId(result.focusTextId)
+        return result.blocks
+      })
     } catch {
       setMsg('Could not read that image.')
     }
@@ -168,31 +210,76 @@ export function VideoNotesCapturePage() {
     return h * 3600 + Number(m[2]) * 60 + Number(m[3])
   }
 
+  const resetDraft = () => {
+    const fresh = emptyDraftBlocks()
+    setBlocks(fresh)
+    setEditingId(null)
+    setActiveTextId(fresh[0]?.id ?? null)
+    setFocusTextId(fresh[0]?.id ?? null)
+    setTimeDraft(
+      timestampSec != null ? formatNoteClock(timestampSec) : '',
+    )
+  }
+
   const save = async () => {
     if (!videoId) return
     setBusy(true)
     setMsg('')
     try {
       const row = await ensureLibraryRow()
-      const note = await addNote({
+      const payload = {
         videoId,
         section: canonicalizeVideoSection(section),
         libraryVideoId: row.id,
-        body,
         timestampSec: parseTime(timeDraft) ?? timestampSec,
-        images,
-      })
-      setBody('')
-      setImages([])
-      setSelectedId(note.id)
-      setMsg('Saved')
-      window.setTimeout(() => setMsg(''), 1200)
-      editorRef.current?.focus()
+        blocks,
+      }
+      if (editingId) {
+        await updateNote(editingId, {
+          blocks,
+          timestampSec: payload.timestampSec,
+          section: payload.section,
+        })
+      } else {
+        await addNote(payload)
+      }
+      resetDraft()
+      setMsg(editingId ? 'Updated' : 'Saved')
+      window.setTimeout(() => setMsg(''), 1400)
     } catch (e) {
       setMsg(e instanceof Error ? e.message : 'Save failed')
     } finally {
       setBusy(false)
     }
+  }
+
+  const loadNote = (id: string) => {
+    const note = videoNotes.find((n) => n.id === id)
+    if (!note) return
+    const blocksCopy = noteBlocks(note).map((b) =>
+      b.type === 'text'
+        ? { ...b, text: b.text }
+        : { ...b, image: { ...b.image } },
+    )
+    setBlocks(blocksCopy)
+    setEditingId(note.id)
+    setTimeDraft(
+      note.timestampSec != null ? formatNoteClock(note.timestampSec) : '',
+    )
+    const firstText = blocksCopy.find((b) => b.type === 'text')
+    setActiveTextId(firstText?.id ?? null)
+    setFocusTextId(firstText?.id ?? null)
+    setMsg('Editing')
+  }
+
+  const withActiveTextarea = (
+    apply: (el: HTMLTextAreaElement) => string,
+  ) => {
+    const id = activeTextId
+    if (!id) return
+    const el = textRefs.current.get(id)
+    if (!el) return
+    setText(id, apply(el))
   }
 
   const copyBookmarklet = async () => {
@@ -206,8 +293,12 @@ export function VideoNotesCapturePage() {
   }
 
   const folderTitle =
-    libraryHit?.title ||
-    (videoId ? 'New note' : 'Notes')
+    libraryHit?.title || (videoId ? 'New note' : 'Notes')
+
+  const autoSize = (el: HTMLTextAreaElement) => {
+    el.style.height = 'auto'
+    el.style.height = `${Math.max(72, el.scrollHeight)}px`
+  }
 
   if (pad) {
     return (
@@ -216,7 +307,7 @@ export function VideoNotesCapturePage() {
           <div className="an-pad-folder">
             <span className="an-pad-dot" aria-hidden />
             <div>
-              <strong>{folderTitle}</strong>
+              <strong title={folderTitle}>{folderTitle}</strong>
               <em>{canonicalizeVideoSection(section)}</em>
             </div>
           </div>
@@ -231,13 +322,22 @@ export function VideoNotesCapturePage() {
                 YouTube
               </a>
             )}
+            {editingId && (
+              <button
+                type="button"
+                className="an-pad-link-btn"
+                onClick={() => resetDraft()}
+              >
+                New
+              </button>
+            )}
             <button
               type="button"
               className="an-pad-done"
-              disabled={busy || (!body.trim() && !images.length)}
+              disabled={busy || !blocksHaveContent(blocks)}
               onClick={() => void save()}
             >
-              {busy ? '…' : 'Done'}
+              {busy ? '…' : editingId ? 'Update' : 'Done'}
             </button>
           </div>
         </header>
@@ -253,25 +353,61 @@ export function VideoNotesCapturePage() {
             />
           </div>
         ) : (
-          <>
-            <div className="an-pad-composer">
-              <textarea
-                ref={editorRef}
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                placeholder="Start a new note…"
-                rows={8}
-              />
-              <div className="an-pad-tools">
+          <div className="an-pad-split">
+            <section className="an-pad-compose" aria-label="Write note">
+              <div className="an-pad-toolbar" role="toolbar">
+                <button
+                  type="button"
+                  title="Heading"
+                  onClick={() =>
+                    withActiveTextarea((el) => prefixTextareaLine(el, '# '))
+                  }
+                >
+                  H
+                </button>
+                <button
+                  type="button"
+                  title="Bold"
+                  onClick={() =>
+                    withActiveTextarea((el) =>
+                      wrapTextareaSelection(el, '**', '**'),
+                    )
+                  }
+                >
+                  B
+                </button>
+                <button
+                  type="button"
+                  title="Bullet"
+                  onClick={() =>
+                    withActiveTextarea((el) => prefixTextareaLine(el, '- '))
+                  }
+                >
+                  •
+                </button>
+                <button
+                  type="button"
+                  title="Highlight"
+                  onClick={() =>
+                    withActiveTextarea((el) =>
+                      wrapTextareaSelection(el, '==', '=='),
+                    )
+                  }
+                >
+                  ▮
+                </button>
+                <span className="an-pad-toolbar-sep" />
                 <input
                   type="text"
                   value={timeDraft}
                   onChange={(e) => setTimeDraft(e.target.value)}
                   placeholder="12:40"
                   aria-label="Timestamp"
+                  className="an-pad-time"
                 />
                 <button
                   type="button"
+                  className="an-pad-photo"
                   onClick={() => fileRef.current?.click()}
                 >
                   Photo
@@ -289,125 +425,129 @@ export function VideoNotesCapturePage() {
                 />
                 {msg ? <span className="an-pad-msg">{msg}</span> : null}
               </div>
-              {images.length > 0 && (
-                <div className="an-pad-draft-imgs">
-                  {images.map((img) => (
-                    <button
-                      key={img.id}
-                      type="button"
-                      className="an-pad-thumb"
-                      onClick={() =>
-                        setImages((prev) =>
-                          prev.filter((x) => x.id !== img.id),
-                        )
-                      }
-                      title="Remove"
-                    >
-                      <img src={img.dataUrl} alt="" />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
 
-            <div className="an-pad-list" role="list">
-              {!ready ? (
-                <p className="an-pad-hint">Loading…</p>
-              ) : videoNotes.length === 0 ? (
-                <p className="an-pad-hint">
-                  No notes yet — type above and tap Done. Paste screenshots with
-                  Ctrl/Cmd+V.
-                </p>
-              ) : (
-                videoNotes.map((n) => {
-                  const title =
-                    n.body.trim().split('\n')[0]?.slice(0, 72) || 'Photo note'
-                  const preview = n.body.trim().split('\n').slice(1).join(' ')
-                  return (
-                    <button
-                      key={n.id}
-                      type="button"
-                      role="listitem"
-                      className={`an-pad-row${
-                        selected?.id === n.id ? ' active' : ''
-                      }`}
-                      onClick={() => setSelectedId(n.id)}
-                    >
-                      <strong>{title || 'Untitled'}</strong>
-                      <span>
-                        {new Date(n.createdAt).toLocaleDateString(undefined, {
-                          month: 'short',
-                          day: 'numeric',
-                        })}
-                        {n.timestampSec != null
-                          ? ` · ${formatNoteClock(n.timestampSec)}`
-                          : ''}
-                        {preview ? ` — ${preview.slice(0, 80)}` : ''}
-                      </span>
-                      {n.images[0] && (
-                        <img src={n.images[0].dataUrl} alt="" />
-                      )}
-                    </button>
-                  )
-                })
-              )}
-            </div>
-
-            {selected && (
-              <article className="an-pad-detail">
-                <header>
-                  <time>
-                    {new Date(selected.createdAt).toLocaleString(undefined, {
-                      month: 'short',
-                      day: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </time>
-                  {selected.timestampSec != null && (
-                    <a
-                      href={youtubeWatchUrl(videoId, {
-                        startSec: selected.timestampSec,
-                      })}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      ▶ {formatNoteClock(selected.timestampSec)}
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    className="an-pad-delete"
-                    onClick={() => {
-                      if (confirm('Delete this note?')) {
-                        void removeNote(selected.id)
-                        setSelectedId(null)
+              <div className="an-pad-doc">
+                {blocks.map((b, i) =>
+                  b.type === 'text' ? (
+                    <textarea
+                      key={b.id}
+                      ref={(el) => {
+                        if (el) {
+                          textRefs.current.set(b.id, el)
+                          autoSize(el)
+                        } else textRefs.current.delete(b.id)
+                      }}
+                      className="an-pad-text"
+                      value={b.text}
+                      placeholder={
+                        i === 0
+                          ? 'Title or notes… paste a screenshot anytime'
+                          : 'Notes under this screenshot…'
                       }
-                    }}
-                  >
-                    Delete
-                  </button>
-                </header>
-                {selected.body ? (
-                  <p className="an-pad-body">{selected.body}</p>
-                ) : null}
-                {selected.images.length > 0 && (
-                  <div className="an-pad-imgs">
-                    {selected.images.map((img) => (
-                      <a
-                        key={img.id}
-                        href={img.dataUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      rows={3}
+                      onFocus={() => setActiveTextId(b.id)}
+                      onChange={(e) => {
+                        setText(b.id, e.target.value)
+                        autoSize(e.target)
+                      }}
+                    />
+                  ) : (
+                    <figure key={b.id} className="an-pad-shot">
+                      <img src={b.image.dataUrl} alt="" />
+                      <button
+                        type="button"
+                        className="an-pad-shot-x"
+                        onClick={() => removeBlock(b.id)}
+                        title="Remove screenshot"
                       >
-                        <img src={img.dataUrl} alt="" />
-                      </a>
-                    ))}
-                  </div>
+                        ×
+                      </button>
+                      <figcaption>Screenshot — type notes below</figcaption>
+                    </figure>
+                  ),
                 )}
-              </article>
-            )}
-          </>
+              </div>
+              <p className="an-pad-tip">
+                Paste screenshots with Ctrl/Cmd+V. Each photo gets a notes space
+                under it. Use H / B / • / ▮ for study formatting.
+              </p>
+            </section>
+
+            <section className="an-pad-study" aria-label="Saved notes">
+              <div className="an-pad-study-head">
+                <strong>Notes</strong>
+                <span>
+                  {ready
+                    ? `${videoNotes.length} saved`
+                    : 'Loading…'}
+                </span>
+              </div>
+              <div className="an-pad-study-scroll">
+                {!ready ? null : videoNotes.length === 0 ? (
+                  <p className="an-pad-hint">
+                    Saved notes show here — text, then screenshots, then notes
+                    under each shot.
+                  </p>
+                ) : (
+                  videoNotes.map((n) => {
+                    const blocksRead = noteBlocks(n)
+                    return (
+                      <article
+                        key={n.id}
+                        className={`an-pad-card${
+                          editingId === n.id ? ' editing' : ''
+                        }`}
+                      >
+                        <header>
+                          <button
+                            type="button"
+                            className="an-pad-card-title"
+                            onClick={() => loadNote(n.id)}
+                          >
+                            {noteTitle(n)}
+                          </button>
+                          <div className="an-pad-card-meta">
+                            <time>
+                              {new Date(n.updatedAt).toLocaleString(undefined, {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </time>
+                            {n.timestampSec != null && (
+                              <a
+                                href={youtubeWatchUrl(videoId, {
+                                  startSec: n.timestampSec,
+                                })}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                ▶ {formatNoteClock(n.timestampSec)}
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              className="an-pad-delete"
+                              onClick={() => {
+                                if (confirm('Delete this note?')) {
+                                  void removeNote(n.id)
+                                  if (editingId === n.id) resetDraft()
+                                }
+                              }}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </header>
+                        <NoteBlocksRead blocks={blocksRead} />
+                      </article>
+                    )
+                  })
+                )}
+              </div>
+            </section>
+          </div>
         )}
         {lookup ? <p className="an-pad-hint">{lookup}</p> : null}
       </div>

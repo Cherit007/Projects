@@ -1,8 +1,10 @@
 import { useMemo, useRef, useState, type ClipboardEvent } from 'react'
+import { NoteBlocksRead } from './NoteRichText'
 import {
   compressNoteImageFile,
   formatNoteClock,
   newNoteId,
+  noteBlocks,
   type VideoNoteEntry,
   type VideoNoteImage,
 } from '../utils/videoNotes'
@@ -234,21 +236,7 @@ export function VideoNotebook({
                   Delete
                 </button>
               </header>
-              {n.body ? <p>{n.body}</p> : null}
-              {n.images.length > 0 && (
-                <div className="yt-notebook-imgs">
-                  {n.images.map((img) => (
-                    <a
-                      key={img.id}
-                      href={img.dataUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      <img src={img.dataUrl} alt="" />
-                    </a>
-                  ))}
-                </div>
-              )}
+              <NoteBlocksRead blocks={noteBlocks(n)} />
             </li>
           ))}
         </ul>
