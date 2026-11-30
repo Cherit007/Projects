@@ -235,7 +235,38 @@ export function VideoNotesPad({
     })
   }
 
-  const addFiles = async (files: FileList | File[] | null) => {
+  const resolvePasteTarget = (): {
+    textBlockId: string | null
+    caret: number | null
+  } => {
+    const active = document.activeElement
+    if (active instanceof HTMLTextAreaElement) {
+      for (const [id, el] of textRefs.current) {
+        if (el === active) {
+          return {
+            textBlockId: id,
+            caret: active.selectionStart ?? active.value.length,
+          }
+        }
+      }
+    }
+    if (activeTextId) {
+      const el = textRefs.current.get(activeTextId)
+      return {
+        textBlockId: activeTextId,
+        caret: el?.selectionStart ?? el?.value.length ?? null,
+      }
+    }
+    return {
+      textBlockId: firstTextId ?? null,
+      caret: null,
+    }
+  }
+
+  const addFiles = async (
+    files: FileList | File[] | null,
+    target?: { textBlockId: string | null; caret: number | null },
+  ) => {
     if (!files) return
     try {
       const next: VideoNoteImage[] = []
@@ -249,18 +280,32 @@ export function VideoNotesPad({
         })
       }
       if (!next.length) return
+      const where = target ?? resolvePasteTarget()
+      let scrollImageId: string | null = null
       setBlocks((prev) => {
-        const result = insertImageAfterText(prev, activeTextId, next)
+        const result = insertImageAfterText(
+          prev,
+          where.textBlockId,
+          next,
+          where.caret,
+        )
+        scrollImageId = result.imageBlockId
         setFocusTextId(result.focusTextId)
         setActiveTextId(result.focusTextId)
         return result.blocks
       })
-      // Scroll new image into view
       window.setTimeout(() => {
-        paperRef.current
-          ?.querySelector('.an-pad-shot:last-of-type')
-          ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      }, 60)
+        if (!scrollImageId || !paperRef.current) return
+        const shots = paperRef.current.querySelectorAll('.an-pad-shot')
+        // Match by data-block-id
+        const el = paperRef.current.querySelector(
+          `[data-block-id="${scrollImageId}"]`,
+        )
+        ;(el || shots[shots.length - 1])?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        })
+      }, 80)
     } catch {
       flash('Could not read that image')
     }
@@ -278,7 +323,8 @@ export function VideoNotesPad({
     }
     if (files.length) {
       e.preventDefault()
-      void addFiles(files)
+      const target = resolvePasteTarget()
+      void addFiles(files, target)
     }
   }
 
@@ -423,7 +469,11 @@ export function VideoNotesPad({
                   }}
                 />
               ) : (
-                <figure key={b.id} className="an-pad-shot">
+                <figure
+                  key={b.id}
+                  className="an-pad-shot"
+                  data-block-id={b.id}
+                >
                   <img src={b.image.dataUrl} alt="" />
                   <button
                     type="button"
@@ -500,7 +550,7 @@ export function VideoNotesPad({
             multiple
             hidden
             onChange={(e) => {
-              void addFiles(e.target.files)
+              void addFiles(e.target.files, resolvePasteTarget())
               e.target.value = ''
             }}
           />

@@ -82,8 +82,18 @@ export function VideoNotebook({
         setMsg('Paste or pick an image file.')
         return
       }
+      // Paste at caret in the focused textarea when possible
+      let caret: number | null = null
+      const active = document.activeElement
+      if (
+        active instanceof HTMLTextAreaElement &&
+        activeTextId &&
+        active.dataset.blockId === activeTextId
+      ) {
+        caret = active.selectionStart
+      }
       setBlocks((prev) => {
-        const result = insertImageAfterText(prev, activeTextId, next)
+        const result = insertImageAfterText(prev, activeTextId, next, caret)
         setActiveTextId(result.focusTextId)
         return result.blocks
       })
@@ -146,6 +156,7 @@ export function VideoNotebook({
             b.type === 'text' ? (
               <textarea
                 key={b.id}
+                data-block-id={b.id}
                 rows={compact ? 2 : 3}
                 value={b.text}
                 onFocus={() => setActiveTextId(b.id)}

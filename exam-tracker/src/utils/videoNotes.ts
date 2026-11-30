@@ -100,33 +100,63 @@ export function blocksHaveContent(blocks: VideoNoteBlock[]): boolean {
 }
 
 /**
- * Insert a screenshot after the active text block, with a fresh text block
- * underneath for notes about that image (Apple Notes study flow).
+ * Insert screenshot(s) at the caret inside a text block (Apple Notes paste).
+ * Splits that text: before stays above the pic, after moves under it.
+ * If caret is omitted, inserts after the whole active text block.
  */
 export function insertImageAfterText(
   blocks: VideoNoteBlock[],
   textBlockId: string | null,
   images: VideoNoteImage[],
-): { blocks: VideoNoteBlock[]; focusTextId: string } {
+  caret?: number | null,
+): { blocks: VideoNoteBlock[]; focusTextId: string; imageBlockId: string | null } {
   if (!images.length) {
     return {
       blocks,
-      focusTextId: textBlockId || (blocks.find((b) => b.type === 'text')?.id ?? ''),
+      focusTextId:
+        textBlockId || (blocks.find((b) => b.type === 'text')?.id ?? ''),
+      imageBlockId: null,
     }
   }
+
   const imgBlocks = images.map(imageBlock)
-  const under = emptyTextBlock()
   const idx = textBlockId
     ? blocks.findIndex((b) => b.id === textBlockId)
-    : blocks.length - 1
-  const at = idx >= 0 ? idx + 1 : blocks.length
+    : -1
+
+  // No focused text block → append at end with an empty notes field under
+  if (idx < 0 || blocks[idx]?.type !== 'text') {
+    const under = emptyTextBlock()
+    const next = [...blocks, ...imgBlocks, under]
+    return {
+      blocks: next.length ? next : [...imgBlocks, under],
+      focusTextId: under.id,
+      imageBlockId: imgBlocks[0]?.id ?? null,
+    }
+  }
+
+  const textBlock = blocks[idx] as Extract<VideoNoteBlock, { type: 'text' }>
+  const at =
+    caret == null
+      ? textBlock.text.length
+      : Math.max(0, Math.min(textBlock.text.length, Math.floor(caret)))
+  const before = textBlock.text.slice(0, at).replace(/\s+$/, '')
+  const after = textBlock.text.slice(at).replace(/^\s+/, '')
+  const under = emptyTextBlock(after)
+  const head: VideoNoteBlock = { ...textBlock, text: before }
+
   const next = [
-    ...blocks.slice(0, at),
+    ...blocks.slice(0, idx),
+    head,
     ...imgBlocks,
     under,
-    ...blocks.slice(at),
+    ...blocks.slice(idx + 1),
   ]
-  return { blocks: next, focusTextId: under.id }
+  return {
+    blocks: next,
+    focusTextId: under.id,
+    imageBlockId: imgBlocks[0]?.id ?? null,
+  }
 }
 
 /** Wrap selected textarea text, or insert marker pair at caret. */
