@@ -22,6 +22,8 @@ export type NoteRichEditorHandle = {
   setMarkdown: (md: string, opts?: { caretEnd?: boolean }) => void
   /** Insert markdown as HTML at the current caret (keeps undo stack). */
   insertMarkdownAtCaret: (md: string) => void
+  /** Insert plain text at caret (Ctrl+Shift+V). */
+  insertPlainTextAtCaret: (text: string) => void
   /** Re-read DOM → markdown after undo/redo. */
   syncFromDom: () => void
   undo: () => void
@@ -121,6 +123,14 @@ export const NoteRichEditor = forwardRef<NoteRichEditorHandle, Props>(
             sel.addRange(range)
           }
         }
+        emit()
+        autoSize(el)
+      },
+      insertPlainTextAtCaret: (text) => {
+        const el = elRef.current
+        if (!el) return
+        el.focus()
+        document.execCommand('insertText', false, text)
         emit()
         autoSize(el)
       },

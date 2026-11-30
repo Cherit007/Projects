@@ -179,9 +179,9 @@ function TapeMark({ text }: { text: string }) {
 
 function inline(raw: string, tape: boolean): ReactNode[] {
   const parts: ReactNode[] = []
-  // Font spans first, then bold / italic / cloze
+  // Font spans / links / underline, then bold / italic / cloze
   const re =
-    /(<span\s+class="an-fs-(s|m|l|xl)">[\s\S]*?<\/span>|\*\*[^*]+\*\*|\*[^*]+\*|==[^=]+==)/g
+    /(<span\s+class="an-fs-(s|m|l|xl)">[\s\S]*?<\/span>|<u>[\s\S]*?<\/u>|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\*\*[^*]+\*\*|\*[^*]+\*|==[^=]+==)/g
   let last = 0
   let m: RegExpExecArray | null
   let k = 0
@@ -191,11 +191,27 @@ function inline(raw: string, tape: boolean): ReactNode[] {
     const span = token.match(
       /^<span\s+class="an-fs-(s|m|l|xl)">([\s\S]*?)<\/span>$/,
     )
+    const under = token.match(/^<u>([\s\S]*?)<\/u>$/)
+    const link = token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/)
     if (span) {
       parts.push(
         <span key={k++} className={`an-fs-${span[1]}`}>
           {inline(span[2], tape)}
         </span>,
+      )
+    } else if (under) {
+      parts.push(<u key={k++}>{inline(under[1], tape)}</u>)
+    } else if (link) {
+      parts.push(
+        <a
+          key={k++}
+          href={link[2]}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="an-rich-link"
+        >
+          {link[1]}
+        </a>,
       )
     } else if (token.startsWith('**')) {
       parts.push(<strong key={k++}>{token.slice(2, -2)}</strong>)

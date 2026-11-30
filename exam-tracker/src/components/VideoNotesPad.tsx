@@ -69,10 +69,17 @@ import {
   type VideoNoteImage,
 } from '../utils/videoNotes'
 import {
+  bareUrlToMarkdownLink,
+  clearFindHighlights,
   editablePlainCaret,
+  focusFindHit,
+  highlightFindMatches,
   placeCaretEnd,
   selectPlainRange,
   selectedPlainIn,
+  selectionInTableCell,
+  splitMarkdownAtPlainCaret,
+  tabTableCell,
 } from '../utils/noteEditorHtml'
 import { youtubeWatchUrl } from '../utils/videoLibrary'
 import { NoteBlocksRead } from './NoteRichText'
@@ -190,6 +197,12 @@ export function VideoNotesPad({
   const [coverMode, setCoverMode] = useState<
     'tape' | 'type' | 'match' | 'blurt'
   >('tape')
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const [findCount, setFindCount] = useState(0)
+  const [findIndex, setFindIndex] = useState(0)
+  const findInputRef = useRef<HTMLInputElement>(null)
+  const plainPasteRef = useRef(false)
   const [dismissCoach, setDismissCoach] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [outlineOpen, setOutlineOpen] = useState(false)
@@ -267,6 +280,18 @@ export function VideoNotesPad({
         setSlashMenu(null)
         setSelBubble(null)
         setStyleOpen(false)
+        setFindOpen((open) => {
+          if (open) {
+            setFindQuery('')
+            setFindCount(0)
+            setFindIndex(0)
+            for (const handle of editorRefs.current.values()) {
+              const el = handle.el()
+              if (el) clearFindHighlights(el)
+            }
+          }
+          return false
+        })
         if (coverOpen) setCoverOpen(false)
         if (readerMode) {
           setReaderMode(false)
@@ -568,6 +593,16 @@ export function VideoNotesPad({
     const data = e.clipboardData
     if (!data) return
 
+    // Ctrl+Shift+V — paste as plain text at caret (flag set in keydown)
+    if (plainPasteRef.current) {
+      plainPasteRef.current = false
+      const plain = data.getData('text/plain') ?? ''
+      if (!plain) return
+      e.preventDefault()
+      withActiveEditor((h) => h.insertPlainTextAtCaret(plain))
+      return
+    }
+
     // Screenshots still go to image blocks
     if (clipboardHasImages(data)) {
       const files: File[] = []
@@ -585,6 +620,14 @@ export function VideoNotesPad({
     }
 
     const plain = data.getData('text/plain') ?? ''
+    // Bare URL → clickable markdown link at caret
+    const asLink = bareUrlToMarkdownLink(plain)
+    if (asLink && !data.getData('text/html')) {
+      e.preventDefault()
+      insertMarkdownAtCaret(asLink)
+      return
+    }
+
     const { markdown, source } = normalizeClipboard(data)
     if (!markdown) return
 
@@ -602,6 +645,80 @@ export function VideoNotesPad({
         insertMarkdownAtCaret(markdown)
       }
     }
+  }
+
+  const runFind = (q: string) => {
+    setFindQuery(q)
+    const id = activeTextId || firstTextId
+    if (!id) {
+      setFindCount(0)
+      return
+    }
+    const el = editorRefs.current.get(id)?.el()
+    if (!el) {
+      setFindCount(0)
+      return
+    }
+    const n = highlightFindMatches(el, q)
+    setFindCount(n)
+    const idx = n ? focusFindHit(el, 0) : 0
+    setFindIndex(idx)
+  }
+
+  const closeFind = () => {
+    setFindOpen(false)
+    setFindQuery('')
+    setFindCount(0)
+    setFindIndex(0)
+    for (const handle of editorRefs.current.values()) {
+      const el = handle.el()
+      if (el) clearFindHighlights(el)
+    }
+  }
+
+  const splitBlockAtCaret = () => {
+    const id = activeTextId || firstTextId
+    if (!id) return
+    const handle = editorRefs.current.get(id)
+    const el = handle?.el()
+    if (!handle || !el) return
+    const split = splitMarkdownAtPlainCaret(el)
+    if (!split) return
+    const newId = newNoteId('blk')
+    setBlocks((prev) => {
+      const i = prev.findIndex((b) => b.id === id)
+      if (i < 0) return prev
+      const next = [...prev]
+      next[i] = { id, type: 'text', text: split.before }
+      next.splice(i + 1, 0, { id: newId, type: 'text', text: split.after })
+      return next
+    })
+    setActiveTextId(newId)
+    setFocusTextId(newId)
+    flash('Split block')
+  }
+
+  const duplicateActiveBlock = () => {
+    const id = activeTextId || firstTextId
+    if (!id) return
+    const handle = editorRefs.current.get(id)
+    const text =
+      handle?.getMarkdown() ??
+      (blocks.find((b) => b.id === id && b.type === 'text') as
+        | { text: string }
+        | undefined)?.text
+    if (text == null) return
+    const newId = newNoteId('blk')
+    setBlocks((prev) => {
+      const i = prev.findIndex((b) => b.id === id)
+      if (i < 0) return prev
+      const next = [...prev]
+      next.splice(i + 1, 0, { id: newId, type: 'text', text })
+      return next
+    })
+    setActiveTextId(newId)
+    setFocusTextId(newId)
+    flash('Duplicated')
   }
 
   const withActiveEditor = (
@@ -1064,9 +1181,45 @@ export function VideoNotesPad({
       withActiveEditor((h) => h.apply('bold'))
       return
     }
+    if (meta && e.key.toLowerCase() === 'i') {
+      e.preventDefault()
+      withActiveEditor((h) => h.apply('italic'))
+      return
+    }
+    if (meta && e.key.toLowerCase() === 'u') {
+      e.preventDefault()
+      withActiveEditor((h) => h.apply('underline'))
+      return
+    }
     if (meta && e.key.toLowerCase() === 'h') {
       e.preventDefault()
       withActiveEditor((h) => h.apply('cloze'))
+      return
+    }
+    if (meta && e.key.toLowerCase() === 'k') {
+      e.preventDefault()
+      withActiveEditor((h) => h.apply('link'))
+      return
+    }
+    if (meta && e.key.toLowerCase() === 'f') {
+      e.preventDefault()
+      setFindOpen(true)
+      requestAnimationFrame(() => findInputRef.current?.focus())
+      return
+    }
+    if (meta && e.shiftKey && e.key.toLowerCase() === 'v') {
+      // Flag next paste event as plain-text paste
+      plainPasteRef.current = true
+      return
+    }
+    if (meta && e.shiftKey && e.key.toLowerCase() === 'd') {
+      e.preventDefault()
+      duplicateActiveBlock()
+      return
+    }
+    if (meta && e.shiftKey && e.key === 'Enter') {
+      e.preventDefault()
+      splitBlockAtCaret()
       return
     }
     // Undo / redo — contentEditable history (also after formatted paste)
@@ -1081,8 +1234,35 @@ export function VideoNotesPad({
       withActiveEditor((h) => h.redo())
       return
     }
+    // Tab: table cells, else indent/outdent lists
+    if (e.key === 'Tab' && !meta) {
+      const id = activeTextId || firstTextId
+      const el = id ? editorRefs.current.get(id)?.el() : null
+      if (el) {
+        if (tabTableCell(el, e.shiftKey)) {
+          e.preventDefault()
+          return
+        }
+        if (selectionInTableCell(el)) {
+          // stay in table — don't indent out
+          e.preventDefault()
+          return
+        }
+      }
+      e.preventDefault()
+      withActiveEditor((h) => h.apply(e.shiftKey ? 'outdent' : 'indent'))
+      return
+    }
+    // Alt+↑/↓ move block or list item
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault()
+      withActiveEditor((h) =>
+        h.apply(e.key === 'ArrowUp' ? 'moveUp' : 'moveDown'),
+      )
+      return
+    }
     // Ctrl/⌘S is handled on window (works even outside the editor)
-    if (meta && e.key === 'Enter') {
+    if (meta && e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       void save()
     }
@@ -1166,6 +1346,17 @@ export function VideoNotesPad({
           </button>
           <button
             type="button"
+            className={`an-pad-icon-btn an-pad-hide-reader${findOpen ? ' on' : ''}`}
+            title="Find in note (⌘F)"
+            onClick={() => {
+              setFindOpen(true)
+              requestAnimationFrame(() => findInputRef.current?.focus())
+            }}
+          >
+            ⌕
+          </button>
+          <button
+            type="button"
             className="an-pad-done"
             disabled={busy || !unsaved}
             onClick={() => void save()}
@@ -1174,6 +1365,80 @@ export function VideoNotesPad({
           </button>
         </div>
       </header>
+
+      {findOpen && !readerMode && (
+        <div className="an-pad-find-bar" role="search">
+          <input
+            ref={findInputRef}
+            type="search"
+            className="an-pad-find-input"
+            placeholder="Find in note…"
+            value={findQuery}
+            onChange={(e) => runFind(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                const id = activeTextId || firstTextId
+                const el = id ? editorRefs.current.get(id)?.el() : null
+                if (!el || !findCount) return
+                const next = focusFindHit(
+                  el,
+                  findIndex + (e.shiftKey ? -1 : 1),
+                )
+                setFindIndex(next)
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault()
+                closeFind()
+              }
+            }}
+            aria-label="Find in note"
+          />
+          <span className="an-pad-find-count">
+            {findQuery.trim()
+              ? findCount
+                ? `${findIndex + 1}/${findCount}`
+                : '0'
+              : ''}
+          </span>
+          <button
+            type="button"
+            className="an-pad-icon-btn"
+            title="Previous"
+            disabled={!findCount}
+            onClick={() => {
+              const id = activeTextId || firstTextId
+              const el = id ? editorRefs.current.get(id)?.el() : null
+              if (!el) return
+              setFindIndex(focusFindHit(el, findIndex - 1))
+            }}
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            className="an-pad-icon-btn"
+            title="Next"
+            disabled={!findCount}
+            onClick={() => {
+              const id = activeTextId || firstTextId
+              const el = id ? editorRefs.current.get(id)?.el() : null
+              if (!el) return
+              setFindIndex(focusFindHit(el, findIndex + 1))
+            }}
+          >
+            ↓
+          </button>
+          <button
+            type="button"
+            className="an-pad-icon-btn"
+            title="Close find"
+            onClick={() => closeFind()}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {styleOpen && !readerMode && (
         <div className="an-pad-style-panel an-pad-hide-focus" role="region" aria-label="Style">
@@ -1528,6 +1793,26 @@ export function VideoNotesPad({
               type="button"
               onMouseDown={(e) => {
                 e.preventDefault()
+                withActiveEditor((h) => h.apply('italic'))
+                setSelBubble(null)
+              }}
+            >
+              Italic
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault()
+                withActiveEditor((h) => h.apply('link'))
+                setSelBubble(null)
+              }}
+            >
+              Link
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault()
                 withActiveEditor((h) => h.apply('cloze'))
                 setSelBubble(null)
               }}
@@ -1573,6 +1858,27 @@ export function VideoNotesPad({
             onClick={() => withActiveEditor((h) => h.apply('bold'))}
           >
             <strong>B</strong>
+          </button>
+          <button
+            type="button"
+            title="Italic (⌘I)"
+            onClick={() => withActiveEditor((h) => h.apply('italic'))}
+          >
+            <em>I</em>
+          </button>
+          <button
+            type="button"
+            title="Underline (⌘U)"
+            onClick={() => withActiveEditor((h) => h.apply('underline'))}
+          >
+            <span style={{ textDecoration: 'underline' }}>U</span>
+          </button>
+          <button
+            type="button"
+            title="Link (⌘K)"
+            onClick={() => withActiveEditor((h) => h.apply('link'))}
+          >
+            Link
           </button>
           <button
             type="button"
