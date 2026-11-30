@@ -163,7 +163,7 @@ export function insertImageAfterText(
   }
 }
 
-/** Wrap selected textarea text, or insert marker pair at caret. */
+/** Wrap selected textarea text, or place marker pair with caret between. */
 export function wrapTextareaSelection(
   el: HTMLTextAreaElement,
   before: string,
@@ -172,13 +172,36 @@ export function wrapTextareaSelection(
   const start = el.selectionStart
   const end = el.selectionEnd
   const value = el.value
-  const selected = value.slice(start, end) || 'text'
+  // No selection → open markers and leave caret inside (never invent "text")
+  if (start === end) {
+    const next = value.slice(0, start) + before + after + value.slice(end)
+    const caret = start + before.length
+    requestAnimationFrame(() => {
+      el.focus()
+      el.setSelectionRange(caret, caret)
+    })
+    return next
+  }
+  const selected = value.slice(start, end)
+  // Toggle off if the selection is already wrapped
+  if (
+    selected.startsWith(before) &&
+    selected.endsWith(after) &&
+    selected.length >= before.length + after.length
+  ) {
+    const inner = selected.slice(before.length, selected.length - after.length)
+    const next = value.slice(0, start) + inner + value.slice(end)
+    requestAnimationFrame(() => {
+      el.focus()
+      el.setSelectionRange(start, start + inner.length)
+    })
+    return next
+  }
   const next =
     value.slice(0, start) + before + selected + after + value.slice(end)
-  const caret = start + before.length + selected.length + after.length
   requestAnimationFrame(() => {
     el.focus()
-    el.setSelectionRange(caret, caret)
+    el.setSelectionRange(start, start + before.length + selected.length + after.length)
   })
   return next
 }

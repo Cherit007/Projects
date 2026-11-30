@@ -61,6 +61,9 @@ function cleanupMd(s: string): string {
   return s
     .replace(/\r\n/g, '\n')
     .replace(/[ \t]+\n/g, '\n')
+    // Drop empty / whitespace-only emphasis left by Apple Notes paste
+    .replace(/\*\*\s*\*\*/g, '')
+    .replace(/==\s*==/g, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 }
@@ -150,8 +153,8 @@ export function htmlToMarkdown(html: string): string {
       if (big && text.length <= 80 && !text.includes('\n')) {
         out.push(`\n# ${text}\n`)
       } else {
-        // Inline bold/italic inside
-        out.push('\n' + inlineHtmlToMd(el) + '\n')
+        // Keep plain text — textarea can't show rich bold; **stars** look broken
+        out.push('\n' + inlineHtmlToPlain(el) + '\n')
       }
       return
     }
@@ -159,12 +162,9 @@ export function htmlToMarkdown(html: string): string {
       out.push('\n')
       return
     }
-    if (tag === 'strong' || tag === 'b') {
-      out.push(`**${cellText(el)}**`)
-      return
-    }
-    if (tag === 'em' || tag === 'i') {
-      out.push(`*${cellText(el)}*`)
+    if (tag === 'strong' || tag === 'b' || tag === 'em' || tag === 'i') {
+      const t = cellText(el)
+      if (t) out.push(t)
       return
     }
     if (tag === 'li') {
@@ -178,7 +178,8 @@ export function htmlToMarkdown(html: string): string {
   return out.join('').replace(/[ \t]+\n/g, '\n')
 }
 
-function inlineHtmlToMd(el: HTMLElement): string {
+/** Flatten inline HTML to plain text (no ** / * markers in the pad). */
+function inlineHtmlToPlain(el: HTMLElement): string {
   let s = ''
   const walk = (node: Node) => {
     if (node.nodeType === Node.TEXT_NODE) {
@@ -192,16 +193,10 @@ function inlineHtmlToMd(el: HTMLElement): string {
       s += '\n'
       return
     }
-    if (tag === 'strong' || tag === 'b') {
-      s += `**${cellText(e)}**`
-      return
-    }
-    if (tag === 'em' || tag === 'i') {
-      s += `*${cellText(e)}*`
-      return
-    }
+    // mark → cloze syntax (user may paste highlights on purpose)
     if (tag === 'mark') {
-      s += `==${cellText(e)}==`
+      const inner = cellText(e)
+      if (inner) s += `==${inner}==`
       return
     }
     for (const c of Array.from(e.childNodes)) walk(c)
@@ -259,9 +254,9 @@ export function rtfToMarkdown(rtf: string): string {
     return code < 0 ? '' : String.fromCharCode(code)
   })
 
-  // Bold
-  s = s.replace(/\\b0\b/g, '%%/B%%')
-  s = s.replace(/\\b\b/g, '%%B%%')
+  // Bold on/off — keep text only (no ** markers in the pad editor)
+  s = s.replace(/\\b0\b/g, '')
+  s = s.replace(/\\b\b/g, '')
 
   // Paragraphs / line breaks
   s = s.replace(/\\par\b/g, '\n')
@@ -272,10 +267,6 @@ export function rtfToMarkdown(rtf: string): string {
   s = s.replace(/\\[a-z]+\d* ?/gi, '')
   s = s.replace(/[{}]/g, '')
   s = s.replace(/\\\\/g, '\\')
-
-  // Apply bold markers
-  s = s.replace(/%%B%%([\s\S]*?)%%\/B%%/g, '**$1**')
-  s = s.replace(/%%B%%|%%\/B%%/g, '')
 
   return s
     .split('\n')
