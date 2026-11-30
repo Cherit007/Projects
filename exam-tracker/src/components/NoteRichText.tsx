@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import type { VideoNoteBlock } from '../utils/videoNotes'
+import { NoteShotInk } from './NoteShotInk'
 
 /**
  * Study markdown renderer:
@@ -223,9 +224,13 @@ export function NoteBlocksRead({
         }
         return (
           <figure key={b.id} className="an-block-fig">
-            <a href={b.image.dataUrl} target="_blank" rel="noopener noreferrer">
-              <img src={b.image.dataUrl} alt="" />
-            </a>
+            <NoteShotInk
+              image={b.image}
+              readOnly
+              onChange={() => {
+                /* read-only */
+              }}
+            />
           </figure>
         )
       })}

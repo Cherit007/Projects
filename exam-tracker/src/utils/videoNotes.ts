@@ -1,10 +1,22 @@
 /** Rich YouTube study notes (text + screenshots), keyed by YouTube video id. */
 
+/** Simple ink on a screenshot (normalized 0–1 coordinates). */
+export type NoteInkStroke = {
+  id: string
+  kind: 'arrow' | 'underline'
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
+
 export type VideoNoteImage = {
   id: string
   /** Compressed JPEG data URL */
   dataUrl: string
   createdAt: string
+  /** Optional arrow / underline markup */
+  ink?: NoteInkStroke[]
 }
 
 /** Interleaved Apple Notes–style blocks: text, then pic, then notes under it… */
@@ -313,7 +325,10 @@ export function cloneNoteBlocks(note: VideoNoteEntry): VideoNoteBlock[] {
       : {
           id: b.id,
           type: 'image' as const,
-          image: { ...b.image },
+          image: {
+            ...b.image,
+            ink: b.image.ink?.map((s) => ({ ...s })),
+          },
         },
   )
 }
