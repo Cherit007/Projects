@@ -1,10 +1,15 @@
 import { useMemo, useRef, useState, type ClipboardEvent } from 'react'
 import { NoteBlocksRead } from './NoteRichText'
 import {
+  blocksHaveContent,
   compressNoteImageFile,
+  emptyDraftBlocks,
   formatNoteClock,
+  insertImageAfterText,
   newNoteId,
   noteBlocks,
+  parseNoteTime,
+  type VideoNoteBlock,
   type VideoNoteEntry,
   type VideoNoteImage,
 } from '../utils/videoNotes'
@@ -19,13 +24,13 @@ type Props = {
   onAdd: (input: {
     videoId: string
     section: string
-    body: string
+    body?: string
     libraryVideoId?: string
     timestampSec?: number
     images?: VideoNoteImage[]
+    blocks?: VideoNoteBlock[]
   }) => Promise<unknown>
   onRemove: (id: string) => Promise<void>
-  /** When external watch is preferred, open YouTube at t= */
   preferExternal?: boolean
   compact?: boolean
 }
@@ -41,17 +46,23 @@ export function VideoNotebook({
   preferExternal = true,
   compact = false,
 }: Props) {
-  const [body, setBody] = useState('')
+  const [blocks, setBlocks] = useState<VideoNoteBlock[]>(() => emptyDraftBlocks())
   const [timeDraft, setTimeDraft] = useState('')
-  const [images, setImages] = useState<VideoNoteImage[]>([])
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
+  const [activeTextId, setActiveTextId] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const sorted = useMemo(
     () => [...notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [notes],
   )
+
+  const setText = (id: string, text: string) => {
+    setBlocks((prev) =>
+      prev.map((b) => (b.id === id && b.type === 'text' ? { ...b, text } : b)),
+    )
+  }
 
   const addFiles = async (files: FileList | File[] | null) => {
     if (!files) return
@@ -71,7 +82,11 @@ export function VideoNotebook({
         setMsg('Paste or pick an image file.')
         return
       }
-      setImages((prev) => [...prev, ...next].slice(0, 8))
+      setBlocks((prev) => {
+        const result = insertImageAfterText(prev, activeTextId, next)
+        setActiveTextId(result.focusTextId)
+        return result.blocks
+      })
     } catch {
       setMsg('Could not read that image.')
     }
@@ -93,32 +108,21 @@ export function VideoNotebook({
     }
   }
 
-  const parseTime = (raw: string): number | undefined => {
-    const t = raw.trim()
-    if (!t) return undefined
-    if (/^\d+$/.test(t)) return Number(t)
-    const m = t.match(/^(?:(\d+):)?(\d{1,2}):(\d{2})$/)
-    if (!m) return undefined
-    const h = m[1] ? Number(m[1]) : 0
-    return h * 3600 + Number(m[2]) * 60 + Number(m[3])
-  }
-
   const save = async () => {
     setBusy(true)
     setMsg('')
     try {
-      const timestampSec = parseTime(timeDraft)
       await onAdd({
         videoId,
         section,
         libraryVideoId,
-        body,
-        timestampSec,
-        images,
+        timestampSec: parseNoteTime(timeDraft),
+        blocks,
       })
-      setBody('')
+      const fresh = emptyDraftBlocks()
+      setBlocks(fresh)
+      setActiveTextId(fresh[0]?.id ?? null)
       setTimeDraft('')
-      setImages([])
       setMsg('Saved.')
     } catch (e) {
       setMsg(e instanceof Error ? e.message : 'Save failed')
@@ -126,6 +130,8 @@ export function VideoNotebook({
       setBusy(false)
     }
   }
+
+  const firstTextId = blocks.find((b) => b.type === 'text')?.id
 
   return (
     <div className={`yt-notebook${compact ? ' compact' : ''}`}>
@@ -135,12 +141,40 @@ export function VideoNotebook({
       </div>
 
       <div className="yt-notebook-composer" onPaste={onPaste}>
-        <textarea
-          rows={compact ? 3 : 4}
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          placeholder="Write a note… paste a screenshot with Ctrl/Cmd+V"
-        />
+        <div className="yt-notebook-blocks">
+          {blocks.map((b) =>
+            b.type === 'text' ? (
+              <textarea
+                key={b.id}
+                rows={compact ? 2 : 3}
+                value={b.text}
+                onFocus={() => setActiveTextId(b.id)}
+                onChange={(e) => setText(b.id, e.target.value)}
+                placeholder={
+                  b.id === firstTextId
+                    ? 'Write a note… paste a screenshot with Ctrl/Cmd+V'
+                    : 'Notes under this screenshot…'
+                }
+              />
+            ) : (
+              <figure key={b.id} className="yt-notebook-shot">
+                <img src={b.image.dataUrl} alt="" />
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() =>
+                    setBlocks((prev) => {
+                      const next = prev.filter((x) => x.id !== b.id)
+                      return next.length ? next : emptyDraftBlocks()
+                    })
+                  }
+                >
+                  Remove
+                </button>
+              </figure>
+            ),
+          )}
+        </div>
         <div className="yt-notebook-tools">
           <label>
             <span>Time (optional)</span>
@@ -172,30 +206,12 @@ export function VideoNotebook({
           <button
             type="button"
             className="btn primary"
-            disabled={busy}
+            disabled={busy || !blocksHaveContent(blocks)}
             onClick={() => void save()}
           >
             {busy ? 'Saving…' : 'Save note'}
           </button>
         </div>
-        {images.length > 0 && (
-          <div className="yt-notebook-draft-imgs">
-            {images.map((img) => (
-              <figure key={img.id}>
-                <img src={img.dataUrl} alt="" />
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() =>
-                    setImages((prev) => prev.filter((x) => x.id !== img.id))
-                  }
-                >
-                  Remove
-                </button>
-              </figure>
-            ))}
-          </div>
-        )}
         {msg ? <p className="yt-lookup ok">{msg}</p> : null}
       </div>
 

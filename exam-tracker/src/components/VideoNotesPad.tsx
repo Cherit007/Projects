@@ -1,0 +1,663 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
+import { NoteBlocksRead } from './NoteRichText'
+import {
+  blocksHaveContent,
+  clearPadDraft,
+  cloneNoteBlocks,
+  compressNoteImageFile,
+  emptyDraftBlocks,
+  formatNoteClock,
+  insertImageAfterText,
+  loadPadDraft,
+  newNoteId,
+  noteBlocks,
+  notePreview,
+  noteThumb,
+  noteTitle,
+  parseNoteTime,
+  prefixTextareaLine,
+  savePadDraft,
+  wrapTextareaSelection,
+  type VideoNoteBlock,
+  type VideoNoteEntry,
+  type VideoNoteImage,
+} from '../utils/videoNotes'
+import { youtubeWatchUrl } from '../utils/videoLibrary'
+
+type Props = {
+  videoId: string
+  section: string
+  folderTitle: string
+  timestampSec?: number
+  notes: VideoNoteEntry[]
+  ready: boolean
+  libraryVideoId?: string
+  onEnsureLibrary: () => Promise<{ id: string }>
+  onAdd: (input: {
+    videoId: string
+    section: string
+    libraryVideoId?: string
+    timestampSec?: number
+    blocks: VideoNoteBlock[]
+  }) => Promise<VideoNoteEntry>
+  onUpdate: (
+    id: string,
+    patch: {
+      blocks: VideoNoteBlock[]
+      timestampSec?: number
+      section?: string
+    },
+  ) => Promise<VideoNoteEntry>
+  onRemove: (id: string) => Promise<void>
+}
+
+type SheetTab = 'list' | 'study'
+
+/**
+ * Apple Notes–style document pad with Excalidraw floating toolbar.
+ * One continuous white paper: title → notes → screenshot → notes under it…
+ */
+export function VideoNotesPad({
+  videoId,
+  section,
+  folderTitle,
+  timestampSec,
+  notes,
+  ready,
+  libraryVideoId,
+  onEnsureLibrary,
+  onAdd,
+  onUpdate,
+  onRemove,
+}: Props) {
+  const [blocks, setBlocks] = useState<VideoNoteBlock[]>(() => emptyDraftBlocks())
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [timeDraft, setTimeDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState('')
+  const [activeTextId, setActiveTextId] = useState<string | null>(null)
+  const [focusTextId, setFocusTextId] = useState<string | null>(null)
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [sheetTab, setSheetTab] = useState<SheetTab>('list')
+  const [hydrated, setHydrated] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const textRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map())
+  const paperRef = useRef<HTMLDivElement>(null)
+
+  const videoNotes = useMemo(
+    () => [...notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    [notes],
+  )
+
+  const firstTextId = blocks.find((b) => b.type === 'text')?.id
+  const dirty = blocksHaveContent(blocks)
+
+  const flash = useCallback((msg: string, ms = 1600) => {
+    setStatus(msg)
+    window.setTimeout(() => setStatus(''), ms)
+  }, [])
+
+  const autoSize = (el: HTMLTextAreaElement) => {
+    el.style.height = 'auto'
+    const min = el.classList.contains('title') ? 44 : 64
+    el.style.height = `${Math.max(min, el.scrollHeight)}px`
+  }
+
+  const resetDraft = useCallback(
+    (opts?: { focus?: boolean }) => {
+      const fresh = emptyDraftBlocks()
+      setBlocks(fresh)
+      setEditingId(null)
+      setActiveTextId(fresh[0]?.id ?? null)
+      if (opts?.focus !== false) setFocusTextId(fresh[0]?.id ?? null)
+      setTimeDraft(
+        timestampSec != null ? formatNoteClock(timestampSec) : '',
+      )
+      clearPadDraft(videoId)
+    },
+    [timestampSec, videoId],
+  )
+
+  const loadNote = useCallback(
+    (note: VideoNoteEntry, opts?: { silent?: boolean }) => {
+      const copy = cloneNoteBlocks(note)
+      setBlocks(copy)
+      setEditingId(note.id)
+      setTimeDraft(
+        note.timestampSec != null ? formatNoteClock(note.timestampSec) : '',
+      )
+      const first = copy.find((b) => b.type === 'text')
+      setActiveTextId(first?.id ?? null)
+      setFocusTextId(first?.id ?? null)
+      if (!opts?.silent) flash('Opened')
+    },
+    [flash],
+  )
+
+  // Hydrate draft / continue last note once per video
+  useEffect(() => {
+    setHydrated(false)
+    setSheetOpen(false)
+    const draft = loadPadDraft(videoId)
+    if (draft && (blocksHaveContent(draft.blocks) || draft.editingId)) {
+      setBlocks(
+        draft.blocks?.length ? draft.blocks : emptyDraftBlocks(),
+      )
+      setEditingId(draft.editingId)
+      setTimeDraft(
+        draft.timeDraft ||
+          (timestampSec != null ? formatNoteClock(timestampSec) : ''),
+      )
+      const first = draft.blocks.find((b) => b.type === 'text')
+      setActiveTextId(first?.id ?? null)
+      setFocusTextId(first?.id ?? null)
+      setHydrated(true)
+      return
+    }
+    const fresh = emptyDraftBlocks()
+    setBlocks(fresh)
+    setEditingId(null)
+    setActiveTextId(fresh[0]?.id ?? null)
+    setFocusTextId(fresh[0]?.id ?? null)
+    setTimeDraft(
+      timestampSec != null ? formatNoteClock(timestampSec) : '',
+    )
+    setHydrated(true)
+  }, [videoId, timestampSec])
+
+  // After notes load, if blank canvas, open newest note for studying continuity
+  useEffect(() => {
+    if (!hydrated || !ready) return
+    if (editingId || blocksHaveContent(blocks)) return
+    if (videoNotes[0]) loadNote(videoNotes[0], { silent: true })
+  }, [hydrated, ready, videoNotes, editingId, blocks, loadNote])
+
+  // Persist working draft
+  useEffect(() => {
+    if (!hydrated) return
+    const t = window.setTimeout(() => {
+      savePadDraft(videoId, { editingId, blocks, timeDraft })
+    }, 280)
+    return () => window.clearTimeout(t)
+  }, [videoId, editingId, blocks, timeDraft, hydrated])
+
+  useEffect(() => {
+    if (!focusTextId) return
+    const el = textRefs.current.get(focusTextId)
+    if (el) {
+      el.focus()
+      const len = el.value.length
+      el.setSelectionRange(len, len)
+      autoSize(el)
+    }
+    setFocusTextId(null)
+  }, [focusTextId, blocks])
+
+  useEffect(() => {
+    if (!sheetOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSheetOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [sheetOpen])
+
+  const setText = (id: string, text: string) => {
+    setBlocks((prev) =>
+      prev.map((b) => (b.id === id && b.type === 'text' ? { ...b, text } : b)),
+    )
+  }
+
+  const removeBlock = (id: string) => {
+    setBlocks((prev) => {
+      const next = prev.filter((b) => b.id !== id)
+      // Keep a text block under every image for Apple Notes flow
+      const ensured: VideoNoteBlock[] = []
+      for (let i = 0; i < next.length; i++) {
+        const b = next[i]
+        ensured.push(b)
+        if (
+          b.type === 'image' &&
+          (i === next.length - 1 || next[i + 1]?.type !== 'text')
+        ) {
+          ensured.push({ id: newNoteId('blk'), type: 'text', text: '' })
+        }
+      }
+      return ensured.length ? ensured : emptyDraftBlocks()
+    })
+  }
+
+  const addFiles = async (files: FileList | File[] | null) => {
+    if (!files) return
+    try {
+      const next: VideoNoteImage[] = []
+      for (const file of Array.from(files)) {
+        if (!file.type.startsWith('image/')) continue
+        const dataUrl = await compressNoteImageFile(file)
+        next.push({
+          id: newNoteId('img'),
+          dataUrl,
+          createdAt: new Date().toISOString(),
+        })
+      }
+      if (!next.length) return
+      setBlocks((prev) => {
+        const result = insertImageAfterText(prev, activeTextId, next)
+        setFocusTextId(result.focusTextId)
+        setActiveTextId(result.focusTextId)
+        return result.blocks
+      })
+      // Scroll new image into view
+      window.setTimeout(() => {
+        paperRef.current
+          ?.querySelector('.an-pad-shot:last-of-type')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }, 60)
+    } catch {
+      flash('Could not read that image')
+    }
+  }
+
+  const onPaste = (e: ClipboardEvent) => {
+    const items = e.clipboardData?.items
+    if (!items) return
+    const files: File[] = []
+    for (const item of Array.from(items)) {
+      if (item.type.startsWith('image/')) {
+        const f = item.getAsFile()
+        if (f) files.push(f)
+      }
+    }
+    if (files.length) {
+      e.preventDefault()
+      void addFiles(files)
+    }
+  }
+
+  const withActiveTextarea = (apply: (el: HTMLTextAreaElement) => string) => {
+    const id =
+      activeTextId ||
+      firstTextId ||
+      blocks.find((b) => b.type === 'text')?.id
+    if (!id) return
+    const el = textRefs.current.get(id)
+    if (!el) return
+    setActiveTextId(id)
+    setText(id, apply(el))
+  }
+
+  const save = async () => {
+    if (!dirty) return
+    setBusy(true)
+    try {
+      const row = libraryVideoId
+        ? { id: libraryVideoId }
+        : await onEnsureLibrary()
+      const ts = parseNoteTime(timeDraft) ?? timestampSec
+      let saved: VideoNoteEntry
+      if (editingId) {
+        saved = await onUpdate(editingId, {
+          blocks,
+          timestampSec: ts,
+          section,
+        })
+      } else {
+        saved = await onAdd({
+          videoId,
+          section,
+          libraryVideoId: row.id,
+          timestampSec: ts,
+          blocks,
+        })
+      }
+      // Stay on the note (Apple Notes) — don't wipe the paper
+      setEditingId(saved.id)
+      setBlocks(cloneNoteBlocks(saved))
+      clearPadDraft(videoId)
+      flash('Saved')
+    } catch (e) {
+      flash(e instanceof Error ? e.message : 'Save failed', 2400)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const onEditorKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    const meta = e.metaKey || e.ctrlKey
+    if (meta && e.key.toLowerCase() === 'b') {
+      e.preventDefault()
+      withActiveTextarea((el) => wrapTextareaSelection(el, '**', '**'))
+      return
+    }
+    if (meta && e.key.toLowerCase() === 'h') {
+      e.preventDefault()
+      withActiveTextarea((el) => wrapTextareaSelection(el, '==', '=='))
+      return
+    }
+    if (meta && e.key === 'Enter') {
+      e.preventDefault()
+      void save()
+    }
+  }
+
+  return (
+    <div className="an-pad" onPaste={onPaste}>
+      <header className="an-pad-top">
+        <button
+          type="button"
+          className="an-pad-back"
+          onClick={() => {
+            setSheetTab('list')
+            setSheetOpen(true)
+          }}
+        >
+          ‹ Notes
+          {videoNotes.length > 0 ? (
+            <span className="an-pad-count">{videoNotes.length}</span>
+          ) : null}
+        </button>
+        <div className="an-pad-folder">
+          <strong title={folderTitle}>{folderTitle}</strong>
+          <em>
+            {section}
+            {status ? ` · ${status}` : editingId ? ' · Editing' : ' · New note'}
+          </em>
+        </div>
+        <div className="an-pad-top-actions">
+          <button
+            type="button"
+            className="an-pad-icon-btn"
+            title="New note"
+            onClick={() => resetDraft()}
+          >
+            ✎
+          </button>
+          <button
+            type="button"
+            className="an-pad-done"
+            disabled={busy || !dirty}
+            onClick={() => void save()}
+          >
+            {busy ? '…' : 'Done'}
+          </button>
+        </div>
+      </header>
+
+      <div className="an-pad-canvas-wrap">
+        <div className="an-pad-canvas" aria-label="Note">
+          <div className="an-pad-paper" ref={paperRef}>
+            {blocks.map((b) =>
+              b.type === 'text' ? (
+                <textarea
+                  key={b.id}
+                  ref={(el) => {
+                    if (el) {
+                      textRefs.current.set(b.id, el)
+                      autoSize(el)
+                    } else textRefs.current.delete(b.id)
+                  }}
+                  className={`an-pad-text${
+                    b.id === firstTextId ? ' title' : ''
+                  }`}
+                  value={b.text}
+                  placeholder={
+                    b.id === firstTextId
+                      ? 'Title'
+                      : 'Notes under this screenshot…'
+                  }
+                  rows={b.id === firstTextId ? 1 : 3}
+                  spellCheck
+                  onFocus={() => setActiveTextId(b.id)}
+                  onKeyDown={onEditorKeyDown}
+                  onChange={(e) => {
+                    setText(b.id, e.target.value)
+                    autoSize(e.target)
+                  }}
+                />
+              ) : (
+                <figure key={b.id} className="an-pad-shot">
+                  <img src={b.image.dataUrl} alt="" />
+                  <button
+                    type="button"
+                    className="an-pad-shot-x"
+                    onClick={() => removeBlock(b.id)}
+                    title="Remove screenshot"
+                  >
+                    ×
+                  </button>
+                </figure>
+              ),
+            )}
+          </div>
+        </div>
+
+        <div className="an-pad-float-bar" role="toolbar" aria-label="Format">
+          <button
+            type="button"
+            title="Heading"
+            onClick={() =>
+              withActiveTextarea((el) => prefixTextareaLine(el, '# '))
+            }
+          >
+            H
+          </button>
+          <button
+            type="button"
+            title="Bold (⌘B)"
+            onClick={() =>
+              withActiveTextarea((el) => wrapTextareaSelection(el, '**', '**'))
+            }
+          >
+            <strong>B</strong>
+          </button>
+          <button
+            type="button"
+            title="Bullet list"
+            onClick={() =>
+              withActiveTextarea((el) => prefixTextareaLine(el, '- '))
+            }
+          >
+            ≡
+          </button>
+          <button
+            type="button"
+            title="Highlight (⌘H)"
+            onClick={() =>
+              withActiveTextarea((el) => wrapTextareaSelection(el, '==', '=='))
+            }
+          >
+            <span className="an-pad-hl-ico">A</span>
+          </button>
+          <span className="an-pad-float-sep" />
+          <input
+            type="text"
+            value={timeDraft}
+            onChange={(e) => setTimeDraft(e.target.value)}
+            placeholder="0:00"
+            aria-label="Timestamp"
+            className="an-pad-time"
+          />
+          <button
+            type="button"
+            className="an-pad-photo"
+            title="Add screenshot"
+            onClick={() => fileRef.current?.click()}
+          >
+            ▣
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              void addFiles(e.target.files)
+              e.target.value = ''
+            }}
+          />
+          <a
+            className="an-pad-yt"
+            href={youtubeWatchUrl(videoId, {
+              startSec: parseNoteTime(timeDraft) ?? timestampSec,
+            })}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Open YouTube"
+          >
+            ▶
+          </a>
+        </div>
+      </div>
+
+      {sheetOpen && (
+        <div className="an-pad-sheet" role="dialog" aria-label="All notes">
+          <button
+            type="button"
+            className="an-pad-sheet-backdrop"
+            aria-label="Close"
+            onClick={() => setSheetOpen(false)}
+          />
+          <div className="an-pad-sheet-panel">
+            <div className="an-pad-sheet-grab" aria-hidden />
+            <div className="an-pad-sheet-head">
+              <div className="an-pad-sheet-tabs">
+                <button
+                  type="button"
+                  className={sheetTab === 'list' ? 'active' : ''}
+                  onClick={() => setSheetTab('list')}
+                >
+                  Notes
+                </button>
+                <button
+                  type="button"
+                  className={sheetTab === 'study' ? 'active' : ''}
+                  onClick={() => setSheetTab('study')}
+                >
+                  Study
+                </button>
+              </div>
+              <button
+                type="button"
+                className="an-pad-sheet-new"
+                onClick={() => {
+                  resetDraft()
+                  setSheetOpen(false)
+                }}
+              >
+                + New
+              </button>
+            </div>
+
+            <div className="an-pad-sheet-scroll">
+              {!ready ? (
+                <p className="an-pad-hint">Loading…</p>
+              ) : videoNotes.length === 0 ? (
+                <p className="an-pad-hint">
+                  No notes yet. Type on the paper, paste screenshots under the
+                  text they belong to, then tap Done.
+                </p>
+              ) : sheetTab === 'list' ? (
+                <ul className="an-pad-list">
+                  {videoNotes.map((n) => {
+                    const thumb = noteThumb(n)
+                    const preview = notePreview(n)
+                    return (
+                      <li key={n.id}>
+                        <button
+                          type="button"
+                          className={`an-pad-list-row${
+                            editingId === n.id ? ' active' : ''
+                          }`}
+                          onClick={() => {
+                            loadNote(n)
+                            setSheetOpen(false)
+                          }}
+                        >
+                          <div className="an-pad-list-copy">
+                            <strong>{noteTitle(n)}</strong>
+                            <span>
+                              {new Date(n.updatedAt).toLocaleString(undefined, {
+                                month: 'short',
+                                day: 'numeric',
+                              })}
+                              {n.timestampSec != null
+                                ? ` · ${formatNoteClock(n.timestampSec)}`
+                                : ''}
+                              {preview ? ` — ${preview}` : ''}
+                            </span>
+                          </div>
+                          {thumb ? <img src={thumb} alt="" /> : null}
+                        </button>
+                        <button
+                          type="button"
+                          className="an-pad-list-del"
+                          onClick={() => {
+                            if (!confirm('Delete this note?')) return
+                            void onRemove(n.id)
+                            if (editingId === n.id) resetDraft()
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : (
+                <div className="an-pad-study-feed">
+                  {videoNotes.map((n) => (
+                    <article key={n.id} className="an-pad-study-item">
+                      <header>
+                        <button
+                          type="button"
+                          className="an-pad-card-title"
+                          onClick={() => {
+                            loadNote(n)
+                            setSheetOpen(false)
+                          }}
+                        >
+                          {noteTitle(n)}
+                        </button>
+                        <div className="an-pad-card-meta">
+                          <time>
+                            {new Date(n.updatedAt).toLocaleString(undefined, {
+                              month: 'short',
+                              day: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </time>
+                          {n.timestampSec != null && (
+                            <a
+                              href={youtubeWatchUrl(videoId, {
+                                startSec: n.timestampSec,
+                              })}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              ▶ {formatNoteClock(n.timestampSec)}
+                            </a>
+                          )}
+                        </div>
+                      </header>
+                      <NoteBlocksRead blocks={noteBlocks(n)} />
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

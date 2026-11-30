@@ -176,6 +176,91 @@ export function formatNoteClock(sec: number): string {
   return `${m}:${String(r).padStart(2, '0')}`
 }
 
+export function parseNoteTime(raw: string): number | undefined {
+  const t = raw.trim()
+  if (!t) return undefined
+  if (/^\d+$/.test(t)) return Number(t)
+  const m = t.match(/^(?:(\d+):)?(\d{1,2}):(\d{2})$/)
+  if (!m) return undefined
+  const h = m[1] ? Number(m[1]) : 0
+  return h * 3600 + Number(m[2]) * 60 + Number(m[3])
+}
+
+export function notePreview(note: VideoNoteEntry, max = 110): string {
+  const texts = noteBlocks(note)
+    .filter((b): b is Extract<VideoNoteBlock, { type: 'text' }> => b.type === 'text')
+    .map((b) => b.text.trim())
+    .filter(Boolean)
+  if (texts.length < 2 && texts[0]) {
+    const lines = texts[0].split('\n').map((l) => l.trim()).filter(Boolean)
+    const rest = lines.slice(1).join(' ')
+    return rest.slice(0, max)
+  }
+  return texts.slice(1).join(' · ').slice(0, max)
+}
+
+export function noteThumb(note: VideoNoteEntry): string | null {
+  const img = noteBlocks(note).find((b) => b.type === 'image')
+  return img && img.type === 'image' ? img.image.dataUrl : null
+}
+
+type PadDraft = {
+  editingId: string | null
+  blocks: VideoNoteBlock[]
+  timeDraft: string
+  updatedAt: string
+}
+
+export function padDraftKey(videoId: string): string {
+  return `exampulse-pad-draft:${videoId}`
+}
+
+export function loadPadDraft(videoId: string): PadDraft | null {
+  try {
+    const raw = sessionStorage.getItem(padDraftKey(videoId))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as PadDraft
+    if (!parsed?.blocks?.length) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+export function savePadDraft(videoId: string, draft: Omit<PadDraft, 'updatedAt'>): void {
+  try {
+    if (!blocksHaveContent(draft.blocks) && !draft.editingId) {
+      sessionStorage.removeItem(padDraftKey(videoId))
+      return
+    }
+    const payload: PadDraft = { ...draft, updatedAt: new Date().toISOString() }
+    sessionStorage.setItem(padDraftKey(videoId), JSON.stringify(payload))
+  } catch {
+    /* quota / private mode */
+  }
+}
+
+export function clearPadDraft(videoId: string): void {
+  try {
+    sessionStorage.removeItem(padDraftKey(videoId))
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Clone blocks so edits don't mutate IndexedDB objects. */
+export function cloneNoteBlocks(note: VideoNoteEntry): VideoNoteBlock[] {
+  return noteBlocks(note).map((b) =>
+    b.type === 'text'
+      ? { id: b.id, type: 'text' as const, text: b.text }
+      : {
+          id: b.id,
+          type: 'image' as const,
+          image: { ...b.image },
+        },
+  )
+}
+
 /** Resize + JPEG-compress a pasted/uploaded screenshot for IndexedDB. */
 export async function compressNoteImage(
   source: Blob | ImageBitmap,
@@ -235,10 +320,10 @@ export function videoCaptureHref(opts: {
  * on top of / beside the YouTube player.
  */
 export function openNotesPadWindow(href: string, videoId: string): Window | null {
-  const width = Math.min(480, Math.max(380, Math.round(window.screen.availWidth * 0.3)))
-  const height = Math.min(920, Math.max(620, Math.round(window.screen.availHeight * 0.9)))
-  const left = Math.max(0, window.screen.availWidth - width - 16)
-  const top = Math.max(12, Math.round((window.screen.availHeight - height) / 2))
+  const width = Math.min(520, Math.max(400, Math.round(window.screen.availWidth * 0.32)))
+  const height = Math.min(960, Math.max(640, Math.round(window.screen.availHeight * 0.92)))
+  const left = Math.max(0, window.screen.availWidth - width - 12)
+  const top = Math.max(8, Math.round((window.screen.availHeight - height) / 2))
   const features = [
     `width=${width}`,
     `height=${height}`,
@@ -264,10 +349,10 @@ export function buildCaptureBookmarklet(): string {
     'var t=(u.match(/[?&](?:t|start)=(\\d+)/)||[])[1]||"";',
     'var q="v="+m[1]+(t?"&t="+t:"");',
     `var dest=${JSON.stringify(base)}+${JSON.stringify(prefix)}+q+"&pad=1";`,
-    'var w=Math.min(480,Math.max(380,Math.round(screen.availWidth*0.3)));',
-    'var h=Math.min(920,Math.max(620,Math.round(screen.availHeight*0.9)));',
-    'var l=Math.max(0,screen.availWidth-w-16);',
-    'var t=Math.max(12,Math.round((screen.availHeight-h)/2));',
+    'var w=Math.min(520,Math.max(400,Math.round(screen.availWidth*0.32)));',
+    'var h=Math.min(960,Math.max(640,Math.round(screen.availHeight*0.92)));',
+    'var l=Math.max(0,screen.availWidth-w-12);',
+    'var t=Math.max(8,Math.round((screen.availHeight-h)/2));',
     "window.open(dest,'exampulse_notes_pad_'+m[1],'width='+w+',height='+h+',left='+l+',top='+t+',popup=yes,resizable=yes,scrollbars=yes');",
     '})();',
   ].join('')
