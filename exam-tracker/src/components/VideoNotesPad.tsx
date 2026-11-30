@@ -22,12 +22,20 @@ import {
 import {
   EMPTY_COACH_TIPS,
   detectSlashQuery,
+  extractNoteOutline,
   filterSlashCommands,
   loadFocusMode,
+  NOTE_PAPER_THEMES,
+  loadPaperTheme,
+  loadReaderMode,
   loadTypeScale,
+  noteHasMarkdown,
   saveFocusMode,
   saveNotesContinue,
+  savePaperTheme,
+  saveReaderMode,
   saveTypeScale,
+  type NotePaperTheme,
   type SlashCommand,
 } from '../utils/notePadUi'
 import {
@@ -62,6 +70,7 @@ import {
 import { youtubeWatchUrl } from '../utils/videoLibrary'
 import { NoteBlocksRead, NoteRichText } from './NoteRichText'
 import { NotePadCoverMode } from './NotePadCoverMode'
+import { NoteShotInk } from './NoteShotInk'
 import { TopicPicker } from './TopicPicker'
 
 type SelBubble = {
@@ -159,13 +168,17 @@ export function VideoNotesPad({
   const [topicsOpen, setTopicsOpen] = useState(false)
   const [hydrated, setHydrated] = useState(false)
   const [focusMode, setFocusMode] = useState(() => loadFocusMode())
+  const [readerMode, setReaderMode] = useState(() => loadReaderMode())
+  const [paperTheme, setPaperTheme] = useState<NotePaperTheme>(() =>
+    loadPaperTheme(),
+  )
   const [typeScale, setTypeScale] = useState(() => loadTypeScale())
   const [slashMenu, setSlashMenu] = useState<SlashMenu | null>(null)
   const [selBubble, setSelBubble] = useState<SelBubble | null>(null)
   const [coverOpen, setCoverOpen] = useState(false)
   const [dismissCoach, setDismissCoach] = useState(false)
-  /** Which text block shows the raw textarea; others render formatted. */
-  const [editingBlockId, setEditingBlockId] = useState<string | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [outlineOpen, setOutlineOpen] = useState(true)
   const fileRef = useRef<HTMLInputElement>(null)
   const textRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map())
   const paperRef = useRef<HTMLDivElement>(null)
@@ -233,11 +246,15 @@ export function VideoNotesPad({
         setSlashMenu(null)
         setSelBubble(null)
         if (coverOpen) setCoverOpen(false)
+        if (readerMode) {
+          setReaderMode(false)
+          saveReaderMode(false)
+        }
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [coverOpen])
+  }, [coverOpen, readerMode])
 
   const autoSize = (el: HTMLTextAreaElement) => {
     el.style.height = 'auto'
@@ -255,7 +272,6 @@ export function VideoNotesPad({
       setEditingId(null)
       setTopicIds(topics)
       setActiveTextId(fresh[0]?.id ?? null)
-      setEditingBlockId(fresh[0]?.id ?? null)
       if (opts?.focus !== false) setFocusTextId(fresh[0]?.id ?? null)
       setTimeDraft(time)
       setLastSavedSig(
@@ -297,9 +313,7 @@ export function VideoNotesPad({
       )
       const first = copy.find((b) => b.type === 'text')
       setActiveTextId(first?.id ?? null)
-      // Show formatted paper; tap a block to edit raw markdown
-      setEditingBlockId(null)
-      setFocusTextId(null)
+      setFocusTextId(first?.id ?? null)
       setSavedAtMs(Date.now())
       rememberContinue(note)
       if (!opts?.silent) flash('Opened')
@@ -357,9 +371,7 @@ export function VideoNotesPad({
 
   useEffect(() => {
     if (!focusTextId) return
-    setEditingBlockId(focusTextId)
     const id = focusTextId
-    // Wait a frame so the textarea mounts when switching from rich view
     const t = window.requestAnimationFrame(() => {
       const el = textRefs.current.get(id)
       if (el) {
@@ -568,24 +580,56 @@ export function VideoNotesPad({
 
   const withActiveTextarea = (apply: (el: HTMLTextAreaElement) => string) => {
     const id =
-      editingBlockId ||
       activeTextId ||
       firstTextId ||
       blocks.find((b) => b.type === 'text')?.id
     if (!id) return
-    const run = () => {
-      const el = textRefs.current.get(id)
-      if (!el) return
+    const el = textRefs.current.get(id)
+    if (!el) {
       setActiveTextId(id)
-      setText(id, apply(el))
-    }
-    if (editingBlockId !== id) {
-      setEditingBlockId(id)
-      setActiveTextId(id)
-      requestAnimationFrame(() => requestAnimationFrame(run))
+      setFocusTextId(id)
       return
     }
-    run()
+    setActiveTextId(id)
+    setText(id, apply(el))
+  }
+
+  const setImage = (blockId: string, image: VideoNoteImage) => {
+    setBlocks((prev) =>
+      prev.map((b) =>
+        b.id === blockId && b.type === 'image' ? { ...b, image } : b,
+      ),
+    )
+  }
+
+  const outline = useMemo(() => extractNoteOutline(blocks), [blocks])
+
+  const searchLower = searchQuery.trim().toLowerCase()
+  const noteMatchesSearch = useCallback(
+    (n: VideoNoteEntry) => {
+      if (!searchLower) return true
+      const title = noteTitle(n).toLowerCase()
+      if (title.includes(searchLower)) return true
+      return noteBlocks(n).some(
+        (b) =>
+          b.type === 'text' && b.text.toLowerCase().includes(searchLower),
+      )
+    },
+    [searchLower],
+  )
+
+  const jumpToOutline = (blockId: string, offset: number) => {
+    setReaderMode(false)
+    saveReaderMode(false)
+    setActiveTextId(blockId)
+    setFocusTextId(blockId)
+    requestAnimationFrame(() => {
+      const el = textRefs.current.get(blockId)
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(offset, offset)
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
   }
 
   const resolvedTopicIds = useMemo(() => {
@@ -995,11 +1039,22 @@ export function VideoNotesPad({
 
   const showCoach = !dismissCoach && !hasContent && !editingId
 
+  const filteredVideoNotes = useMemo(
+    () => videoNotes.filter(noteMatchesSearch),
+    [videoNotes, noteMatchesSearch],
+  )
+
   return (
     <div
-      className={`an-pad an-font-${fontPreset}${focusMode ? ' an-pad-focus' : ''}`}
-      style={{ ['--an-type-scale' as string]: String(typeScale) }}
-      onPaste={onPaste}
+      className={`an-pad an-font-${fontPreset} an-paper-${paperTheme}${
+        focusMode ? ' an-pad-focus' : ''
+      }${readerMode ? ' an-pad-reader' : ''}`}
+      style={{
+        ['--an-type-scale' as string]: String(
+          readerMode ? Math.max(typeScale, 1.15) : typeScale,
+        ),
+      }}
+      onPaste={readerMode ? undefined : onPaste}
     >
       <header className="an-pad-top">
         <button
@@ -1041,7 +1096,25 @@ export function VideoNotesPad({
           </button>
           <button
             type="button"
-            className={`an-pad-icon-btn${focusMode ? ' on' : ''}`}
+            className={`an-pad-icon-btn${readerMode ? ' on' : ''}`}
+            title="Reader mode"
+            onClick={() => {
+              setReaderMode((v) => {
+                const next = !v
+                saveReaderMode(next)
+                if (next) {
+                  setFocusMode(false)
+                  saveFocusMode(false)
+                }
+                return next
+              })
+            }}
+          >
+            ⌂
+          </button>
+          <button
+            type="button"
+            className={`an-pad-icon-btn an-pad-hide-reader${focusMode ? ' on' : ''}`}
             title="Focus mode (⌘.)"
             onClick={() => toggleFocus()}
           >
@@ -1049,7 +1122,7 @@ export function VideoNotesPad({
           </button>
           <button
             type="button"
-            className="an-pad-icon-btn an-pad-hide-focus"
+            className="an-pad-icon-btn an-pad-hide-focus an-pad-hide-reader"
             title="Auto-format headings, lists, tables"
             onClick={() => runAutoFormat()}
           >
@@ -1057,7 +1130,7 @@ export function VideoNotesPad({
           </button>
           <button
             type="button"
-            className="an-pad-icon-btn an-pad-hide-focus"
+            className="an-pad-icon-btn an-pad-hide-focus an-pad-hide-reader"
             title="New note"
             onClick={() => resetDraft()}
           >
@@ -1074,8 +1147,24 @@ export function VideoNotesPad({
         </div>
       </header>
 
+      <div className="an-pad-search-bar an-pad-hide-reader">
+        <input
+          type="search"
+          className="an-pad-search"
+          placeholder="Search this video’s notes…"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          aria-label="Search notes"
+        />
+        {searchLower ? (
+          <span className="an-pad-search-count">
+            {filteredVideoNotes.length}/{videoNotes.length}
+          </span>
+        ) : null}
+      </div>
+
       <div
-        className="an-pad-font-bar an-pad-hide-focus"
+        className="an-pad-font-bar an-pad-hide-focus an-pad-hide-reader"
         role="group"
         aria-label="Font style"
       >
@@ -1095,10 +1184,60 @@ export function VideoNotesPad({
         ))}
       </div>
 
+      <div
+        className="an-pad-paper-bar an-pad-hide-focus an-pad-hide-reader"
+        role="group"
+        aria-label="Paper theme"
+      >
+        <span className="an-pad-font-label">Paper</span>
+        {NOTE_PAPER_THEMES.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            className={`an-pad-paper-opt an-pad-paper-opt--${p.id}${
+              paperTheme === p.id ? ' on' : ''
+            }`}
+            title={p.hint}
+            onClick={() => {
+              setPaperTheme(p.id)
+              savePaperTheme(p.id)
+            }}
+          >
+            <i aria-hidden />
+            {p.label}
+          </button>
+        ))}
+      </div>
+
       <div className="an-pad-canvas-wrap" ref={canvasRef}>
+        {outline.length > 0 && !readerMode && (
+          <aside
+            className={`an-pad-outline${outlineOpen ? '' : ' collapsed'}`}
+            aria-label="Outline"
+          >
+            <button
+              type="button"
+              className="an-pad-outline-toggle"
+              onClick={() => setOutlineOpen((v) => !v)}
+            >
+              {outlineOpen ? 'Outline' : '☰'}
+            </button>
+            {outlineOpen &&
+              outline.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`an-pad-outline-item lvl-${item.level}`}
+                  onClick={() => jumpToOutline(item.blockId, item.offset)}
+                >
+                  {item.text}
+                </button>
+              ))}
+          </aside>
+        )}
         <div className="an-pad-canvas" aria-label="Note">
           <div className={`an-pad-paper an-font-${fontPreset}`} ref={paperRef}>
-            {showCoach && (
+            {showCoach && !readerMode && (
               <div className="an-pad-coach">
                 {EMPTY_COACH_TIPS.map((tip) => (
                   <p key={tip}>{tip}</p>
@@ -1112,10 +1251,19 @@ export function VideoNotesPad({
                 </button>
               </div>
             )}
-            {blocks.map((b) =>
-              b.type === 'text' ? (
-                editingBlockId === b.id ? (
-                  <div key={b.id} className="an-pad-edit-wrap">
+            {readerMode ? (
+              <NoteBlocksRead
+                blocks={blocks}
+                className="an-blocks-read an-pad-reader-body"
+              />
+            ) : (
+              blocks.map((b) =>
+                b.type === 'text' ? (
+                  <div
+                    key={b.id}
+                    className="an-pad-edit-wrap"
+                    data-block-id={b.id}
+                  >
                     <textarea
                       ref={(el) => {
                         if (el) {
@@ -1125,6 +1273,11 @@ export function VideoNotesPad({
                       }}
                       className={`an-pad-text${
                         b.id === firstTextId ? ' title' : ''
+                      }${
+                        searchLower &&
+                        b.text.toLowerCase().includes(searchLower)
+                          ? ' an-pad-text-hit'
+                          : ''
                       }`}
                       value={b.text}
                       placeholder={
@@ -1140,14 +1293,9 @@ export function VideoNotesPad({
                           blurTimerRef.current = null
                         }
                         setActiveTextId(b.id)
-                        setEditingBlockId(b.id)
                       }}
                       onBlur={() => {
-                        // Delay so slash/selection/toolbar clicks still work
                         blurTimerRef.current = window.setTimeout(() => {
-                          setEditingBlockId((cur) =>
-                            cur === b.id ? null : cur,
-                          )
                           setSlashMenu(null)
                           setSelBubble(null)
                           blurTimerRef.current = null
@@ -1172,8 +1320,9 @@ export function VideoNotesPad({
                           setDismissCoach(true)
                       }}
                     />
-                    {b.text.trim() &&
-                      /(\*\*|==|^#\s|^\s*[-*]\s|\|)/m.test(b.text) && (
+                    {activeTextId !== b.id &&
+                      b.text.trim() &&
+                      noteHasMarkdown(b.text) && (
                         <div className="an-pad-live-preview" aria-hidden>
                           <span className="an-pad-live-label">Preview</span>
                           <NoteRichText
@@ -1184,52 +1333,29 @@ export function VideoNotesPad({
                       )}
                   </div>
                 ) : (
-                  <button
+                  <figure
                     key={b.id}
-                    type="button"
-                    className={`an-pad-rich-hit${
-                      b.id === firstTextId ? ' title' : ''
-                    }${b.text.trim() ? '' : ' empty'}`}
-                    onClick={() => {
-                      setActiveTextId(b.id)
-                      setEditingBlockId(b.id)
-                      setFocusTextId(b.id)
-                    }}
+                    className="an-pad-shot"
+                    data-block-id={b.id}
                   >
-                    {b.text.trim() ? (
-                      <NoteRichText
-                        text={b.text}
-                        className="an-rich an-pad-paper-rich"
-                      />
-                    ) : (
-                      <span className="an-pad-rich-placeholder">
-                        {b.id === firstTextId
-                          ? 'Title'
-                          : 'Notes under this screenshot…'}
-                      </span>
-                    )}
-                  </button>
-                )
-              ) : (
-                <figure
-                  key={b.id}
-                  className="an-pad-shot"
-                  data-block-id={b.id}
-                >
-                  <img src={b.image.dataUrl} alt="" />
-                  <button
-                    type="button"
-                    className="an-pad-shot-x"
-                    onClick={() => removeBlock(b.id)}
-                    title="Remove screenshot"
-                  >
-                    ×
-                  </button>
-                </figure>
-              ),
+                    <NoteShotInk
+                      image={b.image}
+                      onChange={(img) => setImage(b.id, img)}
+                    />
+                    <button
+                      type="button"
+                      className="an-pad-shot-x"
+                      onClick={() => removeBlock(b.id)}
+                      title="Remove screenshot"
+                    >
+                      ×
+                    </button>
+                  </figure>
+                ),
+              )
             )}
 
-            <div className="an-pad-meta">
+            <div className="an-pad-meta an-pad-hide-reader">
               <button
                 type="button"
                 className="an-pad-meta-toggle"
@@ -1278,14 +1404,14 @@ export function VideoNotesPad({
                 )}
               </div>
               <p className="an-pad-tip-line an-pad-hide-focus">
-                Done or close window to save · tap block to edit · / slash · ⌘.
-                focus
+                Type anytime · leave a block for Preview · →/_ on screenshots ·
+                Paper themes · ⌂ reader
               </p>
             </div>
           </div>
         </div>
 
-        {slashMenu && (
+        {slashMenu && !readerMode && (
           <div
             className="an-pad-slash"
             style={{ top: slashMenu.top, left: slashMenu.left }}
@@ -1313,7 +1439,7 @@ export function VideoNotesPad({
           </div>
         )}
 
-        {selBubble && (
+        {selBubble && !readerMode && (
           <div
             className="an-pad-sel-bubble"
             style={{ top: selBubble.top, left: selBubble.left }}
@@ -1366,7 +1492,7 @@ export function VideoNotesPad({
         )}
 
         <div
-          className="an-pad-float-bar an-pad-hide-focus"
+          className="an-pad-float-bar an-pad-hide-focus an-pad-hide-reader"
           role="toolbar"
           aria-label="Format"
         >
@@ -1495,9 +1621,11 @@ export function VideoNotesPad({
                   No notes yet. Type on the paper, paste screenshots under the
                   text they belong to, then tap Done.
                 </p>
+              ) : sheetTab === 'list' && filteredVideoNotes.length === 0 ? (
+                <p className="an-pad-hint">No notes match “{searchQuery}”.</p>
               ) : sheetTab === 'list' ? (
                 <div className="an-pad-grid">
-                  {videoNotes.map((n) => {
+                  {filteredVideoNotes.map((n) => {
                     const thumb = noteThumb(n)
                     const preview = notePreview(n)
                     return (
@@ -1580,7 +1708,7 @@ export function VideoNotesPad({
                       Yellow / dotted spans are answers — tap to uncover.
                     </p>
                   </div>
-                  {videoNotes.map((n) => {
+                  {filteredVideoNotes.map((n) => {
                     const nClozes = extractClozesFromNote(n).length
                     const tags = n.topicIds?.length
                       ? n.topicIds

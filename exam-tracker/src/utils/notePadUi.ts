@@ -165,3 +165,102 @@ export const EMPTY_COACH_TIPS = [
   'Press / for heading, bullet, table, cloze, or timestamp',
   'Select text for Bold · Cloze · Card · Time',
 ] as const
+
+const PAPER_KEY = 'exampulse-note-paper'
+const READER_KEY = 'exampulse-note-reader'
+
+export type NotePaperTheme =
+  | 'day'
+  | 'night'
+  | 'lined'
+  | 'dotted'
+  | 'mist'
+  | 'kraft'
+  | 'slate'
+
+export const NOTE_PAPER_THEMES: Array<{
+  id: NotePaperTheme
+  label: string
+  hint: string
+}> = [
+  { id: 'day', label: 'Day', hint: 'Clean white paper' },
+  { id: 'lined', label: 'Lined', hint: 'Notebook ruled lines' },
+  { id: 'dotted', label: 'Dotted', hint: 'Soft dot grid' },
+  { id: 'mist', label: 'Mist', hint: 'Cool blue-gray wash' },
+  { id: 'kraft', label: 'Kraft', hint: 'Warm craft paper' },
+  { id: 'slate', label: 'Slate', hint: 'Cool gray desk' },
+  { id: 'night', label: 'Night', hint: 'Late-night reading' },
+]
+
+export function loadPaperTheme(): NotePaperTheme {
+  try {
+    const saved = localStorage.getItem(PAPER_KEY) as NotePaperTheme | null
+    if (saved && NOTE_PAPER_THEMES.some((t) => t.id === saved)) return saved
+  } catch {
+    /* ignore */
+  }
+  return 'day'
+}
+
+export function savePaperTheme(theme: NotePaperTheme): void {
+  try {
+    localStorage.setItem(PAPER_KEY, theme)
+  } catch {
+    /* ignore */
+  }
+}
+
+export function loadReaderMode(): boolean {
+  try {
+    return localStorage.getItem(READER_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function saveReaderMode(on: boolean): void {
+  try {
+    localStorage.setItem(READER_KEY, on ? '1' : '0')
+  } catch {
+    /* ignore */
+  }
+}
+
+export type NoteOutlineItem = {
+  id: string
+  blockId: string
+  level: number
+  text: string
+  /** Character offset of the heading line in the block */
+  offset: number
+}
+
+/** Collect `#` / `##` / `###` headings from text blocks for the outline rail. */
+export function extractNoteOutline(
+  blocks: Array<{ id: string; type: string; text?: string }>,
+): NoteOutlineItem[] {
+  const out: NoteOutlineItem[] = []
+  for (const b of blocks) {
+    if (b.type !== 'text' || !b.text) continue
+    let offset = 0
+    const lines = b.text.replace(/\r\n/g, '\n').split('\n')
+    for (const line of lines) {
+      const m = line.match(/^(#{1,3})\s+(.+)$/)
+      if (m) {
+        out.push({
+          id: `${b.id}-${offset}`,
+          blockId: b.id,
+          level: m[1].length,
+          text: m[2].replace(/\*\*/g, '').replace(/==([^=]+)==/g, '$1').trim(),
+          offset,
+        })
+      }
+      offset += line.length + 1
+    }
+  }
+  return out
+}
+
+export function noteHasMarkdown(text: string): boolean {
+  return /(\*\*|==|^#\s|^\s*[-*]\s|\|)/m.test(text)
+}
