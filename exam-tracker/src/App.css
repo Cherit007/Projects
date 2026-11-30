@@ -8913,7 +8913,7 @@ html.notes-pad-active .footer {
   background: transparent;
   resize: none;
   font-family: inherit;
-  font-size: 1.05rem;
+  font-size: calc(1.05rem * var(--an-type-scale, 1));
   font-weight: 500;
   line-height: 1.55;
   color: var(--an-ink);
@@ -9006,7 +9006,7 @@ html.notes-pad-active .footer {
 
 .an-pad-text.title {
   font-family: var(--an-title-font, inherit);
-  font-size: 1.45rem;
+  font-size: calc(1.45rem * var(--an-type-scale, 1));
   font-weight: 800;
   line-height: 1.28;
   min-height: 2.5rem;
@@ -9029,7 +9029,7 @@ html.notes-pad-active .footer {
   --an-body-font: 'Literata', Georgia, 'Times New Roman', serif;
   --an-title-font: 'Literata', Georgia, 'Times New Roman', serif;
   font-family: var(--an-body-font);
-  font-size: 1.02rem;
+  font-size: calc(1.02rem * var(--an-type-scale, 1));
   font-weight: 400;
   line-height: 1.62;
   letter-spacing: 0.005em;
@@ -9046,19 +9046,19 @@ html.notes-pad-active .footer {
   --an-body-font: 'Caveat', 'Segoe Print', cursive;
   --an-title-font: 'Caveat', 'Segoe Print', cursive;
   font-family: var(--an-body-font);
-  font-size: 1.35rem;
+  font-size: calc(1.35rem * var(--an-type-scale, 1));
   font-weight: 500;
   line-height: 1.45;
   letter-spacing: 0.01em;
 }
 
 .an-pad.an-font-hand .an-pad-text {
-  font-size: 1.38rem;
+  font-size: calc(1.38rem * var(--an-type-scale, 1));
   font-weight: 500;
 }
 
 .an-pad.an-font-hand .an-pad-text.title {
-  font-size: 1.85rem;
+  font-size: calc(1.85rem * var(--an-type-scale, 1));
   font-weight: 700;
   letter-spacing: 0.01em;
 }
@@ -9069,25 +9069,25 @@ html.notes-pad-active .footer {
   --an-body-font: 'Caveat', 'Segoe Print', cursive;
   --an-title-font: 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
   font-family: var(--an-body-font);
-  font-size: 1.32rem;
+  font-size: calc(1.32rem * var(--an-type-scale, 1));
   font-weight: 500;
   line-height: 1.48;
 }
 
 .an-pad.an-font-mixed .an-pad-text {
-  font-size: 1.35rem;
+  font-size: calc(1.35rem * var(--an-type-scale, 1));
 }
 
 .an-pad.an-font-mixed .an-pad-text.title {
   font-family: var(--an-title-font);
-  font-size: 1.45rem;
+  font-size: calc(1.45rem * var(--an-type-scale, 1));
   font-weight: 800;
   letter-spacing: -0.025em;
 }
 
 .an-pad.an-font-mixed .an-rich-h {
   font-family: var(--an-title-font);
-  font-size: 1.15rem;
+  font-size: calc(1.15rem * var(--an-type-scale, 1));
   font-weight: 800;
 }
 
@@ -11125,6 +11125,15 @@ html.notes-pad-active .footer {
   flex-wrap: wrap;
   gap: 0.3rem;
   align-items: center;
+}
+
+.an-pad-type-pct {
+  font-size: 0.72rem;
+  font-weight: 800;
+  min-width: 2.4rem;
+  text-align: center;
+  color: var(--an-accent, #0a7c66);
+  font-variant-numeric: tabular-nums;
 }
 
 .an-pad-style-row .an-pad-icon-btn {

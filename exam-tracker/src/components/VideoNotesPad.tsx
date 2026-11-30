@@ -826,7 +826,10 @@ export function VideoNotesPad({
 
   const bumpType = (delta: number) => {
     setTypeScale((s) => {
-      const next = Math.min(1.45, Math.max(0.85, Math.round((s + delta) * 100) / 100))
+      const next = Math.min(
+        1.6,
+        Math.max(0.8, Math.round((s + delta) * 20) / 20),
+      )
       saveTypeScale(next)
       return next
     })
@@ -1142,15 +1145,18 @@ export function VideoNotesPad({
               type="button"
               className="an-pad-icon-btn"
               title="Smaller text"
-              onClick={() => bumpType(-0.05)}
+              onClick={() => bumpType(-0.1)}
             >
               A−
             </button>
+            <span className="an-pad-type-pct" aria-live="polite">
+              {Math.round(typeScale * 100)}%
+            </span>
             <button
               type="button"
               className="an-pad-icon-btn"
               title="Larger text"
-              onClick={() => bumpType(0.05)}
+              onClick={() => bumpType(0.1)}
             >
               A+
             </button>

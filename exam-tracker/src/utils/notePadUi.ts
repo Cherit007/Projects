@@ -80,7 +80,7 @@ const CONTINUE_KEY = 'exampulse-notes-continue'
 export function loadTypeScale(): number {
   try {
     const n = Number(localStorage.getItem(TYPE_KEY))
-    if (n >= 0.85 && n <= 1.45) return n
+    if (n >= 0.8 && n <= 1.6) return n
   } catch {
     /* ignore */
   }
