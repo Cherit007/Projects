@@ -121,7 +121,7 @@ export function htmlToMarkdown(html: string): string {
     if (/^h[1-6]$/.test(tag)) {
       const level = Math.min(3, Number(tag[1]) || 1)
       const hashes = '#'.repeat(level)
-      out.push(`\n${hashes} ${cellText(el)}\n`)
+      out.push(`\n${hashes} ${inlineHtmlToMarkdown(el)}\n`)
       return
     }
     if (tag === 'ul' || tag === 'ol') {
@@ -130,7 +130,7 @@ export function htmlToMarkdown(html: string): string {
       for (const li of Array.from(el.children)) {
         if (li.tagName.toLowerCase() !== 'li') continue
         const prefix = ordered ? `${i}. ` : '- '
-        out.push(`\n${prefix}${cellText(li)}`)
+        out.push(`\n${prefix}${inlineHtmlToMarkdown(li as HTMLElement)}`)
         i++
       }
       out.push('\n')
@@ -153,8 +153,8 @@ export function htmlToMarkdown(html: string): string {
       if (big && text.length <= 80 && !text.includes('\n')) {
         out.push(`\n# ${text}\n`)
       } else {
-        // Keep plain text — textarea can't show rich bold; **stars** look broken
-        out.push('\n' + inlineHtmlToPlain(el) + '\n')
+        // Keep inline markers — WYSIWYG editor renders them visually
+        out.push('\n' + inlineHtmlToMarkdown(el) + '\n')
       }
       return
     }
@@ -162,9 +162,14 @@ export function htmlToMarkdown(html: string): string {
       out.push('\n')
       return
     }
-    if (tag === 'strong' || tag === 'b' || tag === 'em' || tag === 'i') {
+    if (tag === 'strong' || tag === 'b') {
       const t = cellText(el)
-      if (t) out.push(t)
+      if (t) out.push(`**${t}**`)
+      return
+    }
+    if (tag === 'em' || tag === 'i') {
+      const t = cellText(el)
+      if (t) out.push(`*${t}*`)
       return
     }
     if (tag === 'li') {
@@ -178,8 +183,8 @@ export function htmlToMarkdown(html: string): string {
   return out.join('').replace(/[ \t]+\n/g, '\n')
 }
 
-/** Flatten inline HTML to plain text (no ** / * markers in the pad). */
-function inlineHtmlToPlain(el: HTMLElement): string {
+/** Flatten inline HTML to markdown (bold / italic / cloze). */
+function inlineHtmlToMarkdown(el: HTMLElement): string {
   let s = ''
   const walk = (node: Node) => {
     if (node.nodeType === Node.TEXT_NODE) {
@@ -193,7 +198,17 @@ function inlineHtmlToPlain(el: HTMLElement): string {
       s += '\n'
       return
     }
-    // mark → cloze syntax (user may paste highlights on purpose)
+    if (tag === 'strong' || tag === 'b') {
+      const inner = cellText(e)
+      if (inner) s += `**${inner}**`
+      return
+    }
+    if (tag === 'em' || tag === 'i') {
+      const inner = cellText(e)
+      if (inner) s += `*${inner}*`
+      return
+    }
+    // mark → cloze syntax
     if (tag === 'mark') {
       const inner = cellText(e)
       if (inner) s += `==${inner}==`
