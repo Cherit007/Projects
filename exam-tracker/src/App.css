@@ -8819,25 +8819,19 @@ html.notes-pad-active .footer {
 }
 
 .an-pad-folder {
-  min-width: 0;
-  flex: 1;
+  display: none; /* kept for legacy; status chip replaces it in the slim header */
 }
 
-.an-pad-folder strong {
-  display: block;
-  font-size: 0.82rem;
-  font-weight: 800;
+.an-pad-status-chip {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--an-muted, #8e8e93);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  letter-spacing: -0.01em;
-}
-
-.an-pad-folder em {
-  display: block;
-  font-style: normal;
-  font-size: 0.66rem;
-  color: var(--an-muted);
 }
 
 .an-pad-top-actions {
@@ -8845,6 +8839,7 @@ html.notes-pad-active .footer {
   gap: 0.3rem;
   align-items: center;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .an-pad-icon-btn {
@@ -10720,4 +10715,55 @@ html.notes-pad-active .footer {
   .an-pad-outline {
     display: none;
   }
+}
+
+/* Slim chrome — style panel instead of stacked bars */
+.an-pad-style-panel {
+  flex-shrink: 0;
+  padding: 0.45rem 0.75rem 0.55rem;
+  border-bottom: 1px solid var(--an-line, rgba(60, 60, 67, 0.12));
+  background: rgba(255, 255, 255, 0.97);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 42vh;
+  overflow: auto;
+}
+
+.an-pad-style-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  align-items: center;
+}
+
+.an-pad-style-row .an-pad-icon-btn {
+  width: auto;
+  min-width: 2rem;
+  padding: 0 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 750;
+}
+
+.an-pad-style-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.an-pad-sheet-search {
+  padding: 0.35rem 0.85rem 0.45rem;
+  border-bottom: 1px solid var(--an-line, rgba(60, 60, 67, 0.12));
+}
+
+.an-pad-paper-night .an-pad-style-panel,
+.an-pad.an-paper-night .an-pad-style-panel {
+  background: rgba(30, 31, 36, 0.96);
+}
+
+.an-pad.an-paper-mist .an-pad-style-panel,
+.an-pad.an-paper-kraft .an-pad-style-panel,
+.an-pad.an-paper-slate .an-pad-style-panel {
+  background: color-mix(in srgb, var(--an-paper) 90%, #fff);
 }

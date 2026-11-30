@@ -178,7 +178,8 @@ export function VideoNotesPad({
   const [coverOpen, setCoverOpen] = useState(false)
   const [dismissCoach, setDismissCoach] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
-  const [outlineOpen, setOutlineOpen] = useState(true)
+  const [outlineOpen, setOutlineOpen] = useState(false)
+  const [styleOpen, setStyleOpen] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const textRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map())
   const paperRef = useRef<HTMLDivElement>(null)
@@ -245,6 +246,7 @@ export function VideoNotesPad({
       if (e.key === 'Escape') {
         setSlashMenu(null)
         setSelBubble(null)
+        setStyleOpen(false)
         if (coverOpen) setCoverOpen(false)
         if (readerMode) {
           setReaderMode(false)
@@ -1060,7 +1062,9 @@ export function VideoNotesPad({
         <button
           type="button"
           className="an-pad-back"
+          title={`${folderTitle} · ${section}`}
           onClick={() => {
+            setStyleOpen(false)
             setSheetTab('list')
             setSheetOpen(true)
           }}
@@ -1070,35 +1074,25 @@ export function VideoNotesPad({
             <span className="an-pad-count">{videoNotes.length}</span>
           ) : null}
         </button>
-        <div className="an-pad-folder">
-          <strong title={folderTitle}>{folderTitle}</strong>
-          <em>
-            {section}
-            {status ? ` · ${status}` : ` · ${saveStatus}`}
-          </em>
-        </div>
+        <p className="an-pad-status-chip" title={folderTitle}>
+          {status || saveStatus}
+        </p>
         <div className="an-pad-top-actions">
           <button
             type="button"
-            className="an-pad-icon-btn"
-            title="Smaller text"
-            onClick={() => bumpType(-0.05)}
+            className={`an-pad-icon-btn an-pad-hide-reader${styleOpen ? ' on' : ''}`}
+            title="Font, paper, size"
+            aria-expanded={styleOpen}
+            onClick={() => setStyleOpen((v) => !v)}
           >
-            A−
-          </button>
-          <button
-            type="button"
-            className="an-pad-icon-btn"
-            title="Larger text"
-            onClick={() => bumpType(0.05)}
-          >
-            A+
+            Aa
           </button>
           <button
             type="button"
             className={`an-pad-icon-btn${readerMode ? ' on' : ''}`}
             title="Reader mode"
             onClick={() => {
+              setStyleOpen(false)
               setReaderMode((v) => {
                 const next = !v
                 saveReaderMode(next)
@@ -1114,30 +1108,6 @@ export function VideoNotesPad({
           </button>
           <button
             type="button"
-            className={`an-pad-icon-btn an-pad-hide-reader${focusMode ? ' on' : ''}`}
-            title="Focus mode (⌘.)"
-            onClick={() => toggleFocus()}
-          >
-            ◯
-          </button>
-          <button
-            type="button"
-            className="an-pad-icon-btn an-pad-hide-focus an-pad-hide-reader"
-            title="Auto-format headings, lists, tables"
-            onClick={() => runAutoFormat()}
-          >
-            ¶
-          </button>
-          <button
-            type="button"
-            className="an-pad-icon-btn an-pad-hide-focus an-pad-hide-reader"
-            title="New note"
-            onClick={() => resetDraft()}
-          >
-            ✎
-          </button>
-          <button
-            type="button"
             className="an-pad-done"
             disabled={busy || !unsaved}
             onClick={() => void save()}
@@ -1147,67 +1117,91 @@ export function VideoNotesPad({
         </div>
       </header>
 
-      <div className="an-pad-search-bar an-pad-hide-reader">
-        <input
-          type="search"
-          className="an-pad-search"
-          placeholder="Search this video’s notes…"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          aria-label="Search notes"
-        />
-        {searchLower ? (
-          <span className="an-pad-search-count">
-            {filteredVideoNotes.length}/{videoNotes.length}
-          </span>
-        ) : null}
-      </div>
-
-      <div
-        className="an-pad-font-bar an-pad-hide-focus an-pad-hide-reader"
-        role="group"
-        aria-label="Font style"
-      >
-        <span className="an-pad-font-label">Font</span>
-        {NOTE_FONT_PRESETS.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            className={`an-pad-font-opt an-pad-font-opt--${p.id}${
-              fontPreset === p.id ? ' on' : ''
-            }`}
-            title={p.hint}
-            onClick={() => changeFont(p.id)}
-          >
-            {p.label}
-          </button>
-        ))}
-      </div>
-
-      <div
-        className="an-pad-paper-bar an-pad-hide-focus an-pad-hide-reader"
-        role="group"
-        aria-label="Paper theme"
-      >
-        <span className="an-pad-font-label">Paper</span>
-        {NOTE_PAPER_THEMES.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            className={`an-pad-paper-opt an-pad-paper-opt--${p.id}${
-              paperTheme === p.id ? ' on' : ''
-            }`}
-            title={p.hint}
-            onClick={() => {
-              setPaperTheme(p.id)
-              savePaperTheme(p.id)
-            }}
-          >
-            <i aria-hidden />
-            {p.label}
-          </button>
-        ))}
-      </div>
+      {styleOpen && !readerMode && (
+        <div className="an-pad-style-panel an-pad-hide-focus" role="region" aria-label="Style">
+          <div className="an-pad-style-row">
+            <button
+              type="button"
+              className="an-pad-icon-btn"
+              title="Smaller text"
+              onClick={() => bumpType(-0.05)}
+            >
+              A−
+            </button>
+            <button
+              type="button"
+              className="an-pad-icon-btn"
+              title="Larger text"
+              onClick={() => bumpType(0.05)}
+            >
+              A+
+            </button>
+            <button
+              type="button"
+              className={`an-pad-icon-btn${focusMode ? ' on' : ''}`}
+              title="Focus mode (⌘.)"
+              onClick={() => toggleFocus()}
+            >
+              Focus
+            </button>
+            <button
+              type="button"
+              className="an-pad-icon-btn"
+              title="Auto-format"
+              onClick={() => runAutoFormat()}
+            >
+              ¶
+            </button>
+            <button
+              type="button"
+              className="an-pad-icon-btn"
+              title="New note"
+              onClick={() => {
+                resetDraft()
+                setStyleOpen(false)
+              }}
+            >
+              New
+            </button>
+          </div>
+          <div className="an-pad-style-group" role="group" aria-label="Font">
+            <span className="an-pad-font-label">Font</span>
+            {NOTE_FONT_PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`an-pad-font-opt an-pad-font-opt--${p.id}${
+                  fontPreset === p.id ? ' on' : ''
+                }`}
+                title={p.hint}
+                onClick={() => changeFont(p.id)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <div className="an-pad-style-group" role="group" aria-label="Paper">
+            <span className="an-pad-font-label">Paper</span>
+            {NOTE_PAPER_THEMES.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`an-pad-paper-opt an-pad-paper-opt--${p.id}${
+                  paperTheme === p.id ? ' on' : ''
+                }`}
+                title={p.hint}
+                onClick={() => {
+                  setPaperTheme(p.id)
+                  savePaperTheme(p.id)
+                }}
+              >
+                <i aria-hidden />
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="an-pad-canvas-wrap" ref={canvasRef}>
         {outline.length > 0 && !readerMode && (
@@ -1404,8 +1398,7 @@ export function VideoNotesPad({
                 )}
               </div>
               <p className="an-pad-tip-line an-pad-hide-focus">
-                Type anytime · leave a block for Preview · →/_ on screenshots ·
-                Paper themes · ⌂ reader
+                Aa opens font & paper · ⌂ reader · →/_ on screenshots
               </p>
             </div>
           </div>
@@ -1611,6 +1604,16 @@ export function VideoNotesPad({
               >
                 + New
               </button>
+            </div>
+            <div className="an-pad-sheet-search">
+              <input
+                type="search"
+                className="an-pad-search"
+                placeholder="Search this video’s notes…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Search notes"
+              />
             </div>
 
             <div className="an-pad-sheet-scroll">
