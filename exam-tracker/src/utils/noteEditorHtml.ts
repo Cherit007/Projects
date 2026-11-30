@@ -82,17 +82,36 @@ export function markdownToEditorHtml(raw: string): string {
 }
 
 function inlineMdToHtml(s: string): string {
-  // Protect font-size spans so they survive escaping
+  // Protect HTML spans / links / underline so they survive escaping
   const slots: string[] = []
-  const protected_ = s.replace(
+  const stash = (html: string) => {
+    const i = slots.length
+    slots.push(html)
+    return `\u0000FS${i}\u0000`
+  }
+  let protected_ = s.replace(
     /<span\s+class="an-fs-(s|m|l|xl)">(.*?)<\/span>/gi,
-    (_m, step: string, inner: string) => {
-      const i = slots.length
-      slots.push(
-        `<span class="an-fs-${step}">${escapeText(inner)}</span>`,
-      )
-      return `\u0000FS${i}\u0000`
-    },
+    (_m, step: string, inner: string) =>
+      stash(`<span class="an-fs-${step}">${escapeText(inner)}</span>`),
+  )
+  protected_ = protected_.replace(
+    /<u>(.*?)<\/u>/gi,
+    (_m, inner: string) => stash(`<u>${escapeText(inner)}</u>`),
+  )
+  protected_ = protected_.replace(
+    /<a\s+href="([^"]+)"[^>]*>(.*?)<\/a>/gi,
+    (_m, href: string, inner: string) =>
+      stash(
+        `<a href="${escapeAttr(href)}" target="_blank" rel="noopener noreferrer">${escapeText(inner)}</a>`,
+      ),
+  )
+  // Markdown links [text](url)
+  protected_ = protected_.replace(
+    /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
+    (_m, text: string, href: string) =>
+      stash(
+        `<a href="${escapeAttr(href)}" target="_blank" rel="noopener noreferrer">${escapeText(text)}</a>`,
+      ),
   )
 
   let html = escapeText(protected_)
@@ -102,6 +121,10 @@ function inlineMdToHtml(s: string): string {
 
   html = html.replace(/\u0000FS(\d+)\u0000/g, (_m, i) => slots[Number(i)] ?? '')
   return html
+}
+
+function escapeAttr(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 }
 
 function escapeText(s: string): string {
@@ -303,8 +326,20 @@ function nodeToInlineMd(node: Node): string {
     const inner = inlineToMd(el)
     return inner ? `*${inner}*` : ''
   }
+  if (tag === 'u') {
+    const inner = inlineToMd(el)
+    return inner ? `<u>${inner}</u>` : ''
+  }
+  if (tag === 'a') {
+    const href = el.getAttribute('href') || ''
+    const inner = inlineToMd(el) || href
+    if (!href) return inner
+    return `[${inner}](${href})`
+  }
   if (tag === 'mark') {
     const inner = inlineToMd(el)
+    // Find highlights are ephemeral — never persist as cloze
+    if (el.classList.contains('an-find-hit')) return inner
     return inner ? `==${inner}==` : ''
   }
   if (tag === 'span') {
@@ -381,12 +416,18 @@ function fontStepFromEl(el: HTMLElement): FontSizeStep | null {
 export type EditorFormatCmd =
   | 'bold'
   | 'italic'
+  | 'underline'
   | 'heading'
   | 'bullet'
   | 'cloze'
   | 'timestamp'
   | 'fontLarger'
   | 'fontSmaller'
+  | 'indent'
+  | 'outdent'
+  | 'link'
+  | 'moveUp'
+  | 'moveDown'
 
 /** Apply a format command to the current selection inside a contentEditable. */
 export function applyEditorFormat(
@@ -401,6 +442,10 @@ export function applyEditorFormat(
   }
   if (cmd === 'italic') {
     document.execCommand('italic')
+    return
+  }
+  if (cmd === 'underline') {
+    document.execCommand('underline')
     return
   }
   if (cmd === 'heading') {
@@ -423,9 +468,261 @@ export function applyEditorFormat(
     bumpSelectionFont(root, -1)
     return
   }
+  if (cmd === 'indent') {
+    document.execCommand('indent')
+    return
+  }
+  if (cmd === 'outdent') {
+    document.execCommand('outdent')
+    return
+  }
+  if (cmd === 'link') {
+    applyLink(root, arg)
+    return
+  }
+  if (cmd === 'moveUp') {
+    moveBlock(root, -1)
+    return
+  }
+  if (cmd === 'moveDown') {
+    moveBlock(root, 1)
+    return
+  }
   if (cmd === 'timestamp' && arg) {
     document.execCommand('insertText', false, `▶ ${arg} `)
   }
+}
+
+/** True if selection is inside a table cell. */
+export function selectionInTableCell(
+  root: HTMLElement,
+): HTMLTableCellElement | null {
+  const sel = window.getSelection()
+  if (!sel || !sel.rangeCount) return null
+  const node = sel.anchorNode
+  const el =
+    node?.nodeType === Node.ELEMENT_NODE
+      ? (node as HTMLElement)
+      : node?.parentElement
+  const cell = el?.closest?.('td, th') as HTMLTableCellElement | null
+  if (!cell || !root.contains(cell)) return null
+  return cell
+}
+
+/** Tab / Shift+Tab between table cells. Returns true if handled. */
+export function tabTableCell(root: HTMLElement, backward: boolean): boolean {
+  const cell = selectionInTableCell(root)
+  if (!cell) return false
+  const table = cell.closest('table')
+  if (!table || !root.contains(table)) return false
+  const cells = Array.from(
+    table.querySelectorAll('th, td'),
+  ) as HTMLTableCellElement[]
+  const i = cells.indexOf(cell)
+  if (i < 0) return false
+  const next = cells[i + (backward ? -1 : 1)]
+  if (!next) return false
+  root.focus()
+  const range = document.createRange()
+  range.selectNodeContents(next)
+  range.collapse(false)
+  const sel = window.getSelection()
+  if (!sel) return false
+  sel.removeAllRanges()
+  sel.addRange(range)
+  return true
+}
+
+const URL_ONLY_RE = /^(https?:\/\/[^\s<]+)$/i
+
+/** If text is a bare URL, return markdown link; else null. */
+export function bareUrlToMarkdownLink(text: string): string | null {
+  const t = text.trim()
+  if (!URL_ONLY_RE.test(t)) return null
+  return `[${t}](${t})`
+}
+
+function applyLink(root: HTMLElement, urlArg?: string) {
+  const sel = window.getSelection()
+  if (!sel || !sel.rangeCount) return
+  const range = sel.getRangeAt(0)
+  if (!root.contains(range.commonAncestorContainer)) return
+
+  // Editing existing link
+  const node = range.commonAncestorContainer
+  const el =
+    node.nodeType === Node.ELEMENT_NODE
+      ? (node as HTMLElement)
+      : node.parentElement
+  const existing = el?.closest?.('a') as HTMLAnchorElement | null
+  if (existing && root.contains(existing)) {
+    if (urlArg === '') {
+      // Unwrap
+      const parent = existing.parentNode
+      while (existing.firstChild) parent?.insertBefore(existing.firstChild, existing)
+      existing.remove()
+      return
+    }
+    const next =
+      urlArg?.trim() ||
+      window.prompt('Link URL', existing.href) ||
+      ''
+    if (!next) return
+    existing.href = next
+    existing.target = '_blank'
+    existing.rel = 'noopener noreferrer'
+    return
+  }
+
+  const selected = sel.toString()
+  const url =
+    urlArg?.trim() ||
+    window.prompt('Link URL', selected.match(/^https?:\/\//i) ? selected : 'https://') ||
+    ''
+  if (!url) return
+  const label = selected || url
+  document.execCommand(
+    'insertHTML',
+    false,
+    `<a href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">${escapeText(label)}</a>`,
+  )
+}
+
+/** Move the current top-level block or list item up/down. */
+function moveBlock(root: HTMLElement, dir: -1 | 1) {
+  const sel = window.getSelection()
+  if (!sel || !sel.rangeCount) return
+  const node = sel.anchorNode
+  const el =
+    node?.nodeType === Node.ELEMENT_NODE
+      ? (node as HTMLElement)
+      : node?.parentElement
+  if (!el || !root.contains(el)) return
+
+  const li = el.closest('li')
+  if (li && root.contains(li)) {
+    const sibling =
+      dir < 0
+        ? (li.previousElementSibling as HTMLElement | null)
+        : (li.nextElementSibling as HTMLElement | null)
+    if (!sibling || sibling.tagName !== 'LI') return
+    if (dir < 0) li.parentElement?.insertBefore(li, sibling)
+    else li.parentElement?.insertBefore(sibling, li)
+    placeCaretIn(li)
+    return
+  }
+
+  // Top-level block under root
+  let block: HTMLElement | null = el
+  while (block && block.parentElement !== root) {
+    block = block.parentElement
+  }
+  if (!block || block.parentElement !== root) return
+  const sibling =
+    dir < 0
+      ? (block.previousElementSibling as HTMLElement | null)
+      : (block.nextElementSibling as HTMLElement | null)
+  if (!sibling) return
+  if (dir < 0) root.insertBefore(block, sibling)
+  else root.insertBefore(sibling, block)
+  placeCaretIn(block)
+}
+
+function placeCaretIn(el: HTMLElement) {
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  range.collapse(true)
+  const sel = window.getSelection()
+  if (!sel) return
+  sel.removeAllRanges()
+  sel.addRange(range)
+}
+
+/** Split editor DOM at caret into [before, after] markdown. */
+export function splitMarkdownAtPlainCaret(
+  root: HTMLElement,
+): { before: string; after: string } | null {
+  const sel = window.getSelection()
+  if (!sel || !sel.rangeCount) return null
+  const range = sel.getRangeAt(0)
+  if (!root.contains(range.commonAncestorContainer)) return null
+
+  const beforeRange = document.createRange()
+  beforeRange.selectNodeContents(root)
+  beforeRange.setEnd(range.startContainer, range.startOffset)
+  const afterRange = document.createRange()
+  afterRange.selectNodeContents(root)
+  afterRange.setStart(range.endContainer, range.endOffset)
+
+  const beforeWrap = document.createElement('div')
+  beforeWrap.appendChild(beforeRange.cloneContents())
+  const afterWrap = document.createElement('div')
+  afterWrap.appendChild(afterRange.cloneContents())
+
+  return {
+    before: editorHtmlToMarkdown(beforeWrap),
+    after: editorHtmlToMarkdown(afterWrap),
+  }
+}
+
+/** Highlight find matches inside root; returns match count. */
+export function highlightFindMatches(
+  root: HTMLElement,
+  query: string,
+): number {
+  clearFindHighlights(root)
+  const q = query.trim()
+  if (!q) return 0
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  const hits: { node: Text; start: number; end: number }[] = []
+  const lower = q.toLowerCase()
+  let node: Text | null
+  while ((node = walker.nextNode() as Text | null)) {
+    // Skip inside existing find marks
+    if (node.parentElement?.closest?.('mark.an-find-hit')) continue
+    const text = node.data
+    const hay = text.toLowerCase()
+    let from = 0
+    while (from < hay.length) {
+      const i = hay.indexOf(lower, from)
+      if (i < 0) break
+      hits.push({ node, start: i, end: i + q.length })
+      from = i + q.length
+    }
+  }
+  // Wrap from end so offsets stay valid per node
+  for (let i = hits.length - 1; i >= 0; i--) {
+    const h = hits[i]!
+    try {
+      const range = document.createRange()
+      range.setStart(h.node, h.start)
+      range.setEnd(h.node, h.end)
+      const mark = document.createElement('mark')
+      mark.className = 'an-find-hit'
+      range.surroundContents(mark)
+    } catch {
+      /* partial nodes — skip */
+    }
+  }
+  return hits.length
+}
+
+export function clearFindHighlights(root: HTMLElement) {
+  root.querySelectorAll('mark.an-find-hit').forEach((m) => {
+    const parent = m.parentNode
+    while (m.firstChild) parent?.insertBefore(m.firstChild, m)
+    m.remove()
+    parent?.normalize()
+  })
+}
+
+export function focusFindHit(root: HTMLElement, index: number): number {
+  const hits = Array.from(root.querySelectorAll('mark.an-find-hit'))
+  if (!hits.length) return 0
+  const i = ((index % hits.length) + hits.length) % hits.length
+  hits.forEach((h, hi) => h.classList.toggle('an-find-on', hi === i))
+  hits[i]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  return i
 }
 
 /** Grow/shrink font size of the current selection only. */

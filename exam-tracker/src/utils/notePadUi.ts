@@ -162,8 +162,8 @@ export function savedAgoLabel(savedAtMs: number | null, unsaved: boolean): strin
 
 export const EMPTY_COACH_TIPS = [
   'Type freely — paste screenshots under the line they belong to',
-  'Formatting applies live — Bold, headings, and cloze never show ** or #',
-  'Press / for heading, bullet, table, cloze, or timestamp',
+  '⌘B/I/U bold italic underline · ⌘K link · Tab indents lists',
+  '⌘F find · ⌥↑↓ move lines · ⌘⇧D duplicate · ⌘⇧Enter split',
 ] as const
 
 const PAPER_KEY = 'exampulse-note-paper'
