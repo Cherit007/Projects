@@ -169,14 +169,37 @@ export const EMPTY_COACH_TIPS = [
 const PAPER_KEY = 'exampulse-note-paper'
 const READER_KEY = 'exampulse-note-reader'
 
-export type NotePaperTheme = 'day' | 'night'
+export type NotePaperTheme =
+  | 'day'
+  | 'night'
+  | 'lined'
+  | 'dotted'
+  | 'mist'
+  | 'kraft'
+  | 'slate'
+
+export const NOTE_PAPER_THEMES: Array<{
+  id: NotePaperTheme
+  label: string
+  hint: string
+}> = [
+  { id: 'day', label: 'Day', hint: 'Clean white paper' },
+  { id: 'lined', label: 'Lined', hint: 'Notebook ruled lines' },
+  { id: 'dotted', label: 'Dotted', hint: 'Soft dot grid' },
+  { id: 'mist', label: 'Mist', hint: 'Cool blue-gray wash' },
+  { id: 'kraft', label: 'Kraft', hint: 'Warm craft paper' },
+  { id: 'slate', label: 'Slate', hint: 'Cool gray desk' },
+  { id: 'night', label: 'Night', hint: 'Late-night reading' },
+]
 
 export function loadPaperTheme(): NotePaperTheme {
   try {
-    return localStorage.getItem(PAPER_KEY) === 'night' ? 'night' : 'day'
+    const saved = localStorage.getItem(PAPER_KEY) as NotePaperTheme | null
+    if (saved && NOTE_PAPER_THEMES.some((t) => t.id === saved)) return saved
   } catch {
-    return 'day'
+    /* ignore */
   }
+  return 'day'
 }
 
 export function savePaperTheme(theme: NotePaperTheme): void {

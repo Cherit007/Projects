@@ -25,6 +25,7 @@ import {
   extractNoteOutline,
   filterSlashCommands,
   loadFocusMode,
+  NOTE_PAPER_THEMES,
   loadPaperTheme,
   loadReaderMode,
   loadTypeScale,
@@ -1045,9 +1046,9 @@ export function VideoNotesPad({
 
   return (
     <div
-      className={`an-pad an-font-${fontPreset}${focusMode ? ' an-pad-focus' : ''}${
-        readerMode ? ' an-pad-reader' : ''
-      }${paperTheme === 'night' ? ' an-pad-night' : ''}`}
+      className={`an-pad an-font-${fontPreset} an-paper-${paperTheme}${
+        focusMode ? ' an-pad-focus' : ''
+      }${readerMode ? ' an-pad-reader' : ''}`}
       style={{
         ['--an-type-scale' as string]: String(
           readerMode ? Math.max(typeScale, 1.15) : typeScale,
@@ -1092,20 +1093,6 @@ export function VideoNotesPad({
             onClick={() => bumpType(0.05)}
           >
             A+
-          </button>
-          <button
-            type="button"
-            className={`an-pad-icon-btn${paperTheme === 'night' ? ' on' : ''}`}
-            title="Night paper"
-            onClick={() => {
-              setPaperTheme((t) => {
-                const next = t === 'night' ? 'day' : 'night'
-                savePaperTheme(next)
-                return next
-              })
-            }}
-          >
-            ◑
           </button>
           <button
             type="button"
@@ -1192,6 +1179,31 @@ export function VideoNotesPad({
             title={p.hint}
             onClick={() => changeFont(p.id)}
           >
+            {p.label}
+          </button>
+        ))}
+      </div>
+
+      <div
+        className="an-pad-paper-bar an-pad-hide-focus an-pad-hide-reader"
+        role="group"
+        aria-label="Paper theme"
+      >
+        <span className="an-pad-font-label">Paper</span>
+        {NOTE_PAPER_THEMES.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            className={`an-pad-paper-opt an-pad-paper-opt--${p.id}${
+              paperTheme === p.id ? ' on' : ''
+            }`}
+            title={p.hint}
+            onClick={() => {
+              setPaperTheme(p.id)
+              savePaperTheme(p.id)
+            }}
+          >
+            <i aria-hidden />
             {p.label}
           </button>
         ))}
@@ -1393,7 +1405,7 @@ export function VideoNotesPad({
               </div>
               <p className="an-pad-tip-line an-pad-hide-focus">
                 Type anytime · leave a block for Preview · →/_ on screenshots ·
-                ⌂ reader · ◑ night
+                Paper themes · ⌂ reader
               </p>
             </div>
           </div>
