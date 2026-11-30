@@ -130,7 +130,7 @@ export function VideoSectionNotesPage() {
                   </a>
                   <Link
                     className="yt-action"
-                    to={`/youtube/capture?v=${group.videoId}&section=${encodeURIComponent(section)}`}
+                    to={`/youtube/capture?v=${group.videoId}&pad=1&section=${encodeURIComponent(section)}`}
                   >
                     Add note
                   </Link>

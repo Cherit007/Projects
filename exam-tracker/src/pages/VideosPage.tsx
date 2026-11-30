@@ -23,7 +23,7 @@ import {
   type VideoEntry,
   type YoutubePlaylist,
 } from '../utils/videoLibrary'
-import { videoCaptureHref } from '../utils/videoNotes'
+import { openNotesPadWindow, videoCaptureHref } from '../utils/videoNotes'
 import {
   buildDailyMix,
   dueRewatches,
@@ -150,16 +150,16 @@ export function VideosPage() {
     }
   }
 
-  /** Open Capture notes tab already linked to this YouTube id. */
+  /** Open floating Notes pad already linked to this YouTube id. */
   const openLinkedNotesTab = (entry: VideoEntry, startSec?: number) => {
     if (!entry.videoId) return null
     const href = videoCaptureHref({
       videoId: entry.videoId,
       timestampSec: startSec && startSec > 5 ? startSec : undefined,
       section: canonicalizeVideoSection(entry.section),
+      pad: true,
     })
-    const win = window.open(href, `exampulse_notes_${entry.videoId}`, 'noopener,noreferrer')
-    return win
+    return openNotesPadWindow(href, entry.videoId)
   }
 
   const openWatch = (
@@ -750,15 +750,25 @@ export function VideosPage() {
                 }}
               />
               {v.videoId && (
-                <Link
+                <button
+                  type="button"
                   className="yt-action"
-                  to={`/youtube/capture?v=${v.videoId}&section=${encodeURIComponent(
-                    canonicalizeVideoSection(v.section),
-                  )}`}
-                  onClick={() => setMenuId(null)}
+                  onClick={() => {
+                    setMenuId(null)
+                    const win = openLinkedNotesTab(v)
+                    if (!win) {
+                      window.location.assign(
+                        videoCaptureHref({
+                          videoId: v.videoId!,
+                          section: canonicalizeVideoSection(v.section),
+                          pad: true,
+                        }),
+                      )
+                    }
+                  }}
                 >
-                  Notebook / Capture
-                </Link>
+                  Notes pad
+                </button>
               )}
               <label className="yt-menu-section">
                 <span>Move to section</span>
@@ -1507,8 +1517,8 @@ export function VideosPage() {
                   onChange={(e) => toggleOpenNotesTab(e.target.checked)}
                 />
                 <span>
-                  Also open a Notes tab linked to this video (side-by-side with
-                  YouTube — write / paste screenshots there)
+                  Also open a floating Notes pad (Apple Notes–style window on
+                  the right, linked to this video — write / paste screenshots)
                 </span>
               </label>
               {notesTabBlocked && (
@@ -1629,14 +1639,25 @@ export function VideosPage() {
               )}
 
               <div className="yt-watch-actions" style={{ marginTop: '0.75rem' }}>
-                <Link
+                <button
+                  type="button"
                   className="yt-action"
-                  to={`/youtube/capture?v=${active.videoId ?? ''}&section=${encodeURIComponent(
-                    canonicalizeVideoSection(active.section),
-                  )}`}
+                  onClick={() => {
+                    if (!active.videoId) return
+                    const win = openLinkedNotesTab(active)
+                    if (!win) {
+                      window.location.assign(
+                        videoCaptureHref({
+                          videoId: active.videoId,
+                          section: canonicalizeVideoSection(active.section),
+                          pad: true,
+                        }),
+                      )
+                    }
+                  }}
                 >
-                  Open Capture
-                </Link>
+                  Open notes pad
+                </button>
                 <Link
                   className="yt-action"
                   to={`/youtube/notes?section=${encodeURIComponent(

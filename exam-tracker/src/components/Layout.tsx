@@ -89,6 +89,15 @@ export function Layout() {
   const moreRef = useRef<HTMLDetailsElement>(null)
   const [moreOpen, setMoreOpen] = useState(false)
 
+  const notesPad =
+    location.pathname.includes('/youtube/capture') &&
+    new URLSearchParams(location.search).get('pad') === '1'
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('notes-pad-active', notesPad)
+    return () => document.documentElement.classList.remove('notes-pad-active')
+  }, [notesPad])
+
   const moreActive = MORE.some(
     (item) =>
       location.pathname === item.to ||
@@ -122,6 +131,18 @@ export function Layout() {
       document.removeEventListener('keydown', onKey)
     }
   }, [moreOpen])
+
+  if (notesPad) {
+    return (
+      <div className="app-shell notes-pad-shell">
+        <ScrollToTop />
+        <main className="main notes-pad-main">
+          <Outlet />
+        </main>
+        <ToastHost />
+      </div>
+    )
+  }
 
   return (
     <div className="app-shell">

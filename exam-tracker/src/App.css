@@ -8734,3 +8734,328 @@ html.pdf-reader-active .main {
   align-items: center;
   justify-content: flex-end;
 }
+
+/* ── Apple Notes–style floating pad ─────────────────────────── */
+html.notes-pad-active,
+html.notes-pad-active body {
+  background: #f7f3ea;
+}
+
+html.notes-pad-active .bg-atmosphere,
+html.notes-pad-active .topbar,
+html.notes-pad-active .bottom-nav,
+html.notes-pad-active .footer {
+  display: none !important;
+}
+
+.notes-pad-shell {
+  min-height: 100dvh;
+  background: #f7f3ea;
+}
+
+.notes-pad-main {
+  padding: 0 !important;
+  max-width: none !important;
+  min-height: 100dvh;
+}
+
+.an-pad {
+  --an-paper: #f7f3ea;
+  --an-ink: #1c1a17;
+  --an-muted: #6e675c;
+  --an-line: rgba(60, 48, 30, 0.12);
+  --an-accent: #e6b422;
+  --an-row: rgba(255, 255, 255, 0.55);
+  font-family: 'Outfit', 'Figtree', sans-serif;
+  color: var(--an-ink);
+  background:
+    radial-gradient(900px 420px at 10% -10%, rgba(230, 180, 34, 0.12), transparent),
+    var(--an-paper);
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.an-pad-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem 0.65rem;
+  border-bottom: 1px solid var(--an-line);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--an-paper) 88%, transparent);
+}
+
+.an-pad-folder {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  min-width: 0;
+}
+
+.an-pad-dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 3px;
+  background: var(--an-accent);
+  flex-shrink: 0;
+}
+
+.an-pad-folder strong {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 14rem;
+}
+
+.an-pad-folder em {
+  display: block;
+  font-style: normal;
+  font-size: 0.72rem;
+  color: var(--an-muted);
+}
+
+.an-pad-top-actions {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.an-pad-link {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--an-muted);
+  text-decoration: none;
+}
+
+.an-pad-done {
+  border: 0;
+  background: var(--an-ink);
+  color: #faf7f0;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 650;
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.an-pad-done:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.an-pad-composer {
+  padding: 0.85rem 1rem 0.5rem;
+  border-bottom: 1px solid var(--an-line);
+}
+
+.an-pad-composer textarea {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  resize: none;
+  font-family: 'Literata', 'Fraunces', Georgia, serif;
+  font-size: 1.05rem;
+  line-height: 1.55;
+  color: var(--an-ink);
+  outline: none;
+  min-height: 7.5rem;
+}
+
+.an-pad-composer textarea::placeholder {
+  color: color-mix(in srgb, var(--an-muted) 70%, transparent);
+}
+
+.an-pad-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin-top: 0.35rem;
+}
+
+.an-pad-tools input {
+  width: 4.5rem;
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: 8px;
+  border: 1px solid var(--an-line);
+  background: rgba(255, 255, 255, 0.55);
+  color: var(--an-ink);
+}
+
+.an-pad-tools button {
+  border: 1px solid var(--an-line);
+  background: rgba(255, 255, 255, 0.55);
+  color: var(--an-ink);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.an-pad-msg {
+  font-size: 0.75rem;
+  color: #2f6b4f;
+  font-weight: 600;
+}
+
+.an-pad-draft-imgs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+}
+
+.an-pad-thumb {
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.an-pad-thumb img,
+.an-pad-row img,
+.an-pad-imgs img {
+  width: 72px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: 8px;
+  display: block;
+  border: 1px solid var(--an-line);
+}
+
+.an-pad-list {
+  display: flex;
+  flex-direction: column;
+  padding: 0.35rem 0.55rem;
+}
+
+.an-pad-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto auto;
+  gap: 0.1rem 0.65rem;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  border-bottom: 1px solid var(--an-line);
+  padding: 0.7rem 0.55rem;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.an-pad-row strong {
+  grid-column: 1;
+  font-size: 0.92rem;
+  font-weight: 650;
+}
+
+.an-pad-row span {
+  grid-column: 1;
+  font-size: 0.75rem;
+  color: var(--an-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.an-pad-row img {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
+.an-pad-row.active {
+  background: var(--an-row);
+  border-radius: 10px;
+  border-bottom-color: transparent;
+}
+
+.an-pad-hint,
+.an-pad-empty {
+  padding: 1.25rem 1rem;
+  color: var(--an-muted);
+  font-size: 0.9rem;
+}
+
+.an-pad-empty input {
+  width: 100%;
+  margin-top: 0.65rem;
+  font: inherit;
+  padding: 0.55rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid var(--an-line);
+  background: #fff;
+}
+
+.an-pad-detail {
+  margin: 0.35rem 0.75rem 1.25rem;
+  padding: 0.85rem 0.9rem;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid var(--an-line);
+}
+
+.an-pad-detail header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  align-items: center;
+  font-size: 0.75rem;
+  color: var(--an-muted);
+  margin-bottom: 0.55rem;
+}
+
+.an-pad-detail a {
+  color: var(--an-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.an-pad-delete {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: #9a3b3b;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.an-pad-body {
+  margin: 0;
+  font-family: 'Literata', Georgia, serif;
+  font-size: 1rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.an-pad-imgs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.65rem;
+}
+
+.an-pad-imgs img {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  max-height: 220px;
+  object-fit: cover;
+}

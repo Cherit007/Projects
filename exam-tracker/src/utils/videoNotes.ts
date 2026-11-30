@@ -73,6 +73,8 @@ export function videoCaptureHref(opts: {
   videoId: string
   timestampSec?: number
   section?: string
+  /** Compact Apple Notes–style floating pad */
+  pad?: boolean
 }): string {
   const base = `${window.location.origin}${import.meta.env.BASE_URL}`
   const params = new URLSearchParams()
@@ -81,12 +83,34 @@ export function videoCaptureHref(opts: {
     params.set('t', String(Math.floor(opts.timestampSec)))
   }
   if (opts.section) params.set('section', opts.section)
+  if (opts.pad !== false) params.set('pad', '1')
   // Prefer hash route used on GitHub Pages
   const path = `youtube/capture?${params.toString()}`
   if (import.meta.env.BASE_URL.includes('/Projects/exam-tracker')) {
     return `${base}#/${path}`
   }
   return `${base.replace(/\/$/, '')}/${path}`
+}
+
+/**
+ * Open a floating notes pad window (narrow, on the right) so it can sit
+ * on top of / beside the YouTube player.
+ */
+export function openNotesPadWindow(href: string, videoId: string): Window | null {
+  const width = Math.min(440, Math.max(360, Math.round(window.screen.availWidth * 0.28)))
+  const height = Math.min(860, Math.max(560, Math.round(window.screen.availHeight * 0.88)))
+  const left = Math.max(0, window.screen.availWidth - width - 24)
+  const top = Math.max(24, Math.round((window.screen.availHeight - height) / 2))
+  const features = [
+    `width=${width}`,
+    `height=${height}`,
+    `left=${left}`,
+    `top=${top}`,
+    'popup=yes',
+    'resizable=yes',
+    'scrollbars=yes',
+  ].join(',')
+  return window.open(href, `exampulse_notes_pad_${videoId}`, features)
 }
 
 /** Bookmarklet source that opens Capture for the current YouTube tab. */
@@ -101,8 +125,12 @@ export function buildCaptureBookmarklet(): string {
     "if(!m){alert('Open a YouTube watch page first');return;}",
     'var t=(u.match(/[?&](?:t|start)=(\\d+)/)||[])[1]||"";',
     'var q="v="+m[1]+(t?"&t="+t:"");',
-    `var dest=${JSON.stringify(base)}+${JSON.stringify(prefix)}+q;`,
-    "window.open(dest,'_blank','noopener');",
+    `var dest=${JSON.stringify(base)}+${JSON.stringify(prefix)}+q+"&pad=1";`,
+    'var w=Math.min(440,Math.max(360,Math.round(screen.availWidth*0.28)));',
+    'var h=Math.min(860,Math.max(560,Math.round(screen.availHeight*0.88)));',
+    'var l=Math.max(0,screen.availWidth-w-24);',
+    'var t=Math.max(24,Math.round((screen.availHeight-h)/2));',
+    "window.open(dest,'exampulse_notes_pad_'+m[1],'width='+w+',height='+h+',left='+l+',top='+t+',popup=yes,resizable=yes,scrollbars=yes');",
     '})();',
   ].join('')
   return `javascript:${js}`
