@@ -29,7 +29,6 @@ import {
   loadPaperTheme,
   loadReaderMode,
   loadTypeScale,
-  noteHasMarkdown,
   saveFocusMode,
   saveNotesContinue,
   savePaperTheme,
@@ -60,15 +59,23 @@ import {
   noteThumb,
   noteTitle,
   parseNoteTime,
-  prefixTextareaLine,
   savePadDraft,
-  wrapTextareaSelection,
   type VideoNoteBlock,
   type VideoNoteEntry,
   type VideoNoteImage,
 } from '../utils/videoNotes'
+import {
+  editablePlainCaret,
+  placeCaretEnd,
+  selectPlainRange,
+  selectedPlainIn,
+} from '../utils/noteEditorHtml'
 import { youtubeWatchUrl } from '../utils/videoLibrary'
-import { NoteBlocksRead, NoteRichText } from './NoteRichText'
+import { NoteBlocksRead } from './NoteRichText'
+import {
+  NoteRichEditor,
+  type NoteRichEditorHandle,
+} from './NoteRichEditor'
 import { NotePadCoverMode } from './NotePadCoverMode'
 import { NoteShotInk } from './NoteShotInk'
 import { TopicPicker } from './TopicPicker'
@@ -181,7 +188,7 @@ export function VideoNotesPad({
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [styleOpen, setStyleOpen] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
-  const textRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map())
+  const editorRefs = useRef<Map<string, NoteRichEditorHandle>>(new Map())
   const paperRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
   const blurTimerRef = useRef<number | null>(null)
@@ -257,12 +264,6 @@ export function VideoNotesPad({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [coverOpen, readerMode])
-
-  const autoSize = (el: HTMLTextAreaElement) => {
-    el.style.height = 'auto'
-    const min = el.classList.contains('title') ? 44 : 64
-    el.style.height = `${Math.max(min, el.scrollHeight)}px`
-  }
 
   const resetDraft = useCallback(
     (opts?: { focus?: boolean }) => {
@@ -375,13 +376,9 @@ export function VideoNotesPad({
     if (!focusTextId) return
     const id = focusTextId
     const t = window.requestAnimationFrame(() => {
-      const el = textRefs.current.get(id)
-      if (el) {
-        el.focus()
-        const len = el.value.length
-        el.setSelectionRange(len, len)
-        autoSize(el)
-      }
+      const handle = editorRefs.current.get(id)
+      const el = handle?.el()
+      if (el) placeCaretEnd(el)
     })
     setFocusTextId(null)
     return () => window.cancelAnimationFrame(t)
@@ -426,21 +423,24 @@ export function VideoNotesPad({
     caret: number | null
   } => {
     const active = document.activeElement
-    if (active instanceof HTMLTextAreaElement) {
-      for (const [id, el] of textRefs.current) {
-        if (el === active) {
+    if (active instanceof HTMLElement && active.isContentEditable) {
+      for (const [id, handle] of editorRefs.current) {
+        if (handle.el() === active) {
+          const info = editablePlainCaret(active)
           return {
             textBlockId: id,
-            caret: active.selectionStart ?? active.value.length,
+            caret: info?.caret ?? null,
           }
         }
       }
     }
     if (activeTextId) {
-      const el = textRefs.current.get(activeTextId)
+      const handle = editorRefs.current.get(activeTextId)
+      const el = handle?.el()
+      const info = el ? editablePlainCaret(el) : null
       return {
         textBlockId: activeTextId,
-        caret: el?.selectionStart ?? el?.value.length ?? null,
+        caret: info?.caret ?? null,
       }
     }
     return {
@@ -507,19 +507,22 @@ export function VideoNotesPad({
       setBlocks([emptyTextBlock(markdown)])
       return
     }
-    const el = textRefs.current.get(id)
+    const handle = editorRefs.current.get(id)
     const textBlock = blocks.find((b) => b.id === id && b.type === 'text')
-    const value = textBlock?.type === 'text' ? textBlock.text : ''
-    const caret =
-      where.caret != null
-        ? where.caret
-        : el?.selectionStart ?? value.length
-    const before = value.slice(0, caret).replace(/\s+$/, '')
-    const after = value.slice(caret).replace(/^\s+/, '')
-    const joined = [before, markdown, after].filter(Boolean).join('\n\n')
-    setText(id, joined)
+    const value =
+      handle?.getMarkdown() ??
+      (textBlock?.type === 'text' ? textBlock.text : '')
+    // Paste inserts as a block after current content when caret mapping is fuzzy
+    const joined = value.trim()
+      ? `${value.replace(/\s+$/, '')}\n\n${markdown}`
+      : markdown
+    if (handle) {
+      handle.setMarkdown(joined, { caretEnd: true })
+    } else {
+      setText(id, joined)
+      setFocusTextId(id)
+    }
     setActiveTextId(id)
-    setFocusTextId(id)
     flash('Formatted paste')
   }
 
@@ -529,14 +532,19 @@ export function VideoNotesPad({
       firstTextId ||
       blocks.find((b) => b.type === 'text')?.id
     if (!id) return
+    const handle = editorRefs.current.get(id)
     const block = blocks.find((b) => b.id === id && b.type === 'text')
-    if (!block || block.type !== 'text') return
-    const next = autoFormatMarkdown(block.text)
-    if (next === block.text) {
+    const current =
+      handle?.getMarkdown() ??
+      (block?.type === 'text' ? block.text : '')
+    if (!current) return
+    const next = autoFormatMarkdown(current)
+    if (next === current) {
       flash('Nothing to format')
       return
     }
-    setText(id, next)
+    if (handle) handle.setMarkdown(next, { caretEnd: true })
+    else setText(id, next)
     flash('Auto-formatted')
   }
 
@@ -580,20 +588,22 @@ export function VideoNotesPad({
     }
   }
 
-  const withActiveTextarea = (apply: (el: HTMLTextAreaElement) => string) => {
+  const withActiveEditor = (
+    run: (handle: NoteRichEditorHandle) => void,
+  ) => {
     const id =
       activeTextId ||
       firstTextId ||
       blocks.find((b) => b.type === 'text')?.id
     if (!id) return
-    const el = textRefs.current.get(id)
-    if (!el) {
+    const handle = editorRefs.current.get(id)
+    if (!handle) {
       setActiveTextId(id)
       setFocusTextId(id)
       return
     }
     setActiveTextId(id)
-    setText(id, apply(el))
+    run(handle)
   }
 
   const setImage = (blockId: string, image: VideoNoteImage) => {
@@ -620,16 +630,15 @@ export function VideoNotesPad({
     [searchLower],
   )
 
-  const jumpToOutline = (blockId: string, offset: number) => {
+  const jumpToOutline = (blockId: string, _offset: number) => {
     setReaderMode(false)
     saveReaderMode(false)
     setActiveTextId(blockId)
     setFocusTextId(blockId)
     requestAnimationFrame(() => {
-      const el = textRefs.current.get(blockId)
+      const el = editorRefs.current.get(blockId)?.el()
       if (!el) return
-      el.focus()
-      el.setSelectionRange(offset, offset)
+      placeCaretEnd(el)
       el.scrollIntoView({ behavior: 'smooth', block: 'center' })
     })
   }
@@ -808,7 +817,7 @@ export function VideoNotesPad({
     })
   }
 
-  const menuAnchor = (el: HTMLTextAreaElement) => {
+  const menuAnchor = (el: HTMLElement) => {
     const rect = el.getBoundingClientRect()
     const canvas = canvasRef.current?.getBoundingClientRect()
     const topBase = canvas ? rect.top - canvas.top : rect.top
@@ -819,9 +828,13 @@ export function VideoNotesPad({
     }
   }
 
-  const refreshSlash = (blockId: string, el: HTMLTextAreaElement) => {
-    const caret = el.selectionStart ?? 0
-    const hit = detectSlashQuery(el.value, caret)
+  const refreshSlash = (blockId: string, el: HTMLElement) => {
+    const info = editablePlainCaret(el)
+    if (!info) {
+      setSlashMenu(null)
+      return
+    }
+    const hit = detectSlashQuery(info.text, info.caret)
     if (!hit) {
       setSlashMenu(null)
       return
@@ -844,16 +857,19 @@ export function VideoNotesPad({
     })
   }
 
-  const refreshSelBubble = (blockId: string, el: HTMLTextAreaElement) => {
-    if (el.selectionStart === el.selectionEnd) {
+  const refreshSelBubble = (blockId: string, el: HTMLElement) => {
+    const sel = window.getSelection()
+    if (!sel || sel.isCollapsed || !selectedPlainIn(el)) {
       setSelBubble(null)
       return
     }
-    const rect = el.getBoundingClientRect()
+    const range = sel.getRangeAt(0)
+    const rect = range.getBoundingClientRect()
     const canvas = canvasRef.current?.getBoundingClientRect()
-    const top = (canvas ? rect.top - canvas.top : 0) - 4
+    const top = (canvas ? rect.top - canvas.top : rect.top) - 36
     const left =
-      (canvas ? rect.left - canvas.left : 0) + Math.min(rect.width * 0.35, 160)
+      (canvas ? rect.left - canvas.left : rect.left) +
+      Math.min(rect.width * 0.2, 80)
     setSelBubble({
       top: Math.max(4, top),
       left: Math.max(8, left),
@@ -864,56 +880,46 @@ export function VideoNotesPad({
 
   const applySlash = (cmd: SlashCommand) => {
     if (!slashMenu) return
-    const el = textRefs.current.get(slashMenu.blockId)
-    if (!el) return
-    const value = el.value
-    const without = value.slice(0, slashMenu.from) + value.slice(slashMenu.to)
-    const caret = slashMenu.from
     const menu = slashMenu
+    const handle = editorRefs.current.get(menu.blockId)
+    const el = handle?.el()
+    if (!handle || !el) return
     setSlashMenu(null)
+    setActiveTextId(menu.blockId)
 
-    const write = (next: string, selectAt = caret) => {
-      setText(menu.blockId, next)
-      setActiveTextId(menu.blockId)
-      requestAnimationFrame(() => {
-        const node = textRefs.current.get(menu.blockId)
-        if (!node) return
-        node.focus()
-        node.setSelectionRange(selectAt, selectAt)
-        autoSize(node)
-      })
+    // Remove `/query` then apply visual format
+    if (selectPlainRange(el, menu.from, menu.to)) {
+      document.execCommand('delete')
     }
 
-    if (cmd.id === 'h' || cmd.id === 'b') {
-      const prefix = cmd.id === 'h' ? '# ' : '- '
-      const lineStart = without.lastIndexOf('\n', caret - 1) + 1
-      write(
-        without.slice(0, lineStart) + prefix + without.slice(lineStart),
-        caret + prefix.length,
-      )
+    if (cmd.id === 'h') {
+      handle.apply('heading')
+      return
+    }
+    if (cmd.id === 'b') {
+      handle.apply('bullet')
+      return
+    }
+    if (cmd.id === 'bold') {
+      handle.apply('bold')
+      return
+    }
+    if (cmd.id === 'c') {
+      handle.apply('cloze')
       return
     }
     if (cmd.id === 't') {
-      const table = '| Term | Meaning |\n| --- | --- |\n|  |  |'
-      const pad = caret > 0 && without[caret - 1] !== '\n' ? '\n' : ''
-      write(without.slice(0, caret) + pad + table + '\n' + without.slice(caret))
-      return
-    }
-    if (cmd.id === 'c' || cmd.id === 'bold') {
-      const before = cmd.id === 'c' ? '==' : '**'
-      const after = before
-      write(
-        without.slice(0, caret) + before + after + without.slice(caret),
-        caret + before.length,
-      )
+      const table = '\n| Term | Meaning |\n| --- | --- |\n|  |  |\n'
+      document.execCommand('insertText', false, table)
+      // Re-render as HTML table via markdown round-trip
+      handle.setMarkdown(handle.getMarkdown(), { caretEnd: true })
       return
     }
     if (cmd.id === 'time') {
       const stamp = formatNoteClock(
         parseNoteTime(timeDraft) ?? timestampSec ?? 0,
       )
-      const token = `▶ ${stamp} `
-      write(without.slice(0, caret) + token + without.slice(caret), caret + token.length)
+      handle.apply('timestamp', stamp)
       setTimeDraft(stamp)
     }
   }
@@ -922,19 +928,9 @@ export function VideoNotesPad({
     const stamp = formatNoteClock(
       parseNoteTime(timeDraft) ?? timestampSec ?? 0,
     )
-    withActiveTextarea((el) => {
-      const start = el.selectionStart
-      const end = el.selectionEnd
-      const value = el.value
-      const next =
-        value.slice(0, start) + `▶ ${stamp} ` + value.slice(end)
-      requestAnimationFrame(() => {
-        el.focus()
-        const c = start + stamp.length + 3
-        el.setSelectionRange(c, c)
-      })
+    withActiveEditor((handle) => {
+      handle.apply('timestamp', stamp)
       setTimeDraft(stamp)
-      return next
     })
     setSelBubble(null)
   }
@@ -942,13 +938,12 @@ export function VideoNotesPad({
   const pushSelectionCard = async () => {
     const id = selBubble?.blockId || activeTextId
     if (!id) return
-    const el = textRefs.current.get(id)
-    if (!el || el.selectionStart === el.selectionEnd) {
+    const el = editorRefs.current.get(id)?.el()
+    const selected = el ? selectedPlainIn(el) : ''
+    if (!selected) {
       flash('Select text first', 1600)
       return
     }
-    const selected = el.value.slice(el.selectionStart, el.selectionEnd).trim()
-    if (!selected) return
     const topicId = resolvedTopicIds[0] ?? defaultTopicIdForSection(section)
     const answer =
       selected.length <= 64 ? selected : `${selected.slice(0, 61)}…`
@@ -978,7 +973,7 @@ export function VideoNotesPad({
     }
   }
 
-  const onEditorKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+  const onEditorKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const meta = e.metaKey || e.ctrlKey
     if (slashMenu) {
       if (e.key === 'ArrowDown') {
@@ -1016,12 +1011,12 @@ export function VideoNotesPad({
     }
     if (meta && e.key.toLowerCase() === 'b') {
       e.preventDefault()
-      withActiveTextarea((el) => wrapTextareaSelection(el, '**', '**'))
+      withActiveEditor((h) => h.apply('bold'))
       return
     }
     if (meta && e.key.toLowerCase() === 'h') {
       e.preventDefault()
-      withActiveTextarea((el) => wrapTextareaSelection(el, '==', '=='))
+      withActiveEditor((h) => h.apply('cloze'))
       return
     }
     if (meta && e.key === 'Enter') {
@@ -1258,16 +1253,12 @@ export function VideoNotesPad({
                     className="an-pad-edit-wrap"
                     data-block-id={b.id}
                   >
-                    <textarea
-                      ref={(el) => {
-                        if (el) {
-                          textRefs.current.set(b.id, el)
-                          autoSize(el)
-                        } else textRefs.current.delete(b.id)
+                    <NoteRichEditor
+                      ref={(handle) => {
+                        if (handle) editorRefs.current.set(b.id, handle)
+                        else editorRefs.current.delete(b.id)
                       }}
-                      className={`an-pad-text${
-                        b.id === firstTextId ? ' title' : ''
-                      }${
+                      className={`${b.id === firstTextId ? 'title' : ''}${
                         searchLower &&
                         b.text.toLowerCase().includes(searchLower)
                           ? ' an-pad-text-hit'
@@ -1279,8 +1270,6 @@ export function VideoNotesPad({
                           ? 'Title'
                           : 'Notes under this screenshot…'
                       }
-                      rows={b.id === firstTextId ? 1 : 3}
-                      spellCheck
                       onFocus={() => {
                         if (blurTimerRef.current) {
                           window.clearTimeout(blurTimerRef.current)
@@ -1295,36 +1284,31 @@ export function VideoNotesPad({
                           blurTimerRef.current = null
                         }, 180)
                       }}
-                      onKeyDown={onEditorKeyDown}
-                      onKeyUp={(e) => {
-                        refreshSlash(b.id, e.currentTarget)
-                        refreshSelBubble(b.id, e.currentTarget)
+                      onKeyDown={(e) => {
+                        onEditorKeyDown(e)
+                        const el = editorRefs.current.get(b.id)?.el()
+                        if (el) {
+                          // Defer so DOM text is updated
+                          requestAnimationFrame(() => {
+                            refreshSlash(b.id, el)
+                            refreshSelBubble(b.id, el)
+                          })
+                        }
                       }}
-                      onSelect={(e) =>
-                        refreshSelBubble(b.id, e.currentTarget)
-                      }
-                      onClick={(e) =>
-                        refreshSelBubble(b.id, e.currentTarget)
-                      }
-                      onChange={(e) => {
-                        setText(b.id, e.target.value)
-                        autoSize(e.target)
-                        refreshSlash(b.id, e.target)
-                        if (hasContent || e.target.value.trim())
-                          setDismissCoach(true)
+                      onSelect={() => {
+                        const el = editorRefs.current.get(b.id)?.el()
+                        if (el) {
+                          refreshSlash(b.id, el)
+                          refreshSelBubble(b.id, el)
+                        }
+                      }}
+                      onChange={(md) => {
+                        setText(b.id, md)
+                        if (hasContent || md.trim()) setDismissCoach(true)
+                        const el = editorRefs.current.get(b.id)?.el()
+                        if (el) refreshSlash(b.id, el)
                       }}
                     />
-                    {activeTextId !== b.id &&
-                      b.text.trim() &&
-                      noteHasMarkdown(b.text) && (
-                        <div className="an-pad-live-preview" aria-hidden>
-                          <span className="an-pad-live-label">Preview</span>
-                          <NoteRichText
-                            text={b.text}
-                            className="an-rich an-pad-live-rich"
-                          />
-                        </div>
-                      )}
                   </div>
                 ) : (
                   <figure
@@ -1443,9 +1427,7 @@ export function VideoNotesPad({
               type="button"
               onMouseDown={(e) => {
                 e.preventDefault()
-                withActiveTextarea((el) =>
-                  wrapTextareaSelection(el, '**', '**'),
-                )
+                withActiveEditor((h) => h.apply('bold'))
                 setSelBubble(null)
               }}
             >
@@ -1455,9 +1437,7 @@ export function VideoNotesPad({
               type="button"
               onMouseDown={(e) => {
                 e.preventDefault()
-                withActiveTextarea((el) =>
-                  wrapTextareaSelection(el, '==', '=='),
-                )
+                withActiveEditor((h) => h.apply('cloze'))
                 setSelBubble(null)
               }}
             >
@@ -1492,36 +1472,28 @@ export function VideoNotesPad({
           <button
             type="button"
             title="Heading"
-            onClick={() =>
-              withActiveTextarea((el) => prefixTextareaLine(el, '# '))
-            }
+            onClick={() => withActiveEditor((h) => h.apply('heading'))}
           >
             H
           </button>
           <button
             type="button"
             title="Bold (⌘B)"
-            onClick={() =>
-              withActiveTextarea((el) => wrapTextareaSelection(el, '**', '**'))
-            }
+            onClick={() => withActiveEditor((h) => h.apply('bold'))}
           >
             <strong>B</strong>
           </button>
           <button
             type="button"
             title="Bullet list"
-            onClick={() =>
-              withActiveTextarea((el) => prefixTextareaLine(el, '- '))
-            }
+            onClick={() => withActiveEditor((h) => h.apply('bullet'))}
           >
             ≡
           </button>
           <button
             type="button"
             title="Highlight / cloze answer (⌘H)"
-            onClick={() =>
-              withActiveTextarea((el) => wrapTextareaSelection(el, '==', '=='))
-            }
+            onClick={() => withActiveEditor((h) => h.apply('cloze'))}
           >
             <span className="an-pad-hl-ico">A</span>
           </button>
