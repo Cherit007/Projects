@@ -11136,6 +11136,34 @@ html.notes-pad-active .footer {
   font-variant-numeric: tabular-nums;
 }
 
+.an-pad-type-sep {
+  color: var(--an-muted, #8e8e93);
+  font-size: 0.75rem;
+  opacity: 0.5;
+  padding: 0 0.15rem;
+}
+
+/* Selection font sizes (A− / A+ on selected text) */
+.an-rich-editor .an-fs-s,
+.an-rich .an-fs-s {
+  font-size: 0.85em;
+}
+
+.an-rich-editor .an-fs-m,
+.an-rich .an-fs-m {
+  font-size: 1em;
+}
+
+.an-rich-editor .an-fs-l,
+.an-rich .an-fs-l {
+  font-size: 1.28em;
+}
+
+.an-rich-editor .an-fs-xl,
+.an-rich .an-fs-xl {
+  font-size: 1.55em;
+}
+
 .an-pad-style-row .an-pad-icon-btn {
   width: auto;
   min-width: 2rem;
