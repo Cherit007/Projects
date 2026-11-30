@@ -257,6 +257,12 @@ export function VideoNotesPad({
           return next
         })
       }
+      // Ctrl/⌘S anywhere on the pad → save (also handled in editor keydown)
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        void saveRef.current()
+        return
+      }
       if (e.key === 'Escape') {
         setSlashMenu(null)
         setSelBubble(null)
@@ -515,21 +521,24 @@ export function VideoNotesPad({
       return
     }
     const handle = editorRefs.current.get(id)
-    const textBlock = blocks.find((b) => b.id === id && b.type === 'text')
-    const value =
-      handle?.getMarkdown() ??
-      (textBlock?.type === 'text' ? textBlock.text : '')
-    // Paste inserts as a block after current content when caret mapping is fuzzy
-    const joined = value.trim()
-      ? `${value.replace(/\s+$/, '')}\n\n${markdown}`
-      : markdown
     if (handle) {
-      handle.setMarkdown(joined, { caretEnd: true })
-    } else {
-      setText(id, joined)
-      setFocusTextId(id)
+      // Insert at the live caret — not appended to the end of the note
+      handle.insertMarkdownAtCaret(markdown)
+      setActiveTextId(id)
+      flash('Formatted paste')
+      return
     }
+    // Editor not mounted yet — fall back to markdown string splice
+    const textBlock = blocks.find((b) => b.id === id && b.type === 'text')
+    const value = textBlock?.type === 'text' ? textBlock.text : ''
+    const caret =
+      where.caret != null ? where.caret : value.length
+    const before = value.slice(0, caret).replace(/\s+$/, '')
+    const after = value.slice(caret).replace(/^\s+/, '')
+    const joined = [before, markdown, after].filter(Boolean).join('\n\n')
+    setText(id, joined)
     setActiveTextId(id)
+    setFocusTextId(id)
     flash('Formatted paste')
   }
 
@@ -1060,6 +1069,19 @@ export function VideoNotesPad({
       withActiveEditor((h) => h.apply('cloze'))
       return
     }
+    // Undo / redo — contentEditable history (also after formatted paste)
+    if (meta && e.key.toLowerCase() === 'z') {
+      e.preventDefault()
+      if (e.shiftKey) withActiveEditor((h) => h.redo())
+      else withActiveEditor((h) => h.undo())
+      return
+    }
+    if (meta && e.key.toLowerCase() === 'y') {
+      e.preventDefault()
+      withActiveEditor((h) => h.redo())
+      return
+    }
+    // Ctrl/⌘S is handled on window (works even outside the editor)
     if (meta && e.key === 'Enter') {
       e.preventDefault()
       void save()
