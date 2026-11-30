@@ -151,10 +151,10 @@ export function autoFormatMarkdown(raw: string): string {
       continue
     }
 
-    // "Term - definition" / "Term: definition" on one line → bold term
+    // "Term - definition" / "Term: definition" on one line → bullet
     const def = trimmed.match(/^(.{2,40}?)\s*[-–—:]\s+(.+)$/)
     if (def && !def[1].includes('.') && def[2].length > 3) {
-      out.push(`- **${def[1].trim()}** — ${def[2].trim()}`)
+      out.push(`- ${def[1].trim()} — ${def[2].trim()}`)
       i++
       continue
     }
@@ -163,7 +163,13 @@ export function autoFormatMarkdown(raw: string): string {
     i++
   }
 
-  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  return out
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    // Clear paste leftovers: empty ** ** and wrapped **word** (pad shows raw markdown)
+    .replace(/\*\*\s*\*\*/g, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .trim()
 }
 
 function isTitleCaseOrCaps(s: string): boolean {
