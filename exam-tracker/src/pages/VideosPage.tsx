@@ -8,6 +8,7 @@ import { useProgress } from '../hooks/useProgress'
 import {
   PLAYBACK_RATES,
   VIDEO_SECTION_SUGGESTIONS,
+  canonicalizeVideoSection,
   fetchYoutubeDetails,
   fetchYoutubePlaylist,
   formatDuration,
@@ -152,9 +153,17 @@ export function VideosPage() {
 
   const sections = useMemo(() => {
     const set = new Set<string>()
-    for (const v of videoLibrary) set.add(v.section)
+    for (const v of videoLibrary) set.add(canonicalizeVideoSection(v.section))
     return ['All', ...[...set].sort((a, b) => a.localeCompare(b))]
   }, [videoLibrary])
+
+  /** Dropdown options = built-ins + any sections already in the library. */
+  const sectionOptions = useMemo(() => {
+    const set = new Set<string>(VIDEO_SECTION_SUGGESTIONS)
+    for (const v of videoLibrary) set.add(canonicalizeVideoSection(v.section))
+    if (section) set.add(canonicalizeVideoSection(section))
+    return [...set].sort((a, b) => a.localeCompare(b))
+  }, [videoLibrary, section])
 
   const continueWatching = useMemo(() => {
     return videoLibrary
@@ -165,8 +174,11 @@ export function VideosPage() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
+    const filterCanon =
+      filter === 'All' ? null : canonicalizeVideoSection(filter)
     return videoLibrary.filter((v) => {
-      if (filter !== 'All' && v.section !== filter) return false
+      const sec = canonicalizeVideoSection(v.section)
+      if (filterCanon && sec !== filterCanon) return false
       if (status === 'Done' && v.pct < 90) return false
       if (status === 'In progress' && !(v.pct > 0 && v.pct < 90)) return false
       if (status === 'Not started' && v.pct > 0) return false
@@ -174,7 +186,7 @@ export function VideosPage() {
       const topicText = (v.topicIds ?? [])
         .map((id) => TOPICS.find((t) => t.id === id)?.title ?? id)
         .join(' ')
-      return `${v.title} ${v.section} ${v.channel ?? ''} ${v.notes ?? ''} ${topicText}`
+      return `${v.title} ${sec} ${v.channel ?? ''} ${v.notes ?? ''} ${topicText}`
         .toLowerCase()
         .includes(q)
     })
@@ -183,9 +195,10 @@ export function VideosPage() {
   const grouped = useMemo(() => {
     const map = new Map<string, VideoEntry[]>()
     for (const v of filtered) {
-      const list = map.get(v.section) ?? []
+      const sec = canonicalizeVideoSection(v.section)
+      const list = map.get(sec) ?? []
       list.push(v)
-      map.set(v.section, list)
+      map.set(sec, list)
     }
     return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]))
   }, [filtered])
@@ -256,7 +269,8 @@ export function VideosPage() {
   const sectionCounts = useMemo(() => {
     const map = new Map<string, number>()
     for (const v of videoLibrary) {
-      map.set(v.section, (map.get(v.section) ?? 0) + 1)
+      const sec = canonicalizeVideoSection(v.section)
+      map.set(sec, (map.get(sec) ?? 0) + 1)
     }
     return map
   }, [videoLibrary])
@@ -347,7 +361,7 @@ export function VideosPage() {
 
   const onAdd = () => {
     setError('')
-    const sec = (customSection.trim() || section).trim()
+    const sec = canonicalizeVideoSection(customSection.trim() || section)
     if (!title.trim() || !url.trim() || !sec) {
       setError('Add a topic title, section, and YouTube link.')
       return
@@ -368,16 +382,18 @@ export function VideosPage() {
       setError('Could not save that video.')
       return
     }
+    // Keep section sticky for batch adds; only clear the video fields.
+    setSection(sec)
+    setCustomSection('')
     setTitle('')
     setUrl('')
     setChannel('')
     setNotesDraft('')
-    setCustomSection('')
     setTopicIds([])
     titleTouched.current = false
     setLookupState('idle')
-    setComposerOpen(false)
-    openWatch(created.id)
+    setFilter(sec)
+    setComposerOpen(true)
   }
 
   const onImportPlaylist = () => {
@@ -387,13 +403,13 @@ export function VideosPage() {
       setError('Paste a playlist link and wait for the preview.')
       return
     }
-    const sec = (
-      usePlaylistTitle && playlistPreview.title
-        ? playlistPreview.title
-        : customSection.trim() || section
+    const sec = canonicalizeVideoSection(
+      (
+        usePlaylistTitle && playlistPreview.title
+          ? playlistPreview.title
+          : customSection.trim() || section
+      ).slice(0, 64),
     )
-      .trim()
-      .slice(0, 64)
     if (!sec) {
       setError('Pick a section for the imported videos.')
       return
@@ -411,9 +427,12 @@ export function VideosPage() {
     setPlaylistMsg(
       `Imported ${result.added} video${result.added === 1 ? '' : 's'}${
         result.skipped ? ` · skipped ${result.skipped} already saved` : ''
-      }${playlistPreview.truncated ? ' · recent items only (public feed limit)' : ''}.`,
+      }${playlistPreview.truncated ? ' · recent items only (public feed limit)' : ''} · section “${sec}”.`,
     )
     if (result.added > 0) {
+      setSection(sec)
+      setCustomSection('')
+      setFilter(sec)
       setPlaylistUrl('')
       setPlaylistPreview(null)
       setPlaylistState('idle')
@@ -656,6 +675,24 @@ export function VideosPage() {
                   window.setTimeout(() => jumpTo(sec), 400)
                 }}
               />
+              <label className="yt-menu-section">
+                <span>Move to section</span>
+                <select
+                  value={canonicalizeVideoSection(v.section)}
+                  onChange={(e) => {
+                    updateVideo(v.id, {
+                      section: canonicalizeVideoSection(e.target.value),
+                    })
+                    setMenuId(null)
+                  }}
+                >
+                  {sectionOptions.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="yt-menu-slider">
                 <span>Adjust % (watched elsewhere)</span>
                 <input
@@ -838,9 +875,12 @@ export function VideosPage() {
                   <span>Section</span>
                   <select
                     value={section}
-                    onChange={(e) => setSection(e.target.value)}
+                    onChange={(e) => {
+                      setSection(e.target.value)
+                      setCustomSection('')
+                    }}
                   >
-                    {VIDEO_SECTION_SUGGESTIONS.map((s) => (
+                    {sectionOptions.map((s) => (
                       <option key={s} value={s}>
                         {s}
                       </option>
@@ -853,7 +893,7 @@ export function VideosPage() {
                     type="text"
                     value={customSection}
                     onChange={(e) => setCustomSection(e.target.value)}
-                    placeholder="Overrides dropdown if filled"
+                    placeholder="e.g. Polity — overrides dropdown"
                     maxLength={64}
                   />
                 </label>
@@ -919,9 +959,12 @@ export function VideosPage() {
                       <span>Section</span>
                       <select
                         value={section}
-                        onChange={(e) => setSection(e.target.value)}
+                        onChange={(e) => {
+                          setSection(e.target.value)
+                          setCustomSection('')
+                        }}
                       >
-                        {VIDEO_SECTION_SUGGESTIONS.map((s) => (
+                        {sectionOptions.map((s) => (
                           <option key={s} value={s}>
                             {s}
                           </option>
@@ -934,7 +977,7 @@ export function VideosPage() {
                         type="text"
                         value={customSection}
                         onChange={(e) => setCustomSection(e.target.value)}
-                        placeholder="Overrides dropdown if filled"
+                        placeholder="e.g. Polity — overrides dropdown"
                         maxLength={64}
                       />
                     </label>

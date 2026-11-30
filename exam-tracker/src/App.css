@@ -4273,11 +4273,22 @@ strong {
   color: var(--danger);
 }
 
-.yt-menu-slider {
+.yt-menu-slider,
+.yt-menu-section {
   display: grid;
   gap: 0.25rem;
   font-size: 0.75rem;
   color: var(--muted);
+}
+
+.yt-menu-section select {
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  padding: 0.3rem 0.45rem;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface, #fff);
 }
 
 .yt-lookup {

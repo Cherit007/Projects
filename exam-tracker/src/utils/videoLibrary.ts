@@ -392,8 +392,9 @@ export function normalizeVideoEntries(raw: unknown): VideoEntry[] {
     const v = item as Partial<VideoEntry>
     if (typeof v.id !== 'string' || !v.id) continue
     const title = typeof v.title === 'string' ? v.title.trim().slice(0, 120) : ''
-    const section =
+    const sectionRaw =
       typeof v.section === 'string' ? v.section.trim().slice(0, 64) : ''
+    const section = sectionRaw ? canonicalizeVideoSection(sectionRaw) : ''
     const url = typeof v.url === 'string' ? v.url.trim() : ''
     if (!title || !url) continue
     const videoId =
@@ -538,7 +539,38 @@ export const VIDEO_SECTION_SUGGESTIONS = [
   'Reasoning · Puzzles',
   'Reasoning · Misc',
   'GA / Current Affairs',
+  'GA · Polity',
+  'GA · History',
+  'GA · Geography',
+  'GA · Economy',
   'Banking Awareness',
   'Computer / IT',
   'Interview',
 ] as const
+
+/** Canonical display name for known section aliases (filter / group match). */
+export function canonicalizeVideoSection(raw: string): string {
+  const t = raw.trim().replace(/\s+/g, ' ')
+  if (!t) return 'General'
+  const lower = t.toLowerCase()
+  const aliases: Record<string, string> = {
+    polity: 'GA · Polity',
+    'ga polity': 'GA · Polity',
+    'ga - polity': 'GA · Polity',
+    'ga – polity': 'GA · Polity',
+    'indian polity': 'GA · Polity',
+    history: 'GA · History',
+    'ga history': 'GA · History',
+    geography: 'GA · Geography',
+    'ga geography': 'GA · Geography',
+    economy: 'GA · Economy',
+    'ga economy': 'GA · Economy',
+    'current affairs': 'GA / Current Affairs',
+    ga: 'GA / Current Affairs',
+  }
+  if (aliases[lower]) return aliases[lower]
+  const known = VIDEO_SECTION_SUGGESTIONS.find(
+    (s) => s.toLowerCase() === lower,
+  )
+  return known ?? t
+}

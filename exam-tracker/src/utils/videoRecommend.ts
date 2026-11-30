@@ -23,7 +23,14 @@ const SECTION_FAMILIES: string[][] = [
   ['English · Vocab', 'English · Grammar', 'English · RC'],
   ['Quant · Number System', 'Quant · DI', 'Quant · Arithmetic'],
   ['Reasoning · Puzzles', 'Reasoning · Misc'],
-  ['GA / Current Affairs', 'Banking Awareness'],
+  [
+    'GA / Current Affairs',
+    'GA · Polity',
+    'GA · History',
+    'GA · Geography',
+    'GA · Economy',
+    'Banking Awareness',
+  ],
   ['Computer / IT', 'Interview'],
 ]
 
