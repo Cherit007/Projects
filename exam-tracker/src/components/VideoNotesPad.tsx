@@ -459,6 +459,8 @@ export function VideoNotesPad({
   const resolvePasteTarget = (): {
     textBlockId: string | null
     caret: number | null
+    /** Live DOM markdown split at caret — preferred over plain caret index. */
+    split: { before: string; after: string } | null
   } => {
     const active = document.activeElement
     if (active instanceof HTMLElement && active.isContentEditable) {
@@ -468,6 +470,7 @@ export function VideoNotesPad({
           return {
             textBlockId: id,
             caret: info?.caret ?? null,
+            split: splitMarkdownAtPlainCaret(active),
           }
         }
       }
@@ -479,19 +482,27 @@ export function VideoNotesPad({
       return {
         textBlockId: activeTextId,
         caret: info?.caret ?? null,
+        split: el ? splitMarkdownAtPlainCaret(el) : null,
       }
     }
     return {
       textBlockId: firstTextId ?? null,
       caret: null,
+      split: null,
     }
   }
 
   const addFiles = async (
     files: FileList | File[] | null,
-    target?: { textBlockId: string | null; caret: number | null },
+    target?: {
+      textBlockId: string | null
+      caret: number | null
+      split: { before: string; after: string } | null
+    },
   ) => {
     if (!files) return
+    // Capture caret split BEFORE await — selection dies during compress.
+    const where = target ?? resolvePasteTarget()
     try {
       const next: VideoNoteImage[] = []
       for (const file of Array.from(files)) {
@@ -504,7 +515,18 @@ export function VideoNotesPad({
         })
       }
       if (!next.length) return
-      const where = target ?? resolvePasteTarget()
+      const split = where.split
+        ? {
+            before: where.split.before.replace(/\s+$/, ''),
+            after: where.split.after.replace(/^\s+/, ''),
+          }
+        : null
+      // Truncate the live editor to `before` first. Otherwise focus moving to
+      // the new "under" block blurs the head editor and onBlur re-emits the
+      // full pre-split markdown, pushing the image below all the text.
+      if (split && where.textBlockId) {
+        editorRefs.current.get(where.textBlockId)?.setMarkdown(split.before)
+      }
       let scrollImageId: string | null = null
       setBlocks((prev) => {
         const result = insertImageAfterText(
@@ -512,6 +534,7 @@ export function VideoNotesPad({
           where.textBlockId,
           next,
           where.caret,
+          split,
         )
         scrollImageId = result.imageBlockId
         setFocusTextId(result.focusTextId)

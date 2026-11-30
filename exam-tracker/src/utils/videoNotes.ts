@@ -118,13 +118,18 @@ export function blocksHaveContent(blocks: VideoNoteBlock[]): boolean {
 /**
  * Insert screenshot(s) at the caret inside a text block (Apple Notes paste).
  * Splits that text: before stays above the pic, after moves under it.
- * If caret is omitted, inserts after the whole active text block.
+ *
+ * Prefer `split` from the live contentEditable (markdown before/after caret).
+ * A plain `caret` index is only a fallback and must not be treated as a
+ * markdown offset when the editor is rich-text.
+ * If both are omitted, inserts after the whole active text block.
  */
 export function insertImageAfterText(
   blocks: VideoNoteBlock[],
   textBlockId: string | null,
   images: VideoNoteImage[],
   caret?: number | null,
+  split?: { before: string; after: string } | null,
 ): { blocks: VideoNoteBlock[]; focusTextId: string; imageBlockId: string | null } {
   if (!images.length) {
     return {
@@ -152,12 +157,19 @@ export function insertImageAfterText(
   }
 
   const textBlock = blocks[idx] as Extract<VideoNoteBlock, { type: 'text' }>
-  const at =
-    caret == null
-      ? textBlock.text.length
-      : Math.max(0, Math.min(textBlock.text.length, Math.floor(caret)))
-  const before = textBlock.text.slice(0, at).replace(/\s+$/, '')
-  const after = textBlock.text.slice(at).replace(/^\s+/, '')
+  let before: string
+  let after: string
+  if (split) {
+    before = split.before.replace(/\s+$/, '')
+    after = split.after.replace(/^\s+/, '')
+  } else {
+    const at =
+      caret == null
+        ? textBlock.text.length
+        : Math.max(0, Math.min(textBlock.text.length, Math.floor(caret)))
+    before = textBlock.text.slice(0, at).replace(/\s+$/, '')
+    after = textBlock.text.slice(at).replace(/^\s+/, '')
+  }
   const under = emptyTextBlock(after)
   const head: VideoNoteBlock = { ...textBlock, text: before }
 
