@@ -28,6 +28,8 @@ export type VideoNoteEntry = {
   blocks?: VideoNoteBlock[]
   /** Syllabus topic ids (same ids as VideoEntry.topicIds / qbank) */
   topicIds?: string[]
+  /** Pad typography preset */
+  fontPreset?: 'clean' | 'classic' | 'hand' | 'mixed'
   createdAt: string
   updatedAt: string
 }

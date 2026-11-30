@@ -2,11 +2,12 @@ import { useState, type ReactNode } from 'react'
 import type { VideoNoteBlock } from '../utils/videoNotes'
 
 /**
- * Lightweight study markdown:
- * - `# Heading`
- * - `**bold**`
- * - `==highlight==` (tape cover/reveal when tape=true)
- * - `- ` / `• ` bullets
+ * Study markdown renderer:
+ * - `#` / `##` / `###` headings
+ * - `**bold**` / `*italic*`
+ * - `==highlight==` (tape when tape=true)
+ * - `-` / `*` / `1.` lists
+ * - GFM pipe tables
  */
 export function NoteRichText({
   text,
@@ -15,54 +16,149 @@ export function NoteRichText({
 }: {
   text: string
   className?: string
-  /** Cover ==highlights== until tapped (Goodnotes-style tape) */
   tape?: boolean
 }) {
   const lines = text.replace(/\r\n/g, '\n').split('\n')
   const nodes: ReactNode[] = []
-  let list: string[] = []
+  let i = 0
+  let key = 0
 
-  const flushList = () => {
-    if (!list.length) return
+  const flushList = (
+    items: Array<{ ordered: boolean; n?: number; text: string }>,
+  ) => {
+    if (!items.length) return
+    const ordered = items[0].ordered
+    const Tag = ordered ? 'ol' : 'ul'
     nodes.push(
-      <ul key={`ul-${nodes.length}`} className="an-rich-ul">
-        {list.map((item, i) => (
-          <li key={i}>{inline(item, tape)}</li>
+      <Tag key={`list-${key++}`} className={ordered ? 'an-rich-ol' : 'an-rich-ul'}>
+        {items.map((item, idx) => (
+          <li key={idx}>{inline(item.text, tape)}</li>
         ))}
-      </ul>,
+      </Tag>,
     )
-    list = []
   }
 
-  for (let i = 0; i < lines.length; i++) {
+  while (i < lines.length) {
     const line = lines[i]
-    const bullet = line.match(/^\s*[-•]\s+(.*)$/)
-    if (bullet) {
-      list.push(bullet[1])
+    const trimmed = line.trim()
+
+    // GFM table
+    if (trimmed.startsWith('|') && trimmed.includes('|')) {
+      const block: string[] = []
+      while (i < lines.length && lines[i].trim().includes('|')) {
+        block.push(lines[i].trim())
+        i++
+      }
+      const table = parseGfmTable(block)
+      if (table) {
+        nodes.push(
+          <div key={`tbl-${key++}`} className="an-rich-table-wrap">
+            <table className="an-rich-table">
+              <thead>
+                <tr>
+                  {table.header.map((c, ci) => (
+                    <th key={ci}>{inline(c, tape)}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {table.rows.map((row, ri) => (
+                  <tr key={ri}>
+                    {row.map((c, ci) => (
+                      <td key={ci}>{inline(c, tape)}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>,
+        )
+      } else {
+        for (const l of block) {
+          nodes.push(
+            <p key={`p-${key++}`} className="an-rich-p">
+              {inline(l, tape)}
+            </p>,
+          )
+        }
+      }
       continue
     }
-    flushList()
+
+    // Lists (group consecutive)
+    const bullet = trimmed.match(/^[-*•]\s+(.*)$/)
+    const numbered = trimmed.match(/^(\d+)\.\s+(.*)$/)
+    if (bullet || numbered) {
+      const items: Array<{ ordered: boolean; text: string }> = []
+      const ordered = Boolean(numbered)
+      while (i < lines.length) {
+        const t = lines[i].trim()
+        const b = t.match(/^[-*•]\s+(.*)$/)
+        const n = t.match(/^\d+\.\s+(.*)$/)
+        if (ordered && n) {
+          items.push({ ordered: true, text: n[1] })
+          i++
+        } else if (!ordered && b) {
+          items.push({ ordered: false, text: b[1] })
+          i++
+        } else break
+      }
+      flushList(items)
+      continue
+    }
+
     if (/^\s*$/.test(line)) {
-      nodes.push(<div key={`br-${i}`} className="an-rich-gap" />)
+      nodes.push(<div key={`br-${key++}`} className="an-rich-gap" />)
+      i++
       continue
     }
-    if (line.startsWith('# ')) {
+
+    const h = trimmed.match(/^(#{1,3})\s+(.*)$/)
+    if (h) {
+      const level = h[1].length
+      const Tag = level === 1 ? 'h2' : level === 2 ? 'h3' : 'h4'
       nodes.push(
-        <h3 key={`h-${i}`} className="an-rich-h">
-          {inline(line.slice(2), tape)}
-        </h3>,
+        <Tag
+          key={`h-${key++}`}
+          className={`an-rich-h an-rich-h${level}`}
+        >
+          {inline(h[2], tape)}
+        </Tag>,
       )
+      i++
       continue
     }
+
     nodes.push(
-      <p key={`p-${i}`} className="an-rich-p">
-        {inline(line, tape)}
+      <p key={`p-${key++}`} className="an-rich-p">
+        {inline(trimmed, tape)}
       </p>,
     )
+    i++
   }
-  flushList()
 
   return <div className={className ?? 'an-rich'}>{nodes}</div>
+}
+
+function parseGfmTable(lines: string[]): {
+  header: string[]
+  rows: string[][]
+} | null {
+  if (lines.length < 2) return null
+  const split = (l: string) =>
+    l
+      .replace(/^\|/, '')
+      .replace(/\|$/, '')
+      .split('|')
+      .map((c) => c.trim())
+  const header = split(lines[0])
+  const sep = lines[1]
+  if (!/^\|?[\s-:|]+$/.test(sep)) {
+    // No separator — treat first as header anyway if ≥2 cols
+    if (header.length < 2) return null
+    return { header, rows: lines.slice(1).map(split) }
+  }
+  return { header, rows: lines.slice(2).map(split) }
 }
 
 function TapeMark({ text }: { text: string }) {
@@ -82,7 +178,7 @@ function TapeMark({ text }: { text: string }) {
 
 function inline(raw: string, tape: boolean): ReactNode[] {
   const parts: ReactNode[] = []
-  const re = /(\*\*[^*]+\*\*|==[^=]+==)/g
+  const re = /(\*\*[^*]+\*\*|\*[^*]+\*|==[^=]+==)/g
   let last = 0
   let m: RegExpExecArray | null
   let k = 0
@@ -91,17 +187,17 @@ function inline(raw: string, tape: boolean): ReactNode[] {
     const token = m[0]
     if (token.startsWith('**')) {
       parts.push(<strong key={k++}>{token.slice(2, -2)}</strong>)
-    } else {
+    } else if (token.startsWith('==')) {
       const inner = token.slice(2, -2)
-      if (tape) {
-        parts.push(<TapeMark key={k++} text={inner} />)
-      } else {
+      if (tape) parts.push(<TapeMark key={k++} text={inner} />)
+      else
         parts.push(
           <mark key={k++} className="an-rich-mark">
             {inner}
           </mark>,
         )
-      }
+    } else {
+      parts.push(<em key={k++}>{token.slice(1, -1)}</em>)
     }
     last = m.index + token.length
   }

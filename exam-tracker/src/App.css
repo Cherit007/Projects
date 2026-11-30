@@ -8917,7 +8917,7 @@ html.notes-pad-active .footer {
   border: 0;
   background: transparent;
   resize: none;
-  font-family: 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: inherit;
   font-size: 1.05rem;
   font-weight: 500;
   line-height: 1.55;
@@ -8930,12 +8930,90 @@ html.notes-pad-active .footer {
 }
 
 .an-pad-text.title {
+  font-family: var(--an-title-font, inherit);
   font-size: 1.45rem;
   font-weight: 800;
   line-height: 1.28;
   min-height: 2.5rem;
   letter-spacing: -0.025em;
   margin-bottom: 0.15rem;
+}
+
+/* Font presets — paper + study preview */
+.an-pad-paper,
+.an-pad.an-font-clean .an-rich,
+.an-font-clean .an-pad-paper {
+  --an-body-font: 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
+  --an-title-font: 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--an-body-font);
+}
+
+.an-pad.an-font-classic .an-pad-paper,
+.an-pad.an-font-classic .an-rich,
+.an-font-classic.an-pad-paper {
+  --an-body-font: 'Literata', Georgia, 'Times New Roman', serif;
+  --an-title-font: 'Literata', Georgia, 'Times New Roman', serif;
+  font-family: var(--an-body-font);
+  font-size: 1.02rem;
+  font-weight: 400;
+  line-height: 1.62;
+  letter-spacing: 0.005em;
+}
+
+.an-pad.an-font-classic .an-pad-text.title {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.an-pad.an-font-hand .an-pad-paper,
+.an-pad.an-font-hand .an-rich,
+.an-font-hand.an-pad-paper {
+  --an-body-font: 'Caveat', 'Segoe Print', cursive;
+  --an-title-font: 'Caveat', 'Segoe Print', cursive;
+  font-family: var(--an-body-font);
+  font-size: 1.35rem;
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: 0.01em;
+}
+
+.an-pad.an-font-hand .an-pad-text {
+  font-size: 1.38rem;
+  font-weight: 500;
+}
+
+.an-pad.an-font-hand .an-pad-text.title {
+  font-size: 1.85rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.an-pad.an-font-mixed .an-pad-paper,
+.an-pad.an-font-mixed .an-rich,
+.an-font-mixed.an-pad-paper {
+  --an-body-font: 'Caveat', 'Segoe Print', cursive;
+  --an-title-font: 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--an-body-font);
+  font-size: 1.32rem;
+  font-weight: 500;
+  line-height: 1.48;
+}
+
+.an-pad.an-font-mixed .an-pad-text {
+  font-size: 1.35rem;
+}
+
+.an-pad.an-font-mixed .an-pad-text.title {
+  font-family: var(--an-title-font);
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+
+.an-pad.an-font-mixed .an-rich-h {
+  font-family: var(--an-title-font);
+  font-size: 1.15rem;
+  font-weight: 800;
 }
 
 .an-pad-text::placeholder {
@@ -9323,13 +9401,64 @@ html.notes-pad-active .footer {
   margin: 0.2rem 0;
 }
 
-.an-rich-ul {
+.an-rich-ul,
+.an-rich-ol {
   margin: 0.3rem 0 0.4rem;
   padding-left: 1.2rem;
 }
 
-.an-rich-ul li {
+.an-rich-ul li,
+.an-rich-ol li {
   margin: 0.14rem 0;
+}
+
+.an-rich-h1 {
+  font-size: 1.28rem;
+}
+
+.an-rich-h2 {
+  font-size: 1.12rem;
+  font-weight: 750;
+}
+
+.an-rich-h3 {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: rgba(28, 28, 30, 0.82);
+}
+
+.an-rich-table-wrap {
+  margin: 0.55rem 0 0.65rem;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 8px;
+  border: 1px solid rgba(55, 55, 70, 0.12);
+  background: rgba(250, 249, 246, 0.9);
+}
+
+.an-rich-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+  line-height: 1.4;
+}
+
+.an-rich-table th,
+.an-rich-table td {
+  padding: 0.42rem 0.55rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid rgba(55, 55, 70, 0.1);
+}
+
+.an-rich-table th {
+  font-weight: 800;
+  background: rgba(28, 28, 30, 0.04);
+  white-space: nowrap;
+}
+
+.an-rich-table tr:last-child td {
+  border-bottom: 0;
 }
 
 .an-rich-mark {
@@ -9438,6 +9567,75 @@ html.notes-pad-active .footer {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+}
+
+.an-pad-font-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.75rem 0.45rem;
+  border-bottom: 1px solid var(--an-line, rgba(60, 60, 67, 0.12));
+  background: rgba(255, 255, 255, 0.96);
+  flex-shrink: 0;
+  z-index: 4;
+}
+
+.an-pad-font-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--an-muted, #8e8e93);
+  margin-right: 0.15rem;
+}
+
+.an-pad-font-opt {
+  border: 1px solid rgba(55, 55, 70, 0.16);
+  background: #fff;
+  color: var(--an-ink, #1c1c1e);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.32rem 0.65rem;
+  border-radius: 8px;
+  cursor: pointer;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.an-pad-font-opt--clean {
+  font-family: 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.an-pad-font-opt--classic {
+  font-family: 'Literata', Georgia, serif;
+  font-weight: 600;
+}
+
+.an-pad-font-opt--hand {
+  font-family: 'Caveat', 'Segoe Print', cursive;
+  font-size: 1.05rem;
+  font-weight: 600;
+  padding-top: 0.22rem;
+  padding-bottom: 0.22rem;
+}
+
+.an-pad-font-opt--mixed {
+  font-family: 'Nunito', sans-serif;
+}
+
+.an-pad-font-opt--mixed::after {
+  content: ' Aa';
+  font-family: 'Caveat', cursive;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.an-pad-font-opt.on {
+  border-color: var(--an-accent, #0a7c66);
+  background: rgba(10, 124, 102, 0.12);
+  color: var(--an-accent, #0a7c66);
+  box-shadow: inset 0 0 0 1px rgba(10, 124, 102, 0.2);
 }
 
 .an-pad-meta-toggle {
