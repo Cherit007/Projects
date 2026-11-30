@@ -11,6 +11,15 @@ import { Link } from 'react-router-dom'
 import { TOPICS } from '../data/topics'
 import { useQuestionBank } from '../hooks/useQuestionBank'
 import {
+  NOTE_FONT_PRESETS,
+  autoFormatMarkdown,
+  type NoteFontPreset,
+} from '../utils/autoFormat'
+import {
+  clipboardHasImages,
+  normalizeClipboard,
+} from '../utils/clipboardNormalize'
+import {
   clozeToBankInput,
   defaultTopicIdForSection,
   extractClozesFromBlocks,
@@ -22,6 +31,7 @@ import {
   cloneNoteBlocks,
   compressNoteImageFile,
   emptyDraftBlocks,
+  emptyTextBlock,
   formatNoteClock,
   insertImageAfterText,
   loadPadDraft,
@@ -60,6 +70,7 @@ type Props = {
     timestampSec?: number
     blocks: VideoNoteBlock[]
     topicIds?: string[]
+    fontPreset?: NoteFontPreset
   }) => Promise<VideoNoteEntry>
   onUpdate: (
     id: string,
@@ -68,6 +79,7 @@ type Props = {
       timestampSec?: number
       section?: string
       topicIds?: string[]
+      fontPreset?: NoteFontPreset
     },
   ) => Promise<VideoNoteEntry>
   onRemove: (id: string) => Promise<void>
@@ -98,6 +110,15 @@ export function VideoNotesPad({
   const [editingId, setEditingId] = useState<string | null>(null)
   const [timeDraft, setTimeDraft] = useState('')
   const [topicIds, setTopicIds] = useState<string[]>(() => defaultTopicIds ?? [])
+  const [fontPreset, setFontPreset] = useState<NoteFontPreset>(() => {
+    try {
+      const saved = localStorage.getItem('exampulse-note-font') as NoteFontPreset | null
+      if (saved && NOTE_FONT_PRESETS.some((p) => p.id === saved)) return saved
+    } catch {
+      /* ignore */
+    }
+    return 'clean'
+  })
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const [activeTextId, setActiveTextId] = useState<string | null>(null)
@@ -158,6 +179,7 @@ export function VideoNotesPad({
             ? [...defaultTopicIds]
             : [],
       )
+      if (note.fontPreset) setFontPreset(note.fontPreset)
       setTimeDraft(
         note.timestampSec != null ? formatNoteClock(note.timestampSec) : '',
       )
@@ -339,20 +361,86 @@ export function VideoNotesPad({
     }
   }
 
-  const onPaste = (e: ClipboardEvent) => {
-    const items = e.clipboardData?.items
-    if (!items) return
-    const files: File[] = []
-    for (const item of Array.from(items)) {
-      if (item.type.startsWith('image/')) {
-        const f = item.getAsFile()
-        if (f) files.push(f)
-      }
+  const insertMarkdownAtCaret = (markdown: string) => {
+    const where = resolvePasteTarget()
+    const id =
+      where.textBlockId ||
+      firstTextId ||
+      blocks.find((b) => b.type === 'text')?.id
+    if (!id) {
+      setBlocks([emptyTextBlock(markdown)])
+      return
     }
-    if (files.length) {
+    const el = textRefs.current.get(id)
+    const textBlock = blocks.find((b) => b.id === id && b.type === 'text')
+    const value = textBlock?.type === 'text' ? textBlock.text : ''
+    const caret =
+      where.caret != null
+        ? where.caret
+        : el?.selectionStart ?? value.length
+    const before = value.slice(0, caret).replace(/\s+$/, '')
+    const after = value.slice(caret).replace(/^\s+/, '')
+    const joined = [before, markdown, after].filter(Boolean).join('\n\n')
+    setText(id, joined)
+    setActiveTextId(id)
+    setFocusTextId(id)
+    flash('Formatted paste')
+  }
+
+  const runAutoFormat = () => {
+    const id =
+      activeTextId ||
+      firstTextId ||
+      blocks.find((b) => b.type === 'text')?.id
+    if (!id) return
+    const block = blocks.find((b) => b.id === id && b.type === 'text')
+    if (!block || block.type !== 'text') return
+    const next = autoFormatMarkdown(block.text)
+    if (next === block.text) {
+      flash('Nothing to format')
+      return
+    }
+    setText(id, next)
+    flash('Auto-formatted')
+  }
+
+  const onPaste = (e: ClipboardEvent) => {
+    const data = e.clipboardData
+    if (!data) return
+
+    // Screenshots still go to image blocks
+    if (clipboardHasImages(data)) {
+      const files: File[] = []
+      for (const item of Array.from(data.items || [])) {
+        if (item.type.startsWith('image/')) {
+          const f = item.getAsFile()
+          if (f) files.push(f)
+        }
+      }
+      if (files.length) {
+        e.preventDefault()
+        void addFiles(files, resolvePasteTarget())
+      }
+      return
+    }
+
+    const plain = data.getData('text/plain') ?? ''
+    const { markdown, source } = normalizeClipboard(data)
+    if (!markdown) return
+
+    if (source === 'html' || source === 'rtf') {
       e.preventDefault()
-      const target = resolvePasteTarget()
-      void addFiles(files, target)
+      insertMarkdownAtCaret(markdown)
+      return
+    }
+
+    // Plain: only intercept when structure was detected/improved
+    if (source === 'plain') {
+      const trimmed = plain.replace(/\r\n/g, '\n').trim()
+      if (markdown !== trimmed) {
+        e.preventDefault()
+        insertMarkdownAtCaret(markdown)
+      }
     }
   }
 
@@ -394,6 +482,7 @@ export function VideoNotesPad({
           timestampSec: ts,
           section,
           topicIds: tags,
+          fontPreset,
         })
       } else {
         saved = await onAdd({
@@ -403,12 +492,14 @@ export function VideoNotesPad({
           timestampSec: ts,
           blocks,
           topicIds: tags,
+          fontPreset,
         })
       }
       // Stay on the note (Apple Notes) — don't wipe the paper
       setEditingId(saved.id)
       setBlocks(cloneNoteBlocks(saved))
       setTopicIds(saved.topicIds ?? [])
+      if (saved.fontPreset) setFontPreset(saved.fontPreset)
       clearPadDraft(videoId)
       flash('Saved')
     } catch (e) {
@@ -467,8 +558,17 @@ export function VideoNotesPad({
     }
   }
 
+  const changeFont = (id: NoteFontPreset) => {
+    setFontPreset(id)
+    try {
+      localStorage.setItem('exampulse-note-font', id)
+    } catch {
+      /* ignore */
+    }
+  }
+
   return (
-    <div className="an-pad" onPaste={onPaste}>
+    <div className={`an-pad an-font-${fontPreset}`} onPaste={onPaste}>
       <header className="an-pad-top">
         <button
           type="button"
@@ -494,6 +594,14 @@ export function VideoNotesPad({
           <button
             type="button"
             className="an-pad-icon-btn"
+            title="Auto-format headings, lists, tables"
+            onClick={() => runAutoFormat()}
+          >
+            ¶
+          </button>
+          <button
+            type="button"
+            className="an-pad-icon-btn"
             title="New note"
             onClick={() => resetDraft()}
           >
@@ -512,7 +620,7 @@ export function VideoNotesPad({
 
       <div className="an-pad-canvas-wrap">
         <div className="an-pad-canvas" aria-label="Note">
-          <div className="an-pad-paper" ref={paperRef}>
+          <div className={`an-pad-paper an-font-${fontPreset}`} ref={paperRef}>
             {blocks.map((b) =>
               b.type === 'text' ? (
                 <textarea
@@ -561,6 +669,21 @@ export function VideoNotesPad({
             )}
 
             <div className="an-pad-meta">
+              <div className="an-pad-font-row" role="group" aria-label="Font style">
+                {NOTE_FONT_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`an-pad-font-opt${
+                      fontPreset === p.id ? ' on' : ''
+                    }`}
+                    title={p.hint}
+                    onClick={() => changeFont(p.id)}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 className="an-pad-meta-toggle"
@@ -609,8 +732,9 @@ export function VideoNotesPad({
                 )}
               </div>
               <p className="an-pad-tip-line">
-                Highlight with ▮ / ⌘H (`==answer==`). Study tab covers them;
-                cloze sends blanks to your practice bank.
+                Paste from Apple Notes keeps tables/lists. ¶ auto-formats
+                headings & points. Highlight with ▮ (`==answer==`) for Study
+                tape / cloze → Practice.
               </p>
             </div>
           </div>

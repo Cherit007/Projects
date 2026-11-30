@@ -53,6 +53,7 @@ export function useVideoNotes() {
       images?: VideoNoteImage[]
       blocks?: VideoNoteBlock[]
       topicIds?: string[]
+      fontPreset?: VideoNoteEntry['fontPreset']
     }) => {
       const now = new Date().toISOString()
       const blocks = input.blocks
@@ -74,6 +75,7 @@ export function useVideoNotes() {
         images,
         blocks: blocks ?? undefined,
         topicIds,
+        fontPreset: input.fontPreset,
         createdAt: now,
         updatedAt: now,
       }
@@ -94,6 +96,7 @@ export function useVideoNotes() {
         timestampSec?: number
         section?: string
         topicIds?: string[]
+        fontPreset?: VideoNoteEntry['fontPreset']
       },
     ) => {
       const existing = notes.find((n) => n.id === id)
@@ -114,6 +117,10 @@ export function useVideoNotes() {
           : (patch.images ?? existing.images),
         blocks: blocks ?? patch.blocks ?? existing.blocks,
         topicIds,
+        fontPreset:
+          patch.fontPreset !== undefined
+            ? patch.fontPreset
+            : existing.fontPreset,
         section: patch.section
           ? canonicalizeVideoSection(patch.section)
           : existing.section,
