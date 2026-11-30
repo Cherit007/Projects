@@ -20,6 +20,18 @@ import {
   normalizeClipboard,
 } from '../utils/clipboardNormalize'
 import {
+  EMPTY_COACH_TIPS,
+  detectSlashQuery,
+  filterSlashCommands,
+  loadFocusMode,
+  loadTypeScale,
+  saveFocusMode,
+  saveNotesContinue,
+  saveTypeScale,
+  savedAgoLabel,
+  type SlashCommand,
+} from '../utils/notePadUi'
+import {
   clozeToBankInput,
   defaultTopicIdForSection,
   extractClozesFromBlocks,
@@ -50,7 +62,25 @@ import {
 } from '../utils/videoNotes'
 import { youtubeWatchUrl } from '../utils/videoLibrary'
 import { NoteBlocksRead } from './NoteRichText'
+import { NotePadCoverMode } from './NotePadCoverMode'
 import { TopicPicker } from './TopicPicker'
+
+type SelBubble = {
+  top: number
+  left: number
+  blockId: string
+}
+
+type SlashMenu = {
+  top: number
+  left: number
+  blockId: string
+  from: number
+  to: number
+  query: string
+  items: SlashCommand[]
+  active: number
+}
 
 type Props = {
   videoId: string
@@ -121,6 +151,8 @@ export function VideoNotesPad({
   })
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
+  const [savedAtMs, setSavedAtMs] = useState<number | null>(null)
+  const [nowTick, setNowTick] = useState(() => Date.now())
   const [activeTextId, setActiveTextId] = useState<string | null>(null)
   const [focusTextId, setFocusTextId] = useState<string | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -128,9 +160,16 @@ export function VideoNotesPad({
   const [tapeOn, setTapeOn] = useState(true)
   const [topicsOpen, setTopicsOpen] = useState(false)
   const [hydrated, setHydrated] = useState(false)
+  const [focusMode, setFocusMode] = useState(() => loadFocusMode())
+  const [typeScale, setTypeScale] = useState(() => loadTypeScale())
+  const [slashMenu, setSlashMenu] = useState<SlashMenu | null>(null)
+  const [selBubble, setSelBubble] = useState<SelBubble | null>(null)
+  const [coverOpen, setCoverOpen] = useState(false)
+  const [dismissCoach, setDismissCoach] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const textRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map())
   const paperRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLDivElement>(null)
 
   const videoNotes = useMemo(
     () => [...notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
@@ -154,11 +193,53 @@ export function VideoNotesPad({
   const busyRef = useRef(false)
   const unsavedRef = useRef(unsaved)
   unsavedRef.current = unsaved
+  const saveAgo = savedAgoLabel(unsaved ? null : savedAtMs, unsaved)
+  void nowTick
 
   const flash = useCallback((msg: string, ms = 1600) => {
     setStatus(msg)
     window.setTimeout(() => setStatus(''), ms)
   }, [])
+
+  const rememberContinue = useCallback(
+    (note?: VideoNoteEntry | null) => {
+      saveNotesContinue({
+        videoId,
+        section,
+        folderTitle,
+        noteId: note?.id ?? editingId ?? undefined,
+        noteTitle: note ? noteTitle(note) : undefined,
+        updatedAt: new Date().toISOString(),
+      })
+    },
+    [videoId, section, folderTitle, editingId],
+  )
+
+  // Quiet “Saved · Ns ago” ticker
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 4000)
+    return () => window.clearInterval(id)
+  }, [])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === '.') {
+        e.preventDefault()
+        setFocusMode((v) => {
+          const next = !v
+          saveFocusMode(next)
+          return next
+        })
+      }
+      if (e.key === 'Escape') {
+        setSlashMenu(null)
+        setSelBubble(null)
+        if (coverOpen) setCoverOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [coverOpen])
 
   const autoSize = (el: HTMLTextAreaElement) => {
     el.style.height = 'auto'
@@ -218,9 +299,11 @@ export function VideoNotesPad({
       const first = copy.find((b) => b.type === 'text')
       setActiveTextId(first?.id ?? null)
       setFocusTextId(first?.id ?? null)
+      setSavedAtMs(Date.now())
+      rememberContinue(note)
       if (!opts?.silent) flash('Opened')
     },
-    [flash, defaultTopicIds, fontPreset],
+    [flash, defaultTopicIds, fontPreset, rememberContinue],
   )
 
   // Hydrate draft / continue last note once per video
@@ -550,7 +633,9 @@ export function VideoNotesPad({
           }),
         )
         clearPadDraft(videoId)
-        flash(opts?.silent ? 'Auto-saved' : 'Saved')
+        setSavedAtMs(Date.now())
+        rememberContinue(saved)
+        if (!opts?.silent) flash('Saved')
       } catch (e) {
         flash(e instanceof Error ? e.message : 'Save failed', 2400)
       } finally {
@@ -572,6 +657,7 @@ export function VideoNotesPad({
       topicIds,
       videoId,
       flash,
+      rememberContinue,
     ],
   )
 
@@ -616,8 +702,228 @@ export function VideoNotesPad({
     }
   }
 
+  const bumpType = (delta: number) => {
+    setTypeScale((s) => {
+      const next = Math.min(1.45, Math.max(0.85, Math.round((s + delta) * 100) / 100))
+      saveTypeScale(next)
+      return next
+    })
+  }
+
+  const toggleFocus = () => {
+    setFocusMode((v) => {
+      const next = !v
+      saveFocusMode(next)
+      return next
+    })
+  }
+
+  const menuAnchor = (el: HTMLTextAreaElement) => {
+    const rect = el.getBoundingClientRect()
+    const canvas = canvasRef.current?.getBoundingClientRect()
+    const topBase = canvas ? rect.top - canvas.top : rect.top
+    const leftBase = canvas ? rect.left - canvas.left : rect.left
+    return {
+      top: Math.max(8, topBase + 28),
+      left: Math.max(8, leftBase + 12),
+    }
+  }
+
+  const refreshSlash = (blockId: string, el: HTMLTextAreaElement) => {
+    const caret = el.selectionStart ?? 0
+    const hit = detectSlashQuery(el.value, caret)
+    if (!hit) {
+      setSlashMenu(null)
+      return
+    }
+    const items = filterSlashCommands(hit.query)
+    if (!items.length) {
+      setSlashMenu(null)
+      return
+    }
+    const pos = menuAnchor(el)
+    setSlashMenu({
+      top: pos.top,
+      left: pos.left,
+      blockId,
+      from: hit.from,
+      to: hit.to,
+      query: hit.query,
+      items,
+      active: 0,
+    })
+  }
+
+  const refreshSelBubble = (blockId: string, el: HTMLTextAreaElement) => {
+    if (el.selectionStart === el.selectionEnd) {
+      setSelBubble(null)
+      return
+    }
+    const rect = el.getBoundingClientRect()
+    const canvas = canvasRef.current?.getBoundingClientRect()
+    const top = (canvas ? rect.top - canvas.top : 0) - 4
+    const left =
+      (canvas ? rect.left - canvas.left : 0) + Math.min(rect.width * 0.35, 160)
+    setSelBubble({
+      top: Math.max(4, top),
+      left: Math.max(8, left),
+      blockId,
+    })
+    setSlashMenu(null)
+  }
+
+  const applySlash = (cmd: SlashCommand) => {
+    if (!slashMenu) return
+    const el = textRefs.current.get(slashMenu.blockId)
+    if (!el) return
+    const value = el.value
+    const without = value.slice(0, slashMenu.from) + value.slice(slashMenu.to)
+    const caret = slashMenu.from
+    const menu = slashMenu
+    setSlashMenu(null)
+
+    const write = (next: string, selectAt = caret) => {
+      setText(menu.blockId, next)
+      setActiveTextId(menu.blockId)
+      requestAnimationFrame(() => {
+        const node = textRefs.current.get(menu.blockId)
+        if (!node) return
+        node.focus()
+        node.setSelectionRange(selectAt, selectAt)
+        autoSize(node)
+      })
+    }
+
+    if (cmd.id === 'h' || cmd.id === 'b') {
+      const prefix = cmd.id === 'h' ? '# ' : '- '
+      const lineStart = without.lastIndexOf('\n', caret - 1) + 1
+      write(
+        without.slice(0, lineStart) + prefix + without.slice(lineStart),
+        caret + prefix.length,
+      )
+      return
+    }
+    if (cmd.id === 't') {
+      const table = '| Term | Meaning |\n| --- | --- |\n|  |  |'
+      const pad = caret > 0 && without[caret - 1] !== '\n' ? '\n' : ''
+      write(without.slice(0, caret) + pad + table + '\n' + without.slice(caret))
+      return
+    }
+    if (cmd.id === 'c' || cmd.id === 'bold') {
+      const before = cmd.id === 'c' ? '==' : '**'
+      const after = before
+      write(
+        without.slice(0, caret) + before + after + without.slice(caret),
+        caret + before.length,
+      )
+      return
+    }
+    if (cmd.id === 'time') {
+      const stamp = formatNoteClock(
+        parseNoteTime(timeDraft) ?? timestampSec ?? 0,
+      )
+      const token = `▶ ${stamp} `
+      write(without.slice(0, caret) + token + without.slice(caret), caret + token.length)
+      setTimeDraft(stamp)
+    }
+  }
+
+  const insertTimestampAtSelection = () => {
+    const stamp = formatNoteClock(
+      parseNoteTime(timeDraft) ?? timestampSec ?? 0,
+    )
+    withActiveTextarea((el) => {
+      const start = el.selectionStart
+      const end = el.selectionEnd
+      const value = el.value
+      const next =
+        value.slice(0, start) + `▶ ${stamp} ` + value.slice(end)
+      requestAnimationFrame(() => {
+        el.focus()
+        const c = start + stamp.length + 3
+        el.setSelectionRange(c, c)
+      })
+      setTimeDraft(stamp)
+      return next
+    })
+    setSelBubble(null)
+  }
+
+  const pushSelectionCard = async () => {
+    const id = selBubble?.blockId || activeTextId
+    if (!id) return
+    const el = textRefs.current.get(id)
+    if (!el || el.selectionStart === el.selectionEnd) {
+      flash('Select text first', 1600)
+      return
+    }
+    const selected = el.value.slice(el.selectionStart, el.selectionEnd).trim()
+    if (!selected) return
+    const topicId = resolvedTopicIds[0] ?? defaultTopicIdForSection(section)
+    const answer =
+      selected.length <= 64 ? selected : `${selected.slice(0, 61)}…`
+    try {
+      setBusy(true)
+      await addQuestions([
+        clozeToBankInput(
+          {
+            id: newNoteId('sel'),
+            stem: 'From your notes — recall: _____',
+            answer,
+            sourceLine: selected,
+          },
+          {
+            topicId,
+            distractorPool: extractClozesFromBlocks(blocks).map((c) => c.answer),
+            sourceNoteId: editingId ?? undefined,
+          },
+        ),
+      ])
+      flash('Card → Practice')
+    } catch (e) {
+      flash(e instanceof Error ? e.message : 'Could not add card', 2200)
+    } finally {
+      setBusy(false)
+      setSelBubble(null)
+    }
+  }
+
   const onEditorKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     const meta = e.metaKey || e.ctrlKey
+    if (slashMenu) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setSlashMenu((m) =>
+          m
+            ? { ...m, active: (m.active + 1) % m.items.length }
+            : m,
+        )
+        return
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setSlashMenu((m) =>
+          m
+            ? {
+                ...m,
+                active: (m.active - 1 + m.items.length) % m.items.length,
+              }
+            : m,
+        )
+        return
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault()
+        const cmd = slashMenu.items[slashMenu.active]
+        if (cmd) applySlash(cmd)
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setSlashMenu(null)
+        return
+      }
+    }
     if (meta && e.key.toLowerCase() === 'b') {
       e.preventDefault()
       withActiveTextarea((el) => wrapTextareaSelection(el, '**', '**'))
@@ -643,8 +949,14 @@ export function VideoNotesPad({
     }
   }
 
+  const showCoach = !dismissCoach && !hasContent && !editingId
+
   return (
-    <div className={`an-pad an-font-${fontPreset}`} onPaste={onPaste}>
+    <div
+      className={`an-pad an-font-${fontPreset}${focusMode ? ' an-pad-focus' : ''}`}
+      style={{ ['--an-type-scale' as string]: String(typeScale) }}
+      onPaste={onPaste}
+    >
       <header className="an-pad-top">
         <button
           type="button"
@@ -663,13 +975,37 @@ export function VideoNotesPad({
           <strong title={folderTitle}>{folderTitle}</strong>
           <em>
             {section}
-            {status ? ` · ${status}` : editingId ? ' · Editing' : ' · New note'}
+            {status ? ` · ${status}` : ` · ${saveAgo}`}
           </em>
         </div>
         <div className="an-pad-top-actions">
           <button
             type="button"
             className="an-pad-icon-btn"
+            title="Smaller text"
+            onClick={() => bumpType(-0.05)}
+          >
+            A−
+          </button>
+          <button
+            type="button"
+            className="an-pad-icon-btn"
+            title="Larger text"
+            onClick={() => bumpType(0.05)}
+          >
+            A+
+          </button>
+          <button
+            type="button"
+            className={`an-pad-icon-btn${focusMode ? ' on' : ''}`}
+            title="Focus mode (⌘.)"
+            onClick={() => toggleFocus()}
+          >
+            ◯
+          </button>
+          <button
+            type="button"
+            className="an-pad-icon-btn an-pad-hide-focus"
             title="Auto-format headings, lists, tables"
             onClick={() => runAutoFormat()}
           >
@@ -677,7 +1013,7 @@ export function VideoNotesPad({
           </button>
           <button
             type="button"
-            className="an-pad-icon-btn"
+            className="an-pad-icon-btn an-pad-hide-focus"
             title="New note"
             onClick={() => resetDraft()}
           >
@@ -694,7 +1030,11 @@ export function VideoNotesPad({
         </div>
       </header>
 
-      <div className="an-pad-font-bar" role="group" aria-label="Font style">
+      <div
+        className="an-pad-font-bar an-pad-hide-focus"
+        role="group"
+        aria-label="Font style"
+      >
         <span className="an-pad-font-label">Font</span>
         {NOTE_FONT_PRESETS.map((p) => (
           <button
@@ -711,9 +1051,23 @@ export function VideoNotesPad({
         ))}
       </div>
 
-      <div className="an-pad-canvas-wrap">
+      <div className="an-pad-canvas-wrap" ref={canvasRef}>
         <div className="an-pad-canvas" aria-label="Note">
           <div className={`an-pad-paper an-font-${fontPreset}`} ref={paperRef}>
+            {showCoach && (
+              <div className="an-pad-coach">
+                {EMPTY_COACH_TIPS.map((tip) => (
+                  <p key={tip}>{tip}</p>
+                ))}
+                <button
+                  type="button"
+                  className="an-pad-coach-dismiss"
+                  onClick={() => setDismissCoach(true)}
+                >
+                  Got it
+                </button>
+              </div>
+            )}
             {blocks.map((b) =>
               b.type === 'text' ? (
                 <textarea
@@ -737,9 +1091,17 @@ export function VideoNotesPad({
                   spellCheck
                   onFocus={() => setActiveTextId(b.id)}
                   onKeyDown={onEditorKeyDown}
+                  onKeyUp={(e) => {
+                    refreshSlash(b.id, e.currentTarget)
+                    refreshSelBubble(b.id, e.currentTarget)
+                  }}
+                  onSelect={(e) => refreshSelBubble(b.id, e.currentTarget)}
+                  onClick={(e) => refreshSelBubble(b.id, e.currentTarget)}
                   onChange={(e) => {
                     setText(b.id, e.target.value)
                     autoSize(e.target)
+                    refreshSlash(b.id, e.target)
+                    if (hasContent || e.target.value.trim()) setDismissCoach(true)
                   }}
                 />
               ) : (
@@ -809,16 +1171,99 @@ export function VideoNotesPad({
                   </Link>
                 )}
               </div>
-              <p className="an-pad-tip-line">
-                Auto-saves every 10s. Paste keeps tables/lists; ¶ formats
-                headings. Highlight with ▮ (`==answer==`) for Study tape /
-                cloze → Practice.
+              <p className="an-pad-tip-line an-pad-hide-focus">
+                / for slash menu · select text for Bold/Cloze/Card · ⌘. focus ·
+                autosaves every 10s
               </p>
             </div>
           </div>
         </div>
 
-        <div className="an-pad-float-bar" role="toolbar" aria-label="Format">
+        {slashMenu && (
+          <div
+            className="an-pad-slash"
+            style={{ top: slashMenu.top, left: slashMenu.left }}
+            role="listbox"
+            aria-label="Slash commands"
+          >
+            {slashMenu.items.map((item, i) => (
+              <button
+                key={item.id}
+                type="button"
+                role="option"
+                aria-selected={i === slashMenu.active}
+                className={`an-pad-slash-item${
+                  i === slashMenu.active ? ' on' : ''
+                }`}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  applySlash(item)
+                }}
+              >
+                <strong>{item.label}</strong>
+                <span>{item.hint}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {selBubble && (
+          <div
+            className="an-pad-sel-bubble"
+            style={{ top: selBubble.top, left: selBubble.left }}
+            role="toolbar"
+            aria-label="Selection actions"
+          >
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault()
+                withActiveTextarea((el) =>
+                  wrapTextareaSelection(el, '**', '**'),
+                )
+                setSelBubble(null)
+              }}
+            >
+              Bold
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault()
+                withActiveTextarea((el) =>
+                  wrapTextareaSelection(el, '==', '=='),
+                )
+                setSelBubble(null)
+              }}
+            >
+              Cloze
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault()
+                void pushSelectionCard()
+              }}
+            >
+              Card
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault()
+                insertTimestampAtSelection()
+              }}
+            >
+              Time
+            </button>
+          </div>
+        )}
+
+        <div
+          className="an-pad-float-bar an-pad-hide-focus"
+          role="toolbar"
+          aria-label="Format"
+        >
           <button
             type="button"
             title="Heading"
@@ -945,42 +1390,49 @@ export function VideoNotesPad({
                   text they belong to, then tap Done.
                 </p>
               ) : sheetTab === 'list' ? (
-                <ul className="an-pad-list">
+                <div className="an-pad-grid">
                   {videoNotes.map((n) => {
                     const thumb = noteThumb(n)
                     const preview = notePreview(n)
                     return (
-                      <li key={n.id}>
+                      <article
+                        key={n.id}
+                        className={`an-pad-grid-card${
+                          editingId === n.id ? ' active' : ''
+                        }`}
+                      >
                         <button
                           type="button"
-                          className={`an-pad-list-row${
-                            editingId === n.id ? ' active' : ''
-                          }`}
+                          className="an-pad-grid-open"
                           onClick={() => {
                             loadNote(n)
                             setSheetOpen(false)
                           }}
                         >
-                          <div className="an-pad-list-copy">
-                            <strong>{noteTitle(n)}</strong>
-                            <span>
-                              {new Date(n.updatedAt).toLocaleString(undefined, {
-                                month: 'short',
-                                day: 'numeric',
-                              })}
-                              {n.timestampSec != null
-                                ? ` · ${formatNoteClock(n.timestampSec)}`
-                                : ''}
-                              {n.topicIds?.[0]
-                                ? ` · ${
-                                    TOPICS.find((t) => t.id === n.topicIds![0])
-                                      ?.title ?? ''
-                                  }`
-                                : ''}
-                              {preview ? ` — ${preview}` : ''}
-                            </span>
+                          <div
+                            className={`an-pad-grid-thumb${
+                              thumb ? '' : ' empty'
+                            }`}
+                          >
+                            {thumb ? (
+                              <img src={thumb} alt="" />
+                            ) : (
+                              <span>{noteTitle(n).slice(0, 1)}</span>
+                            )}
                           </div>
-                          {thumb ? <img src={thumb} alt="" /> : null}
+                          <strong>{noteTitle(n)}</strong>
+                          <span>
+                            {new Date(n.updatedAt).toLocaleString(undefined, {
+                              month: 'short',
+                              day: 'numeric',
+                            })}
+                            {n.timestampSec != null
+                              ? ` · ${formatNoteClock(n.timestampSec)}`
+                              : ''}
+                          </span>
+                          {preview ? (
+                            <em className="an-pad-grid-preview">{preview}</em>
+                          ) : null}
                         </button>
                         <button
                           type="button"
@@ -993,13 +1445,23 @@ export function VideoNotesPad({
                         >
                           Delete
                         </button>
-                      </li>
+                      </article>
                     )
                   })}
-                </ul>
+                </div>
               ) : (
                 <div className="an-pad-study-feed">
                   <div className="an-pad-study-tools">
+                    <button
+                      type="button"
+                      className="an-pad-cover-launch"
+                      onClick={() => {
+                        setSheetOpen(false)
+                        setCoverOpen(true)
+                      }}
+                    >
+                      Cover mode — full screen
+                    </button>
                     <label className="an-pad-tape-toggle">
                       <input
                         type="checkbox"
@@ -1087,6 +1549,13 @@ export function VideoNotesPad({
             </div>
           </div>
         </div>
+      )}
+
+      {coverOpen && (
+        <NotePadCoverMode
+          notes={videoNotes}
+          onClose={() => setCoverOpen(false)}
+        />
       )}
     </div>
   )

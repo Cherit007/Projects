@@ -23,6 +23,7 @@ import {
   type VideoEntry,
   type YoutubePlaylist,
 } from '../utils/videoLibrary'
+import { loadNotesContinue } from '../utils/notePadUi'
 import { openNotesPadWindow, videoCaptureHref } from '../utils/videoNotes'
 import {
   buildDailyMix,
@@ -1806,6 +1807,57 @@ export function VideosPage() {
           )}
         </div>
       )}
+
+      {!active &&
+        filter === 'All' &&
+        !query &&
+        status === 'All' &&
+        (() => {
+          const cont = loadNotesContinue()
+          if (!cont?.videoId) return null
+          const match = videoLibrary.find((v) => v.videoId === cont.videoId)
+          return (
+            <section
+              className="yt-continue-notes"
+              aria-label="Continue notes"
+            >
+              <button
+                type="button"
+                className="yt-continue-notes-card"
+                onClick={() => {
+                  const href = videoCaptureHref({
+                    videoId: cont.videoId,
+                    section: cont.section,
+                    pad: true,
+                  })
+                  openNotesPadWindow(href, cont.videoId)
+                }}
+              >
+                <div>
+                  <em className="yt-continue-notes-kicker">Continue notes</em>
+                  <strong>
+                    {match?.title || cont.folderTitle || cont.videoId}
+                  </strong>
+                  <span>
+                    {cont.noteTitle
+                      ? cont.noteTitle
+                      : cont.section
+                        ? cont.section
+                        : 'Open pad'}
+                    {' · '}
+                    {new Date(cont.updatedAt).toLocaleString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                </div>
+                <span className="yt-continue-notes-go">Open pad →</span>
+              </button>
+            </section>
+          )
+        })()}
 
       {!active &&
         continueWatching.length > 0 &&
