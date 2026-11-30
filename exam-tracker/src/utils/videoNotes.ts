@@ -116,6 +116,53 @@ export function blocksHaveContent(blocks: VideoNoteBlock[]): boolean {
 }
 
 /**
+ * Drop blank text that sits immediately before an image (tall empty gap),
+ * collapse consecutive blank texts, and keep a notes field under every shot.
+ */
+export function compactNoteBlocks(blocks: VideoNoteBlock[]): VideoNoteBlock[] {
+  const stripped: VideoNoteBlock[] = []
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i]!
+    const next = blocks[i + 1]
+    if (
+      b.type === 'text' &&
+      !b.text.trim() &&
+      next?.type === 'image'
+    ) {
+      continue
+    }
+    stripped.push(b)
+  }
+
+  const ensured: VideoNoteBlock[] = []
+  for (let i = 0; i < stripped.length; i++) {
+    const b = stripped[i]!
+    ensured.push(b)
+    if (
+      b.type === 'image' &&
+      (i === stripped.length - 1 || stripped[i + 1]?.type !== 'text')
+    ) {
+      ensured.push(emptyTextBlock())
+    }
+  }
+
+  const collapsed: VideoNoteBlock[] = []
+  for (const b of ensured) {
+    const prev = collapsed[collapsed.length - 1]
+    if (
+      b.type === 'text' &&
+      !b.text.trim() &&
+      prev?.type === 'text' &&
+      !prev.text.trim()
+    ) {
+      continue
+    }
+    collapsed.push(b)
+  }
+  return collapsed.length ? collapsed : emptyDraftBlocks()
+}
+
+/**
  * Insert screenshot(s) at the caret inside a text block (Apple Notes paste).
  * Splits that text: before stays above the pic, after moves under it.
  *
@@ -123,6 +170,9 @@ export function blocksHaveContent(blocks: VideoNoteBlock[]): boolean {
  * A plain `caret` index is only a fallback and must not be treated as a
  * markdown offset when the editor is rich-text.
  * If both are omitted, inserts after the whole active text block.
+ *
+ * Blank `before` text is omitted so we never leave an empty editor above the
+ * image (those render at 4rem and look like “spaces” before the shot).
  */
 export function insertImageAfterText(
   blocks: VideoNoteBlock[],
@@ -133,7 +183,7 @@ export function insertImageAfterText(
 ): { blocks: VideoNoteBlock[]; focusTextId: string; imageBlockId: string | null } {
   if (!images.length) {
     return {
-      blocks,
+      blocks: compactNoteBlocks(blocks),
       focusTextId:
         textBlockId || (blocks.find((b) => b.type === 'text')?.id ?? ''),
       imageBlockId: null,
@@ -147,11 +197,25 @@ export function insertImageAfterText(
 
   // No focused text block → append at end with an empty notes field under
   if (idx < 0 || blocks[idx]?.type !== 'text') {
+    let end = blocks.length
+    while (end > 0) {
+      const b = blocks[end - 1]
+      if (b?.type === 'text' && !b.text.trim()) end--
+      else break
+    }
     const under = emptyTextBlock()
-    const next = [...blocks, ...imgBlocks, under]
+    const next = compactNoteBlocks([
+      ...blocks.slice(0, end),
+      ...imgBlocks,
+      under,
+    ])
+    const focus =
+      next.find((b) => b.type === 'text' && b.id === under.id)?.id ??
+      [...next].reverse().find((b) => b.type === 'text')?.id ??
+      ''
     return {
-      blocks: next.length ? next : [...imgBlocks, under],
-      focusTextId: under.id,
+      blocks: next,
+      focusTextId: focus,
       imageBlockId: imgBlocks[0]?.id ?? null,
     }
   }
@@ -171,18 +235,25 @@ export function insertImageAfterText(
     after = textBlock.text.slice(at).replace(/^\s+/, '')
   }
   const under = emptyTextBlock(after)
-  const head: VideoNoteBlock = { ...textBlock, text: before }
+  // Skip empty head — an empty contentEditable above the shot is a tall gap
+  const head: VideoNoteBlock | null = before.trim()
+    ? { ...textBlock, text: before }
+    : null
 
-  const next = [
+  const next = compactNoteBlocks([
     ...blocks.slice(0, idx),
-    head,
+    ...(head ? [head] : []),
     ...imgBlocks,
     under,
     ...blocks.slice(idx + 1),
-  ]
+  ])
+  const focus =
+    next.find((b) => b.type === 'text' && b.id === under.id)?.id ??
+    [...next].reverse().find((b) => b.type === 'text')?.id ??
+    ''
   return {
     blocks: next,
-    focusTextId: under.id,
+    focusTextId: focus,
     imageBlockId: imgBlocks[0]?.id ?? null,
   }
 }
@@ -331,17 +402,19 @@ export function clearPadDraft(videoId: string): void {
 
 /** Clone blocks so edits don't mutate IndexedDB objects. */
 export function cloneNoteBlocks(note: VideoNoteEntry): VideoNoteBlock[] {
-  return noteBlocks(note).map((b) =>
-    b.type === 'text'
-      ? { id: b.id, type: 'text' as const, text: b.text }
-      : {
-          id: b.id,
-          type: 'image' as const,
-          image: {
-            ...b.image,
-            ink: b.image.ink?.map((s) => ({ ...s })),
+  return compactNoteBlocks(
+    noteBlocks(note).map((b) =>
+      b.type === 'text'
+        ? { id: b.id, type: 'text' as const, text: b.text }
+        : {
+            id: b.id,
+            type: 'image' as const,
+            image: {
+              ...b.image,
+              ink: b.image.ink?.map((s) => ({ ...s })),
+            },
           },
-        },
+    ),
   )
 }
 

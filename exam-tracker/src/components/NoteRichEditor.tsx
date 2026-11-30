@@ -209,6 +209,9 @@ export const NoteRichEditor = forwardRef<NoteRichEditorHandle, Props>(
 
 function autoSize(el: HTMLDivElement) {
   el.style.minHeight = '0'
-  const min = el.classList.contains('title') ? 44 : 64
+  const empty =
+    el.classList.contains('is-empty') || !(el.textContent || '').trim()
+  // Empty notes fields stay short so they don't read as gaps above screenshots
+  const min = el.classList.contains('title') ? 44 : empty ? 28 : 48
   el.style.minHeight = `${Math.max(min, el.scrollHeight)}px`
 }

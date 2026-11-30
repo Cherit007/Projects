@@ -8918,7 +8918,7 @@ html.notes-pad-active .footer {
   line-height: 1.55;
   color: var(--an-ink);
   outline: none;
-  min-height: 4rem;
+  min-height: 3rem;
   padding: 0.2rem 0;
   overflow: hidden;
   letter-spacing: -0.011em;
@@ -8929,6 +8929,11 @@ html.notes-pad-active .footer {
   white-space: pre-wrap;
   word-break: break-word;
   cursor: text;
+}
+
+/* Placeholder-only fields: keep short so empty slots aren't tall gaps */
+.an-rich-editor.is-empty:not(.title) {
+  min-height: 1.6rem;
 }
 
 .an-rich-editor.is-empty:before {

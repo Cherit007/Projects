@@ -51,6 +51,7 @@ import {
   blocksHaveContent,
   clearPadDraft,
   cloneNoteBlocks,
+  compactNoteBlocks,
   compressNoteImageFile,
   emptyDraftBlocks,
   emptyTextBlock,
@@ -369,7 +370,9 @@ export function VideoNotesPad({
     const draft = loadPadDraft(videoId)
     if (draft && (blocksHaveContent(draft.blocks) || draft.editingId)) {
       setBlocks(
-        draft.blocks?.length ? draft.blocks : emptyDraftBlocks(),
+        draft.blocks?.length
+          ? compactNoteBlocks(draft.blocks)
+          : emptyDraftBlocks(),
       )
       setEditingId(draft.editingId)
       setTimeDraft(
@@ -438,22 +441,7 @@ export function VideoNotesPad({
   }
 
   const removeBlock = (id: string) => {
-    setBlocks((prev) => {
-      const next = prev.filter((b) => b.id !== id)
-      // Keep a text block under every image for Apple Notes flow
-      const ensured: VideoNoteBlock[] = []
-      for (let i = 0; i < next.length; i++) {
-        const b = next[i]
-        ensured.push(b)
-        if (
-          b.type === 'image' &&
-          (i === next.length - 1 || next[i + 1]?.type !== 'text')
-        ) {
-          ensured.push({ id: newNoteId('blk'), type: 'text', text: '' })
-        }
-      }
-      return ensured.length ? ensured : emptyDraftBlocks()
-    })
+    setBlocks((prev) => compactNoteBlocks(prev.filter((b) => b.id !== id)))
   }
 
   const resolvePasteTarget = (): {
@@ -524,7 +512,8 @@ export function VideoNotesPad({
       // Truncate the live editor to `before` first. Otherwise focus moving to
       // the new "under" block blurs the head editor and onBlur re-emits the
       // full pre-split markdown, pushing the image below all the text.
-      if (split && where.textBlockId) {
+      // Skip when before is blank — that editor is removed (no empty gap above).
+      if (split && where.textBlockId && split.before.trim()) {
         editorRefs.current.get(where.textBlockId)?.setMarkdown(split.before)
       }
       let scrollImageId: string | null = null
@@ -827,13 +816,15 @@ export function VideoNotesPad({
 
   /** Pull latest WYSIWYG DOM → markdown so Done never saves a stale React copy. */
   const flushEditorBlocks = useCallback((): VideoNoteBlock[] => {
-    return blocks.map((b) => {
+    const flushed = blocks.map((b) => {
       if (b.type !== 'text') return b
       const handle = editorRefs.current.get(b.id)
       if (!handle) return b
       const text = handle.getMarkdown()
       return text === b.text ? b : { ...b, text }
     })
+    // Strip blank editors that piled up above screenshots after paste/save
+    return compactNoteBlocks(flushed)
   }, [blocks])
 
   const save = useCallback(
