@@ -44,6 +44,10 @@ import {
   extractClozesFromNote,
 } from '../utils/noteStudy'
 import {
+  extractKeyTermsFromNotes,
+  extractNoteStamps,
+} from '../utils/noteStudyExtras'
+import {
   blocksHaveContent,
   clearPadDraft,
   cloneNoteBlocks,
@@ -183,6 +187,9 @@ export function VideoNotesPad({
   const [slashMenu, setSlashMenu] = useState<SlashMenu | null>(null)
   const [selBubble, setSelBubble] = useState<SelBubble | null>(null)
   const [coverOpen, setCoverOpen] = useState(false)
+  const [coverMode, setCoverMode] = useState<
+    'tape' | 'type' | 'match' | 'blurt'
+  >('tape')
   const [dismissCoach, setDismissCoach] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [outlineOpen, setOutlineOpen] = useState(false)
@@ -652,6 +659,22 @@ export function VideoNotesPad({
     () => extractClozesFromBlocks(blocks).length,
     [blocks],
   )
+
+  const studyTerms = useMemo(
+    () => extractKeyTermsFromNotes(videoNotes).slice(0, 24),
+    [videoNotes],
+  )
+
+  const studyStamps = useMemo(
+    () => extractNoteStamps(videoNotes, noteTitle).slice(0, 16),
+    [videoNotes],
+  )
+
+  const openStudy = (mode: 'tape' | 'type' | 'match' | 'blurt') => {
+    setCoverMode(mode)
+    setSheetOpen(false)
+    setCoverOpen(true)
+  }
 
   const save = useCallback(
     async (opts?: { silent?: boolean }) => {
@@ -1661,28 +1684,84 @@ export function VideoNotesPad({
               ) : (
                 <div className="an-pad-study-feed">
                   <div className="an-pad-study-tools">
-                    <button
-                      type="button"
-                      className="an-pad-cover-launch"
-                      onClick={() => {
-                        setSheetOpen(false)
-                        setCoverOpen(true)
-                      }}
-                    >
-                      Cover mode — full screen
-                    </button>
+                    <div className="an-pad-study-modes">
+                      <button
+                        type="button"
+                        className="an-pad-cover-launch"
+                        onClick={() => openStudy('tape')}
+                      >
+                        Tape
+                      </button>
+                      <button
+                        type="button"
+                        className="an-pad-cover-launch"
+                        onClick={() => openStudy('type')}
+                      >
+                        Type
+                      </button>
+                      <button
+                        type="button"
+                        className="an-pad-cover-launch"
+                        onClick={() => openStudy('match')}
+                      >
+                        Match
+                      </button>
+                      <button
+                        type="button"
+                        className="an-pad-cover-launch"
+                        onClick={() => openStudy('blurt')}
+                      >
+                        Blurt
+                      </button>
+                    </div>
                     <label className="an-pad-tape-toggle">
                       <input
                         type="checkbox"
                         checked={tapeOn}
                         onChange={(e) => setTapeOn(e.target.checked)}
                       />
-                      Cover highlights (tap to reveal)
+                      Cover highlights in feed
                     </label>
                     <p className="an-pad-tip-line">
-                      Yellow / dotted spans are answers — tap to uncover.
+                      Mark answers with Cloze — then Tape · Type · Match · Blurt.
                     </p>
                   </div>
+                  {studyTerms.length > 0 && (
+                    <div className="an-pad-glossary" aria-label="Key terms">
+                      <span className="an-pad-glossary-label">Key terms</span>
+                      <div className="an-pad-glossary-chips">
+                        {studyTerms.map((t) => (
+                          <span
+                            key={`${t.kind}-${t.term}`}
+                            className={`an-pad-glossary-chip ${t.kind}`}
+                          >
+                            {t.term}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {studyStamps.length > 0 && (
+                    <div className="an-pad-chapters" aria-label="Timestamps">
+                      <span className="an-pad-glossary-label">Chapters</span>
+                      <div className="an-pad-chapter-row">
+                        {studyStamps.map((s) => (
+                          <a
+                            key={`${s.noteId}-${s.sec}`}
+                            className="an-pad-chapter"
+                            href={youtubeWatchUrl(videoId, {
+                              startSec: s.sec,
+                            })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={s.noteTitle}
+                          >
+                            ▶ {s.label}
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   {filteredVideoNotes.map((n) => {
                     const nClozes = extractClozesFromNote(n).length
                     const tags = n.topicIds?.length
@@ -1762,7 +1841,9 @@ export function VideoNotesPad({
 
       {coverOpen && (
         <NotePadCoverMode
+          key={coverMode}
           notes={videoNotes}
+          initialMode={coverMode}
           onClose={() => setCoverOpen(false)}
         />
       )}
