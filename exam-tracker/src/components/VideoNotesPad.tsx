@@ -61,7 +61,7 @@ import {
   type VideoNoteImage,
 } from '../utils/videoNotes'
 import { youtubeWatchUrl } from '../utils/videoLibrary'
-import { NoteBlocksRead } from './NoteRichText'
+import { NoteBlocksRead, NoteRichText } from './NoteRichText'
 import { NotePadCoverMode } from './NotePadCoverMode'
 import { TopicPicker } from './TopicPicker'
 
@@ -166,10 +166,13 @@ export function VideoNotesPad({
   const [selBubble, setSelBubble] = useState<SelBubble | null>(null)
   const [coverOpen, setCoverOpen] = useState(false)
   const [dismissCoach, setDismissCoach] = useState(false)
+  /** Which text block shows the raw textarea; others render formatted. */
+  const [editingBlockId, setEditingBlockId] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const textRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map())
   const paperRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
+  const blurTimerRef = useRef<number | null>(null)
 
   const videoNotes = useMemo(
     () => [...notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
@@ -257,6 +260,7 @@ export function VideoNotesPad({
       setEditingId(null)
       setTopicIds(topics)
       setActiveTextId(fresh[0]?.id ?? null)
+      setEditingBlockId(fresh[0]?.id ?? null)
       if (opts?.focus !== false) setFocusTextId(fresh[0]?.id ?? null)
       setTimeDraft(time)
       setLastSavedSig(
@@ -298,7 +302,9 @@ export function VideoNotesPad({
       )
       const first = copy.find((b) => b.type === 'text')
       setActiveTextId(first?.id ?? null)
-      setFocusTextId(first?.id ?? null)
+      // Show formatted paper; tap a block to edit raw markdown
+      setEditingBlockId(null)
+      setFocusTextId(null)
       setSavedAtMs(Date.now())
       rememberContinue(note)
       if (!opts?.silent) flash('Opened')
@@ -356,14 +362,20 @@ export function VideoNotesPad({
 
   useEffect(() => {
     if (!focusTextId) return
-    const el = textRefs.current.get(focusTextId)
-    if (el) {
-      el.focus()
-      const len = el.value.length
-      el.setSelectionRange(len, len)
-      autoSize(el)
-    }
+    setEditingBlockId(focusTextId)
+    const id = focusTextId
+    // Wait a frame so the textarea mounts when switching from rich view
+    const t = window.requestAnimationFrame(() => {
+      const el = textRefs.current.get(id)
+      if (el) {
+        el.focus()
+        const len = el.value.length
+        el.setSelectionRange(len, len)
+        autoSize(el)
+      }
+    })
     setFocusTextId(null)
+    return () => window.cancelAnimationFrame(t)
   }, [focusTextId, blocks])
 
   useEffect(() => {
@@ -561,14 +573,24 @@ export function VideoNotesPad({
 
   const withActiveTextarea = (apply: (el: HTMLTextAreaElement) => string) => {
     const id =
+      editingBlockId ||
       activeTextId ||
       firstTextId ||
       blocks.find((b) => b.type === 'text')?.id
     if (!id) return
-    const el = textRefs.current.get(id)
-    if (!el) return
-    setActiveTextId(id)
-    setText(id, apply(el))
+    const run = () => {
+      const el = textRefs.current.get(id)
+      if (!el) return
+      setActiveTextId(id)
+      setText(id, apply(el))
+    }
+    if (editingBlockId !== id) {
+      setEditingBlockId(id)
+      setActiveTextId(id)
+      requestAnimationFrame(() => requestAnimationFrame(run))
+      return
+    }
+    run()
   }
 
   const resolvedTopicIds = useMemo(() => {
@@ -1070,40 +1092,102 @@ export function VideoNotesPad({
             )}
             {blocks.map((b) =>
               b.type === 'text' ? (
-                <textarea
-                  key={b.id}
-                  ref={(el) => {
-                    if (el) {
-                      textRefs.current.set(b.id, el)
-                      autoSize(el)
-                    } else textRefs.current.delete(b.id)
-                  }}
-                  className={`an-pad-text${
-                    b.id === firstTextId ? ' title' : ''
-                  }`}
-                  value={b.text}
-                  placeholder={
-                    b.id === firstTextId
-                      ? 'Title'
-                      : 'Notes under this screenshot…'
-                  }
-                  rows={b.id === firstTextId ? 1 : 3}
-                  spellCheck
-                  onFocus={() => setActiveTextId(b.id)}
-                  onKeyDown={onEditorKeyDown}
-                  onKeyUp={(e) => {
-                    refreshSlash(b.id, e.currentTarget)
-                    refreshSelBubble(b.id, e.currentTarget)
-                  }}
-                  onSelect={(e) => refreshSelBubble(b.id, e.currentTarget)}
-                  onClick={(e) => refreshSelBubble(b.id, e.currentTarget)}
-                  onChange={(e) => {
-                    setText(b.id, e.target.value)
-                    autoSize(e.target)
-                    refreshSlash(b.id, e.target)
-                    if (hasContent || e.target.value.trim()) setDismissCoach(true)
-                  }}
-                />
+                editingBlockId === b.id ? (
+                  <div key={b.id} className="an-pad-edit-wrap">
+                    <textarea
+                      ref={(el) => {
+                        if (el) {
+                          textRefs.current.set(b.id, el)
+                          autoSize(el)
+                        } else textRefs.current.delete(b.id)
+                      }}
+                      className={`an-pad-text${
+                        b.id === firstTextId ? ' title' : ''
+                      }`}
+                      value={b.text}
+                      placeholder={
+                        b.id === firstTextId
+                          ? 'Title'
+                          : 'Notes under this screenshot…'
+                      }
+                      rows={b.id === firstTextId ? 1 : 3}
+                      spellCheck
+                      onFocus={() => {
+                        if (blurTimerRef.current) {
+                          window.clearTimeout(blurTimerRef.current)
+                          blurTimerRef.current = null
+                        }
+                        setActiveTextId(b.id)
+                        setEditingBlockId(b.id)
+                      }}
+                      onBlur={() => {
+                        // Delay so slash/selection/toolbar clicks still work
+                        blurTimerRef.current = window.setTimeout(() => {
+                          setEditingBlockId((cur) =>
+                            cur === b.id ? null : cur,
+                          )
+                          setSlashMenu(null)
+                          setSelBubble(null)
+                          blurTimerRef.current = null
+                        }, 180)
+                      }}
+                      onKeyDown={onEditorKeyDown}
+                      onKeyUp={(e) => {
+                        refreshSlash(b.id, e.currentTarget)
+                        refreshSelBubble(b.id, e.currentTarget)
+                      }}
+                      onSelect={(e) =>
+                        refreshSelBubble(b.id, e.currentTarget)
+                      }
+                      onClick={(e) =>
+                        refreshSelBubble(b.id, e.currentTarget)
+                      }
+                      onChange={(e) => {
+                        setText(b.id, e.target.value)
+                        autoSize(e.target)
+                        refreshSlash(b.id, e.target)
+                        if (hasContent || e.target.value.trim())
+                          setDismissCoach(true)
+                      }}
+                    />
+                    {b.text.trim() &&
+                      /(\*\*|==|^#\s|^\s*[-*]\s|\|)/m.test(b.text) && (
+                        <div className="an-pad-live-preview" aria-hidden>
+                          <span className="an-pad-live-label">Preview</span>
+                          <NoteRichText
+                            text={b.text}
+                            className="an-rich an-pad-live-rich"
+                          />
+                        </div>
+                      )}
+                  </div>
+                ) : (
+                  <button
+                    key={b.id}
+                    type="button"
+                    className={`an-pad-rich-hit${
+                      b.id === firstTextId ? ' title' : ''
+                    }${b.text.trim() ? '' : ' empty'}`}
+                    onClick={() => {
+                      setActiveTextId(b.id)
+                      setEditingBlockId(b.id)
+                      setFocusTextId(b.id)
+                    }}
+                  >
+                    {b.text.trim() ? (
+                      <NoteRichText
+                        text={b.text}
+                        className="an-rich an-pad-paper-rich"
+                      />
+                    ) : (
+                      <span className="an-pad-rich-placeholder">
+                        {b.id === firstTextId
+                          ? 'Title'
+                          : 'Notes under this screenshot…'}
+                      </span>
+                    )}
+                  </button>
+                )
               ) : (
                 <figure
                   key={b.id}
@@ -1172,8 +1256,8 @@ export function VideoNotesPad({
                 )}
               </div>
               <p className="an-pad-tip-line an-pad-hide-focus">
-                / for slash menu · select text for Bold/Cloze/Card · ⌘. focus ·
-                autosaves every 10s
+                Tap a block to edit · Bold/heading show in Preview · / slash ·
+                ⌘. focus
               </p>
             </div>
           </div>
