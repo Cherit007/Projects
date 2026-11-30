@@ -28,7 +28,6 @@ import {
   saveFocusMode,
   saveNotesContinue,
   saveTypeScale,
-  savedAgoLabel,
   type SlashCommand,
 } from '../utils/notePadUi'
 import {
@@ -152,7 +151,6 @@ export function VideoNotesPad({
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const [savedAtMs, setSavedAtMs] = useState<number | null>(null)
-  const [nowTick, setNowTick] = useState(() => Date.now())
   const [activeTextId, setActiveTextId] = useState<string | null>(null)
   const [focusTextId, setFocusTextId] = useState<string | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -196,8 +194,11 @@ export function VideoNotesPad({
   const busyRef = useRef(false)
   const unsavedRef = useRef(unsaved)
   unsavedRef.current = unsaved
-  const saveAgo = savedAgoLabel(unsaved ? null : savedAtMs, unsaved)
-  void nowTick
+  const saveStatus = unsaved
+    ? 'Unsaved'
+    : savedAtMs != null || editingId
+      ? 'Saved'
+      : 'New note'
 
   const flash = useCallback((msg: string, ms = 1600) => {
     setStatus(msg)
@@ -217,12 +218,6 @@ export function VideoNotesPad({
     },
     [videoId, section, folderTitle, editingId],
   )
-
-  // Quiet “Saved · Ns ago” ticker
-  useEffect(() => {
-    const id = window.setInterval(() => setNowTick(Date.now()), 4000)
-    return () => window.clearInterval(id)
-  }, [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -607,7 +602,8 @@ export function VideoNotesPad({
     async (opts?: { silent?: boolean }) => {
       if (!blocksHaveContent(blocks) || busyRef.current) return
       busyRef.current = true
-      setBusy(true)
+      // Silent/close saves must not flip the UI into busy "…" mode
+      if (!opts?.silent) setBusy(true)
       try {
         const row = libraryVideoId
           ? { id: libraryVideoId }
@@ -634,35 +630,48 @@ export function VideoNotesPad({
             fontPreset,
           })
         }
-        // Stay on the note (Apple Notes) — don't wipe the paper
-        const nextBlocks = cloneNoteBlocks(saved)
-        const nextTopics = saved.topicIds ?? []
+        const nextTopics = saved.topicIds ?? topicIds
         const nextFont = saved.fontPreset ?? fontPreset
         const nextTime =
           saved.timestampSec != null
             ? formatNoteClock(saved.timestampSec)
             : timeDraft
         setEditingId(saved.id)
-        setBlocks(nextBlocks)
-        setTopicIds(nextTopics)
-        if (saved.fontPreset) setFontPreset(saved.fontPreset)
-        setLastSavedSig(
-          JSON.stringify({
-            blocks: nextBlocks,
-            topicIds: nextTopics,
-            fontPreset: nextFont,
-            timeDraft: nextTime,
-          }),
-        )
+        if (opts?.silent) {
+          // Keep in-memory blocks so caret/scroll/edit mode stay put
+          setLastSavedSig(
+            JSON.stringify({
+              blocks,
+              topicIds,
+              fontPreset,
+              timeDraft,
+            }),
+          )
+        } else {
+          const nextBlocks = cloneNoteBlocks(saved)
+          setBlocks(nextBlocks)
+          setTopicIds(nextTopics)
+          if (saved.fontPreset) setFontPreset(saved.fontPreset)
+          setLastSavedSig(
+            JSON.stringify({
+              blocks: nextBlocks,
+              topicIds: nextTopics,
+              fontPreset: nextFont,
+              timeDraft: nextTime,
+            }),
+          )
+        }
         clearPadDraft(videoId)
         setSavedAtMs(Date.now())
         rememberContinue(saved)
         if (!opts?.silent) flash('Saved')
       } catch (e) {
-        flash(e instanceof Error ? e.message : 'Save failed', 2400)
+        if (!opts?.silent) {
+          flash(e instanceof Error ? e.message : 'Save failed', 2400)
+        }
       } finally {
         busyRef.current = false
-        setBusy(false)
+        if (!opts?.silent) setBusy(false)
       }
     },
     [
@@ -683,15 +692,28 @@ export function VideoNotesPad({
     ],
   )
 
-  // Persist to IndexedDB every 10s while there are unsaved edits
+  const saveRef = useRef(save)
+  saveRef.current = save
+
+  // Save when the pad window is closed / hidden (no periodic autosave)
   useEffect(() => {
     if (!hydrated) return
-    const id = window.setInterval(() => {
+    const persist = () => {
       if (!unsavedRef.current || busyRef.current) return
-      void save({ silent: true })
-    }, 10_000)
-    return () => window.clearInterval(id)
-  }, [hydrated, save])
+      void saveRef.current({ silent: true })
+    }
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') persist()
+    }
+    window.addEventListener('pagehide', persist)
+    window.addEventListener('beforeunload', persist)
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      window.removeEventListener('pagehide', persist)
+      window.removeEventListener('beforeunload', persist)
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [hydrated])
 
   const pushClozesToPractice = async (from?: VideoNoteEntry | 'draft') => {
     const sourceBlocks =
@@ -997,7 +1019,7 @@ export function VideoNotesPad({
           <strong title={folderTitle}>{folderTitle}</strong>
           <em>
             {section}
-            {status ? ` · ${status}` : ` · ${saveAgo}`}
+            {status ? ` · ${status}` : ` · ${saveStatus}`}
           </em>
         </div>
         <div className="an-pad-top-actions">
@@ -1256,8 +1278,8 @@ export function VideoNotesPad({
                 )}
               </div>
               <p className="an-pad-tip-line an-pad-hide-focus">
-                Tap a block to edit · Bold/heading show in Preview · / slash ·
-                ⌘. focus
+                Done or close window to save · tap block to edit · / slash · ⌘.
+                focus
               </p>
             </div>
           </div>
