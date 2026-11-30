@@ -9569,36 +9569,73 @@ html.notes-pad-active .footer {
   gap: 0.45rem;
 }
 
-.an-pad-font-row {
+.an-pad-font-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.28rem;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.75rem 0.45rem;
+  border-bottom: 1px solid var(--an-line, rgba(60, 60, 67, 0.12));
+  background: rgba(255, 255, 255, 0.96);
+  flex-shrink: 0;
+  z-index: 4;
+}
+
+.an-pad-font-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--an-muted, #8e8e93);
+  margin-right: 0.15rem;
 }
 
 .an-pad-font-opt {
-  border: 1px solid rgba(55, 55, 70, 0.14);
-  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgba(55, 55, 70, 0.16);
+  background: #fff;
   color: var(--an-ink, #1c1c1e);
-  font: inherit;
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 700;
-  padding: 0.28rem 0.55rem;
+  padding: 0.32rem 0.65rem;
   border-radius: 8px;
   cursor: pointer;
   letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.an-pad-font-opt--clean {
+  font-family: 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.an-pad-font-opt--classic {
+  font-family: 'Literata', Georgia, serif;
+  font-weight: 600;
+}
+
+.an-pad-font-opt--hand {
+  font-family: 'Caveat', 'Segoe Print', cursive;
+  font-size: 1.05rem;
+  font-weight: 600;
+  padding-top: 0.22rem;
+  padding-bottom: 0.22rem;
+}
+
+.an-pad-font-opt--mixed {
+  font-family: 'Nunito', sans-serif;
+}
+
+.an-pad-font-opt--mixed::after {
+  content: ' Aa';
+  font-family: 'Caveat', cursive;
+  font-size: 1.05rem;
+  font-weight: 600;
 }
 
 .an-pad-font-opt.on {
   border-color: var(--an-accent, #0a7c66);
   background: rgba(10, 124, 102, 0.12);
   color: var(--an-accent, #0a7c66);
-}
-
-.an-pad-font-opt[title*='Caveat'],
-.an-pad-font-opt:nth-child(3) {
-  font-family: 'Caveat', cursive;
-  font-size: 0.9rem;
-  font-weight: 600;
+  box-shadow: inset 0 0 0 1px rgba(10, 124, 102, 0.2);
 }
 
 .an-pad-meta-toggle {

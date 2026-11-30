@@ -138,7 +138,22 @@ export function VideoNotesPad({
   )
 
   const firstTextId = blocks.find((b) => b.type === 'text')?.id
-  const dirty = blocksHaveContent(blocks)
+  const hasContent = blocksHaveContent(blocks)
+  const contentSig = useMemo(
+    () =>
+      JSON.stringify({
+        blocks,
+        topicIds,
+        fontPreset,
+        timeDraft,
+      }),
+    [blocks, topicIds, fontPreset, timeDraft],
+  )
+  const [lastSavedSig, setLastSavedSig] = useState('')
+  const unsaved = hasContent && contentSig !== lastSavedSig
+  const busyRef = useRef(false)
+  const unsavedRef = useRef(unsaved)
+  unsavedRef.current = unsaved
 
   const flash = useCallback((msg: string, ms = 1600) => {
     setStatus(msg)
@@ -154,41 +169,58 @@ export function VideoNotesPad({
   const resetDraft = useCallback(
     (opts?: { focus?: boolean }) => {
       const fresh = emptyDraftBlocks()
+      const time =
+        timestampSec != null ? formatNoteClock(timestampSec) : ''
+      const topics = defaultTopicIds?.length ? [...defaultTopicIds] : []
       setBlocks(fresh)
       setEditingId(null)
-      setTopicIds(defaultTopicIds?.length ? [...defaultTopicIds] : [])
+      setTopicIds(topics)
       setActiveTextId(fresh[0]?.id ?? null)
       if (opts?.focus !== false) setFocusTextId(fresh[0]?.id ?? null)
-      setTimeDraft(
-        timestampSec != null ? formatNoteClock(timestampSec) : '',
+      setTimeDraft(time)
+      setLastSavedSig(
+        JSON.stringify({
+          blocks: fresh,
+          topicIds: topics,
+          fontPreset,
+          timeDraft: time,
+        }),
       )
       clearPadDraft(videoId)
     },
-    [timestampSec, videoId, defaultTopicIds],
+    [timestampSec, videoId, defaultTopicIds, fontPreset],
   )
 
   const loadNote = useCallback(
     (note: VideoNoteEntry, opts?: { silent?: boolean }) => {
       const copy = cloneNoteBlocks(note)
+      const topics = note.topicIds?.length
+        ? [...note.topicIds]
+        : defaultTopicIds?.length
+          ? [...defaultTopicIds]
+          : []
+      const preset = note.fontPreset ?? fontPreset
+      const time =
+        note.timestampSec != null ? formatNoteClock(note.timestampSec) : ''
       setBlocks(copy)
       setEditingId(note.id)
-      setTopicIds(
-        note.topicIds?.length
-          ? [...note.topicIds]
-          : defaultTopicIds?.length
-            ? [...defaultTopicIds]
-            : [],
-      )
+      setTopicIds(topics)
       if (note.fontPreset) setFontPreset(note.fontPreset)
-      setTimeDraft(
-        note.timestampSec != null ? formatNoteClock(note.timestampSec) : '',
+      setTimeDraft(time)
+      setLastSavedSig(
+        JSON.stringify({
+          blocks: copy,
+          topicIds: topics,
+          fontPreset: preset,
+          timeDraft: time,
+        }),
       )
       const first = copy.find((b) => b.type === 'text')
       setActiveTextId(first?.id ?? null)
       setFocusTextId(first?.id ?? null)
       if (!opts?.silent) flash('Opened')
     },
-    [flash, defaultTopicIds],
+    [flash, defaultTopicIds, fontPreset],
   )
 
   // Hydrate draft / continue last note once per video
@@ -466,48 +498,92 @@ export function VideoNotesPad({
     [blocks],
   )
 
-  const save = async () => {
-    if (!dirty) return
-    setBusy(true)
-    try {
-      const row = libraryVideoId
-        ? { id: libraryVideoId }
-        : await onEnsureLibrary()
-      const ts = parseNoteTime(timeDraft) ?? timestampSec
-      const tags = topicIds.length ? topicIds : undefined
-      let saved: VideoNoteEntry
-      if (editingId) {
-        saved = await onUpdate(editingId, {
-          blocks,
-          timestampSec: ts,
-          section,
-          topicIds: tags,
-          fontPreset,
-        })
-      } else {
-        saved = await onAdd({
-          videoId,
-          section,
-          libraryVideoId: row.id,
-          timestampSec: ts,
-          blocks,
-          topicIds: tags,
-          fontPreset,
-        })
+  const save = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (!blocksHaveContent(blocks) || busyRef.current) return
+      busyRef.current = true
+      setBusy(true)
+      try {
+        const row = libraryVideoId
+          ? { id: libraryVideoId }
+          : await onEnsureLibrary()
+        const ts = parseNoteTime(timeDraft) ?? timestampSec
+        const tags = topicIds.length ? topicIds : undefined
+        let saved: VideoNoteEntry
+        if (editingId) {
+          saved = await onUpdate(editingId, {
+            blocks,
+            timestampSec: ts,
+            section,
+            topicIds: tags,
+            fontPreset,
+          })
+        } else {
+          saved = await onAdd({
+            videoId,
+            section,
+            libraryVideoId: row.id,
+            timestampSec: ts,
+            blocks,
+            topicIds: tags,
+            fontPreset,
+          })
+        }
+        // Stay on the note (Apple Notes) — don't wipe the paper
+        const nextBlocks = cloneNoteBlocks(saved)
+        const nextTopics = saved.topicIds ?? []
+        const nextFont = saved.fontPreset ?? fontPreset
+        const nextTime =
+          saved.timestampSec != null
+            ? formatNoteClock(saved.timestampSec)
+            : timeDraft
+        setEditingId(saved.id)
+        setBlocks(nextBlocks)
+        setTopicIds(nextTopics)
+        if (saved.fontPreset) setFontPreset(saved.fontPreset)
+        setLastSavedSig(
+          JSON.stringify({
+            blocks: nextBlocks,
+            topicIds: nextTopics,
+            fontPreset: nextFont,
+            timeDraft: nextTime,
+          }),
+        )
+        clearPadDraft(videoId)
+        flash(opts?.silent ? 'Auto-saved' : 'Saved')
+      } catch (e) {
+        flash(e instanceof Error ? e.message : 'Save failed', 2400)
+      } finally {
+        busyRef.current = false
+        setBusy(false)
       }
-      // Stay on the note (Apple Notes) — don't wipe the paper
-      setEditingId(saved.id)
-      setBlocks(cloneNoteBlocks(saved))
-      setTopicIds(saved.topicIds ?? [])
-      if (saved.fontPreset) setFontPreset(saved.fontPreset)
-      clearPadDraft(videoId)
-      flash('Saved')
-    } catch (e) {
-      flash(e instanceof Error ? e.message : 'Save failed', 2400)
-    } finally {
-      setBusy(false)
-    }
-  }
+    },
+    [
+      blocks,
+      editingId,
+      fontPreset,
+      libraryVideoId,
+      onAdd,
+      onEnsureLibrary,
+      onUpdate,
+      section,
+      timeDraft,
+      timestampSec,
+      topicIds,
+      videoId,
+      flash,
+    ],
+  )
+
+  // Persist to IndexedDB every 10s while there are unsaved edits
+  useEffect(() => {
+    if (!hydrated) return
+    const id = window.setInterval(() => {
+      if (!unsavedRef.current || busyRef.current) return
+      void save({ silent: true })
+    }, 10_000)
+    return () => window.clearInterval(id)
+  }, [hydrated, save])
 
   const pushClozesToPractice = async (from?: VideoNoteEntry | 'draft') => {
     const sourceBlocks =
@@ -610,13 +686,30 @@ export function VideoNotesPad({
           <button
             type="button"
             className="an-pad-done"
-            disabled={busy || !dirty}
+            disabled={busy || !unsaved}
             onClick={() => void save()}
           >
-            {busy ? '…' : 'Done'}
+            {busy ? '…' : unsaved ? 'Done' : 'Saved'}
           </button>
         </div>
       </header>
+
+      <div className="an-pad-font-bar" role="group" aria-label="Font style">
+        <span className="an-pad-font-label">Font</span>
+        {NOTE_FONT_PRESETS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            className={`an-pad-font-opt an-pad-font-opt--${p.id}${
+              fontPreset === p.id ? ' on' : ''
+            }`}
+            title={p.hint}
+            onClick={() => changeFont(p.id)}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
 
       <div className="an-pad-canvas-wrap">
         <div className="an-pad-canvas" aria-label="Note">
@@ -669,21 +762,6 @@ export function VideoNotesPad({
             )}
 
             <div className="an-pad-meta">
-              <div className="an-pad-font-row" role="group" aria-label="Font style">
-                {NOTE_FONT_PRESETS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`an-pad-font-opt${
-                      fontPreset === p.id ? ' on' : ''
-                    }`}
-                    title={p.hint}
-                    onClick={() => changeFont(p.id)}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
               <button
                 type="button"
                 className="an-pad-meta-toggle"
@@ -732,9 +810,9 @@ export function VideoNotesPad({
                 )}
               </div>
               <p className="an-pad-tip-line">
-                Paste from Apple Notes keeps tables/lists. ¶ auto-formats
-                headings & points. Highlight with ▮ (`==answer==`) for Study
-                tape / cloze → Practice.
+                Auto-saves every 10s. Paste keeps tables/lists; ¶ formats
+                headings. Highlight with ▮ (`==answer==`) for Study tape /
+                cloze → Practice.
               </p>
             </div>
           </div>
