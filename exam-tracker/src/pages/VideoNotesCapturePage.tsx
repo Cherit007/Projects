@@ -146,6 +146,7 @@ export function VideoNotesCapturePage() {
         notes={videoNotes}
         ready={ready}
         libraryVideoId={libraryHit?.id}
+        defaultTopicIds={libraryHit?.topicIds}
         onEnsureLibrary={ensureLibraryRow}
         onAdd={addNote}
         onUpdate={updateNote}

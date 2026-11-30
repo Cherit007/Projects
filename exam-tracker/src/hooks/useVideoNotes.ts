@@ -52,6 +52,7 @@ export function useVideoNotes() {
       timestampSec?: number
       images?: VideoNoteImage[]
       blocks?: VideoNoteBlock[]
+      topicIds?: string[]
     }) => {
       const now = new Date().toISOString()
       const blocks = input.blocks
@@ -60,6 +61,9 @@ export function useVideoNotes() {
       if (blocks ? !blocksHaveContent(blocks) : !body && !images.length) {
         throw new Error('Add some text or a screenshot.')
       }
+      const topicIds = input.topicIds?.length
+        ? [...new Set(input.topicIds.filter(Boolean))].slice(0, 5)
+        : undefined
       const note: VideoNoteEntry = {
         id: newNoteId(),
         videoId: input.videoId,
@@ -69,6 +73,7 @@ export function useVideoNotes() {
         timestampSec: input.timestampSec,
         images,
         blocks: blocks ?? undefined,
+        topicIds,
         createdAt: now,
         updatedAt: now,
       }
@@ -88,11 +93,18 @@ export function useVideoNotes() {
         blocks?: VideoNoteBlock[]
         timestampSec?: number
         section?: string
+        topicIds?: string[]
       },
     ) => {
       const existing = notes.find((n) => n.id === id)
       if (!existing) throw new Error('Note not found')
       const blocks = patch.blocks
+      const topicIds =
+        patch.topicIds !== undefined
+          ? patch.topicIds.length
+            ? [...new Set(patch.topicIds.filter(Boolean))].slice(0, 5)
+            : undefined
+          : existing.topicIds
       const next: VideoNoteEntry = {
         ...existing,
         ...patch,
@@ -101,6 +113,7 @@ export function useVideoNotes() {
           ? blocksToImages(blocks)
           : (patch.images ?? existing.images),
         blocks: blocks ?? patch.blocks ?? existing.blocks,
+        topicIds,
         section: patch.section
           ? canonicalizeVideoSection(patch.section)
           : existing.section,

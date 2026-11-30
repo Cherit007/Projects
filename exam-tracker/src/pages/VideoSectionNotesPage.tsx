@@ -1,6 +1,7 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { NoteBlocksRead } from '../components/NoteRichText'
+import { TOPICS } from '../data/topics'
 import { useProgress } from '../hooks/useProgress'
 import { useVideoNotes } from '../hooks/useVideoNotes'
 import {
@@ -15,6 +16,7 @@ export function VideoSectionNotesPage() {
   const [params, setParams] = useSearchParams()
   const { videoLibrary } = useProgress()
   const { ready, notes, notesForSection } = useVideoNotes()
+  const [tapeOn, setTapeOn] = useState(true)
 
   const section = canonicalizeVideoSection(
     params.get('section') || 'GK Static',
@@ -96,6 +98,14 @@ export function VideoSectionNotesPage() {
             ? `${sectionNotes.length} note${sectionNotes.length === 1 ? '' : 's'} · ${byVideo.length} video${byVideo.length === 1 ? '' : 's'}`
             : 'Loading…'}
         </p>
+        <label className="an-pad-tape-toggle">
+          <input
+            type="checkbox"
+            checked={tapeOn}
+            onChange={(e) => setTapeOn(e.target.checked)}
+          />
+          Cover highlights
+        </label>
         <Link className="btn primary" to="/youtube/capture">
           Capture note
         </Link>
@@ -163,7 +173,16 @@ export function VideoSectionNotesPage() {
                       </a>
                     )}
                   </header>
-                  <NoteBlocksRead blocks={noteBlocks(n)} />
+                  {(n.topicIds?.length ?? 0) > 0 && (
+                    <div className="an-pad-topic-chips" style={{ marginBottom: '0.4rem' }}>
+                      {n.topicIds!.map((id) => (
+                        <span key={id} className="an-pad-chip">
+                          {TOPICS.find((t) => t.id === id)?.title ?? id}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <NoteBlocksRead blocks={noteBlocks(n)} tape={tapeOn} />
                 </li>
               ))}
             </ul>

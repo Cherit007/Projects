@@ -7,7 +7,15 @@ import {
   type ClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
-import { NoteBlocksRead } from './NoteRichText'
+import { Link } from 'react-router-dom'
+import { TOPICS } from '../data/topics'
+import { useQuestionBank } from '../hooks/useQuestionBank'
+import {
+  clozeToBankInput,
+  defaultTopicIdForSection,
+  extractClozesFromBlocks,
+  extractClozesFromNote,
+} from '../utils/noteStudy'
 import {
   blocksHaveContent,
   clearPadDraft,
@@ -31,6 +39,8 @@ import {
   type VideoNoteImage,
 } from '../utils/videoNotes'
 import { youtubeWatchUrl } from '../utils/videoLibrary'
+import { NoteBlocksRead } from './NoteRichText'
+import { TopicPicker } from './TopicPicker'
 
 type Props = {
   videoId: string
@@ -40,6 +50,8 @@ type Props = {
   notes: VideoNoteEntry[]
   ready: boolean
   libraryVideoId?: string
+  /** Default syllabus links from the library video */
+  defaultTopicIds?: string[]
   onEnsureLibrary: () => Promise<{ id: string }>
   onAdd: (input: {
     videoId: string
@@ -47,6 +59,7 @@ type Props = {
     libraryVideoId?: string
     timestampSec?: number
     blocks: VideoNoteBlock[]
+    topicIds?: string[]
   }) => Promise<VideoNoteEntry>
   onUpdate: (
     id: string,
@@ -54,6 +67,7 @@ type Props = {
       blocks: VideoNoteBlock[]
       timestampSec?: number
       section?: string
+      topicIds?: string[]
     },
   ) => Promise<VideoNoteEntry>
   onRemove: (id: string) => Promise<void>
@@ -73,20 +87,25 @@ export function VideoNotesPad({
   notes,
   ready,
   libraryVideoId,
+  defaultTopicIds,
   onEnsureLibrary,
   onAdd,
   onUpdate,
   onRemove,
 }: Props) {
+  const { addQuestions } = useQuestionBank()
   const [blocks, setBlocks] = useState<VideoNoteBlock[]>(() => emptyDraftBlocks())
   const [editingId, setEditingId] = useState<string | null>(null)
   const [timeDraft, setTimeDraft] = useState('')
+  const [topicIds, setTopicIds] = useState<string[]>(() => defaultTopicIds ?? [])
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const [activeTextId, setActiveTextId] = useState<string | null>(null)
   const [focusTextId, setFocusTextId] = useState<string | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [sheetTab, setSheetTab] = useState<SheetTab>('list')
+  const [tapeOn, setTapeOn] = useState(true)
+  const [topicsOpen, setTopicsOpen] = useState(false)
   const [hydrated, setHydrated] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const textRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map())
@@ -116,6 +135,7 @@ export function VideoNotesPad({
       const fresh = emptyDraftBlocks()
       setBlocks(fresh)
       setEditingId(null)
+      setTopicIds(defaultTopicIds?.length ? [...defaultTopicIds] : [])
       setActiveTextId(fresh[0]?.id ?? null)
       if (opts?.focus !== false) setFocusTextId(fresh[0]?.id ?? null)
       setTimeDraft(
@@ -123,7 +143,7 @@ export function VideoNotesPad({
       )
       clearPadDraft(videoId)
     },
-    [timestampSec, videoId],
+    [timestampSec, videoId, defaultTopicIds],
   )
 
   const loadNote = useCallback(
@@ -131,6 +151,13 @@ export function VideoNotesPad({
       const copy = cloneNoteBlocks(note)
       setBlocks(copy)
       setEditingId(note.id)
+      setTopicIds(
+        note.topicIds?.length
+          ? [...note.topicIds]
+          : defaultTopicIds?.length
+            ? [...defaultTopicIds]
+            : [],
+      )
       setTimeDraft(
         note.timestampSec != null ? formatNoteClock(note.timestampSec) : '',
       )
@@ -139,7 +166,7 @@ export function VideoNotesPad({
       setFocusTextId(first?.id ?? null)
       if (!opts?.silent) flash('Opened')
     },
-    [flash],
+    [flash, defaultTopicIds],
   )
 
   // Hydrate draft / continue last note once per video
@@ -165,13 +192,14 @@ export function VideoNotesPad({
     const fresh = emptyDraftBlocks()
     setBlocks(fresh)
     setEditingId(null)
+    setTopicIds(defaultTopicIds?.length ? [...defaultTopicIds] : [])
     setActiveTextId(fresh[0]?.id ?? null)
     setFocusTextId(fresh[0]?.id ?? null)
     setTimeDraft(
       timestampSec != null ? formatNoteClock(timestampSec) : '',
     )
     setHydrated(true)
-  }, [videoId, timestampSec])
+  }, [videoId, timestampSec, defaultTopicIds])
 
   // After notes load, if blank canvas, open newest note for studying continuity
   useEffect(() => {
@@ -340,6 +368,16 @@ export function VideoNotesPad({
     setText(id, apply(el))
   }
 
+  const resolvedTopicIds = useMemo(() => {
+    if (topicIds.length) return topicIds
+    return [defaultTopicIdForSection(section)]
+  }, [topicIds, section])
+
+  const clozeCount = useMemo(
+    () => extractClozesFromBlocks(blocks).length,
+    [blocks],
+  )
+
   const save = async () => {
     if (!dirty) return
     setBusy(true)
@@ -348,12 +386,14 @@ export function VideoNotesPad({
         ? { id: libraryVideoId }
         : await onEnsureLibrary()
       const ts = parseNoteTime(timeDraft) ?? timestampSec
+      const tags = topicIds.length ? topicIds : undefined
       let saved: VideoNoteEntry
       if (editingId) {
         saved = await onUpdate(editingId, {
           blocks,
           timestampSec: ts,
           section,
+          topicIds: tags,
         })
       } else {
         saved = await onAdd({
@@ -362,15 +402,48 @@ export function VideoNotesPad({
           libraryVideoId: row.id,
           timestampSec: ts,
           blocks,
+          topicIds: tags,
         })
       }
       // Stay on the note (Apple Notes) — don't wipe the paper
       setEditingId(saved.id)
       setBlocks(cloneNoteBlocks(saved))
+      setTopicIds(saved.topicIds ?? [])
       clearPadDraft(videoId)
       flash('Saved')
     } catch (e) {
       flash(e instanceof Error ? e.message : 'Save failed', 2400)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const pushClozesToPractice = async (from?: VideoNoteEntry | 'draft') => {
+    const sourceBlocks =
+      from === 'draft' || !from ? blocks : noteBlocks(from)
+    const clozes =
+      from === 'draft' || !from
+        ? extractClozesFromBlocks(sourceBlocks)
+        : extractClozesFromNote(from)
+    if (!clozes.length) {
+      flash('Highlight answers with ==like this== first', 2200)
+      return
+    }
+    const topicId = resolvedTopicIds[0] ?? defaultTopicIdForSection(section)
+    const pool = clozes.map((c) => c.answer)
+    try {
+      setBusy(true)
+      const inputs = clozes.map((c) =>
+        clozeToBankInput(c, {
+          topicId,
+          distractorPool: pool,
+          sourceNoteId: typeof from === 'object' ? from.id : editingId ?? undefined,
+        }),
+      )
+      const added = await addQuestions(inputs)
+      flash(`Added ${added.length} cloze card${added.length === 1 ? '' : 's'}`)
+    } catch (e) {
+      flash(e instanceof Error ? e.message : 'Could not add cards', 2400)
     } finally {
       setBusy(false)
     }
@@ -486,6 +559,60 @@ export function VideoNotesPad({
                 </figure>
               ),
             )}
+
+            <div className="an-pad-meta">
+              <button
+                type="button"
+                className="an-pad-meta-toggle"
+                onClick={() => setTopicsOpen((v) => !v)}
+              >
+                {topicsOpen ? 'Hide topics' : 'Syllabus topics'}
+                {topicIds.length > 0 ? ` · ${topicIds.length}` : ''}
+              </button>
+              {topicIds.length > 0 && !topicsOpen && (
+                <div className="an-pad-topic-chips">
+                  {topicIds.map((id) => (
+                    <span key={id} className="an-pad-chip">
+                      {TOPICS.find((t) => t.id === id)?.title ?? id}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {topicsOpen && (
+                <TopicPicker
+                  compact
+                  max={4}
+                  value={topicIds}
+                  onChange={setTopicIds}
+                  label="Link to syllabus (for practice + filters)"
+                />
+              )}
+              <div className="an-pad-meta-actions">
+                <button
+                  type="button"
+                  className="an-pad-cloze-btn"
+                  disabled={busy || clozeCount === 0}
+                  onClick={() => void pushClozesToPractice('draft')}
+                  title="Wrap answers in ==like this== then send to Practice"
+                >
+                  {clozeCount
+                    ? `Add ${clozeCount} cloze → Practice`
+                    : 'Cloze → Practice'}
+                </button>
+                {clozeCount > 0 && (
+                  <Link
+                    className="an-pad-practice-link"
+                    to={`/practice?topic=${encodeURIComponent(resolvedTopicIds[0] ?? '')}`}
+                  >
+                    Open practice
+                  </Link>
+                )}
+              </div>
+              <p className="an-pad-tip-line">
+                Highlight with ▮ / ⌘H (`==answer==`). Study tab covers them;
+                cloze sends blanks to your practice bank.
+              </p>
+            </div>
           </div>
         </div>
 
@@ -519,7 +646,7 @@ export function VideoNotesPad({
           </button>
           <button
             type="button"
-            title="Highlight (⌘H)"
+            title="Highlight / cloze answer (⌘H)"
             onClick={() =>
               withActiveTextarea((el) => wrapTextareaSelection(el, '==', '=='))
             }
@@ -642,6 +769,12 @@ export function VideoNotesPad({
                               {n.timestampSec != null
                                 ? ` · ${formatNoteClock(n.timestampSec)}`
                                 : ''}
+                              {n.topicIds?.[0]
+                                ? ` · ${
+                                    TOPICS.find((t) => t.id === n.topicIds![0])
+                                      ?.title ?? ''
+                                  }`
+                                : ''}
                               {preview ? ` — ${preview}` : ''}
                             </span>
                           </div>
@@ -664,44 +797,89 @@ export function VideoNotesPad({
                 </ul>
               ) : (
                 <div className="an-pad-study-feed">
-                  {videoNotes.map((n) => (
-                    <article key={n.id} className="an-pad-study-item">
-                      <header>
-                        <button
-                          type="button"
-                          className="an-pad-card-title"
-                          onClick={() => {
-                            loadNote(n)
-                            setSheetOpen(false)
-                          }}
-                        >
-                          {noteTitle(n)}
-                        </button>
-                        <div className="an-pad-card-meta">
-                          <time>
-                            {new Date(n.updatedAt).toLocaleString(undefined, {
-                              month: 'short',
-                              day: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </time>
-                          {n.timestampSec != null && (
-                            <a
-                              href={youtubeWatchUrl(videoId, {
-                                startSec: n.timestampSec,
-                              })}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              ▶ {formatNoteClock(n.timestampSec)}
-                            </a>
+                  <div className="an-pad-study-tools">
+                    <label className="an-pad-tape-toggle">
+                      <input
+                        type="checkbox"
+                        checked={tapeOn}
+                        onChange={(e) => setTapeOn(e.target.checked)}
+                      />
+                      Cover highlights (tap to reveal)
+                    </label>
+                    <p className="an-pad-tip-line">
+                      Yellow / dotted spans are answers — tap to uncover.
+                    </p>
+                  </div>
+                  {videoNotes.map((n) => {
+                    const nClozes = extractClozesFromNote(n).length
+                    const tags = n.topicIds?.length
+                      ? n.topicIds
+                      : defaultTopicIds
+                    return (
+                      <article key={n.id} className="an-pad-study-item">
+                        <header>
+                          <button
+                            type="button"
+                            className="an-pad-card-title"
+                            onClick={() => {
+                              loadNote(n)
+                              setSheetOpen(false)
+                            }}
+                          >
+                            {noteTitle(n)}
+                          </button>
+                          <div className="an-pad-card-meta">
+                            <time>
+                              {new Date(n.updatedAt).toLocaleString(
+                                undefined,
+                                {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                },
+                              )}
+                            </time>
+                            {n.timestampSec != null && (
+                              <a
+                                href={youtubeWatchUrl(videoId, {
+                                  startSec: n.timestampSec,
+                                })}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                ▶ {formatNoteClock(n.timestampSec)}
+                              </a>
+                            )}
+                            {nClozes > 0 && (
+                              <button
+                                type="button"
+                                className="an-pad-cloze-mini"
+                                disabled={busy}
+                                onClick={() => void pushClozesToPractice(n)}
+                              >
+                                +{nClozes} practice
+                              </button>
+                            )}
+                          </div>
+                          {tags && tags.length > 0 && (
+                            <div className="an-pad-topic-chips">
+                              {tags.map((id) => (
+                                <span key={id} className="an-pad-chip">
+                                  {TOPICS.find((t) => t.id === id)?.title ??
+                                    id}
+                                </span>
+                              ))}
+                            </div>
                           )}
-                        </div>
-                      </header>
-                      <NoteBlocksRead blocks={noteBlocks(n)} />
-                    </article>
-                  ))}
+                        </header>
+                        <NoteBlocksRead
+                          blocks={noteBlocks(n)}
+                          tape={tapeOn}
+                        />
+                      </article>
+                    )
+                  })}
                 </div>
               )}
             </div>

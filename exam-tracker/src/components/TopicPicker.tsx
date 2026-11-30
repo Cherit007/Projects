@@ -5,10 +5,19 @@ type Props = {
   value: string[]
   onChange: (ids: string[]) => void
   max?: number
+  /** Smaller UI for the floating notes pad */
+  compact?: boolean
+  label?: string
 }
 
-/** Compact multi-select for linking videos to syllabus topics. */
-export function TopicPicker({ value, onChange, max = 5 }: Props) {
+/** Compact multi-select for linking videos/notes to syllabus topics. */
+export function TopicPicker({
+  value,
+  onChange,
+  max = 5,
+  compact = false,
+  label = 'Syllabus topics (optional)',
+}: Props) {
   const [q, setQ] = useState('')
   const selected = useMemo(() => new Set(value), [value])
 
@@ -17,8 +26,8 @@ export function TopicPicker({ value, onChange, max = 5 }: Props) {
     return TOPICS.filter((t) => {
       if (!query) return true
       return `${t.title} ${t.area} ${t.id}`.toLowerCase().includes(query)
-    }).slice(0, 40)
-  }, [q])
+    }).slice(0, compact ? 12 : 40)
+  }, [q, compact])
 
   const toggle = (id: string) => {
     if (selected.has(id)) {
@@ -34,19 +43,19 @@ export function TopicPicker({ value, onChange, max = 5 }: Props) {
     .filter(Boolean)
 
   return (
-    <div className="yt-topic-picker">
+    <div className={`yt-topic-picker${compact ? ' compact' : ''}`}>
       <label>
-        <span>Syllabus topics (optional)</span>
+        <span>{label}</span>
         <input
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search topics to link…"
+          placeholder={compact ? 'Link syllabus topic…' : 'Search topics to link…'}
         />
       </label>
       {labels.length > 0 && (
         <div className="yt-topic-selected">
-          {labels.map((label, i) => (
+          {labels.map((lbl, i) => (
             <button
               key={value[i]}
               type="button"
@@ -54,7 +63,7 @@ export function TopicPicker({ value, onChange, max = 5 }: Props) {
               onClick={() => toggle(value[i])}
               title="Remove"
             >
-              {label} ×
+              {lbl} ×
             </button>
           ))}
         </div>

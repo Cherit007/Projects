@@ -9403,3 +9403,142 @@ html.notes-pad-active .footer {
 .yt-notebook-shot .ghost {
   margin: 0.35rem 0.45rem 0.45rem;
 }
+
+
+/* ── Note study: tape, cloze, syllabus chips ───────────────── */
+.an-rich-tape {
+  display: inline;
+  border: 0;
+  margin: 0 0.05em;
+  padding: 0.08em 0.4em;
+  font: inherit;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: rgba(60, 50, 10, 0.55);
+  background: linear-gradient(180deg, #f2e28a 0%, #e6d36a 100%);
+  border-radius: 4px;
+  box-shadow: inset 0 -1px 0 rgba(80, 60, 0, 0.12);
+  cursor: pointer;
+  vertical-align: baseline;
+  min-width: 2.6em;
+}
+
+.an-rich-tape.open {
+  color: inherit;
+  letter-spacing: inherit;
+  font-weight: 750;
+  background: var(--an-mark, #ffe566);
+  box-shadow: none;
+}
+
+.an-pad-meta {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--an-line, rgba(60, 60, 67, 0.12));
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.an-pad-meta-toggle {
+  align-self: flex-start;
+  border: 0;
+  background: none;
+  color: var(--an-accent, #0a7c66);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 750;
+  cursor: pointer;
+  padding: 0;
+}
+
+.an-pad-topic-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.an-pad-chip {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.18rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(10, 124, 102, 0.1);
+  color: var(--an-accent, #0a7c66);
+}
+
+.an-pad-meta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.an-pad-cloze-btn {
+  border: 0;
+  background: var(--an-ink, #1c1c1e);
+  color: #fff;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 750;
+  padding: 0.4rem 0.75rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.an-pad-cloze-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.an-pad-practice-link {
+  font-size: 0.78rem;
+  font-weight: 750;
+  color: var(--an-accent, #0a7c66);
+  text-decoration: none;
+}
+
+.an-pad-tip-line {
+  margin: 0;
+  font-size: 0.68rem;
+  color: var(--an-muted, #8e8e93);
+  line-height: 1.4;
+}
+
+.an-pad-study-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.35rem;
+}
+
+.an-pad-tape-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--an-ink, #1c1c1e);
+  cursor: pointer;
+}
+
+.an-pad-cloze-mini {
+  border: 0;
+  background: rgba(10, 124, 102, 0.12);
+  color: var(--an-accent, #0a7c66);
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 750;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.yt-topic-picker.compact .yt-topic-options {
+  max-height: 8.5rem;
+  overflow: auto;
+}
+
+.yt-topic-picker.compact label span {
+  font-size: 0.72rem;
+}

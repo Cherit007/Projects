@@ -1,13 +1,23 @@
-import { type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import type { VideoNoteBlock } from '../utils/videoNotes'
 
 /**
  * Lightweight study markdown:
  * - `# Heading`
  * - `**bold**`
- * - `==highlight==`
+ * - `==highlight==` (tape cover/reveal when tape=true)
  * - `- ` / `• ` bullets
  */
-export function NoteRichText({ text, className }: { text: string; className?: string }) {
+export function NoteRichText({
+  text,
+  className,
+  tape = false,
+}: {
+  text: string
+  className?: string
+  /** Cover ==highlights== until tapped (Goodnotes-style tape) */
+  tape?: boolean
+}) {
   const lines = text.replace(/\r\n/g, '\n').split('\n')
   const nodes: ReactNode[] = []
   let list: string[] = []
@@ -17,7 +27,7 @@ export function NoteRichText({ text, className }: { text: string; className?: st
     nodes.push(
       <ul key={`ul-${nodes.length}`} className="an-rich-ul">
         {list.map((item, i) => (
-          <li key={i}>{inline(item)}</li>
+          <li key={i}>{inline(item, tape)}</li>
         ))}
       </ul>,
     )
@@ -39,14 +49,14 @@ export function NoteRichText({ text, className }: { text: string; className?: st
     if (line.startsWith('# ')) {
       nodes.push(
         <h3 key={`h-${i}`} className="an-rich-h">
-          {inline(line.slice(2))}
+          {inline(line.slice(2), tape)}
         </h3>,
       )
       continue
     }
     nodes.push(
       <p key={`p-${i}`} className="an-rich-p">
-        {inline(line)}
+        {inline(line, tape)}
       </p>,
     )
   }
@@ -55,7 +65,22 @@ export function NoteRichText({ text, className }: { text: string; className?: st
   return <div className={className ?? 'an-rich'}>{nodes}</div>
 }
 
-function inline(raw: string): ReactNode[] {
+function TapeMark({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <button
+      type="button"
+      className={`an-rich-tape${open ? ' open' : ''}`}
+      onClick={() => setOpen((v) => !v)}
+      title={open ? 'Hide again' : 'Tap to reveal'}
+      aria-pressed={open}
+    >
+      {open ? text : '····'}
+    </button>
+  )
+}
+
+function inline(raw: string, tape: boolean): ReactNode[] {
   const parts: ReactNode[] = []
   const re = /(\*\*[^*]+\*\*|==[^=]+==)/g
   let last = 0
@@ -67,11 +92,16 @@ function inline(raw: string): ReactNode[] {
     if (token.startsWith('**')) {
       parts.push(<strong key={k++}>{token.slice(2, -2)}</strong>)
     } else {
-      parts.push(
-        <mark key={k++} className="an-rich-mark">
-          {token.slice(2, -2)}
-        </mark>,
-      )
+      const inner = token.slice(2, -2)
+      if (tape) {
+        parts.push(<TapeMark key={k++} text={inner} />)
+      } else {
+        parts.push(
+          <mark key={k++} className="an-rich-mark">
+            {inner}
+          </mark>,
+        )
+      }
     }
     last = m.index + token.length
   }
@@ -82,16 +112,18 @@ function inline(raw: string): ReactNode[] {
 export function NoteBlocksRead({
   blocks,
   className,
+  tape = false,
 }: {
-  blocks: import('../utils/videoNotes').VideoNoteBlock[]
+  blocks: VideoNoteBlock[]
   className?: string
+  tape?: boolean
 }) {
   return (
     <div className={className ?? 'an-blocks-read'}>
       {blocks.map((b) => {
         if (b.type === 'text') {
           if (!b.text.trim()) return null
-          return <NoteRichText key={b.id} text={b.text} />
+          return <NoteRichText key={b.id} text={b.text} tape={tape} />
         }
         return (
           <figure key={b.id} className="an-block-fig">

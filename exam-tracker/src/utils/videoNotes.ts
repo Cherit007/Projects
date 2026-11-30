@@ -26,6 +26,8 @@ export type VideoNoteEntry = {
   images: VideoNoteImage[]
   /** Preferred document shape; body/images kept for older readers */
   blocks?: VideoNoteBlock[]
+  /** Syllabus topic ids (same ids as VideoEntry.topicIds / qbank) */
+  topicIds?: string[]
   createdAt: string
   updatedAt: string
 }
