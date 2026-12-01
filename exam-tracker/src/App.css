@@ -13126,3 +13126,413 @@ html.np-mode-revise mark.an-ed-mark {
     transparent 7.5rem
   );
 }
+
+/* ── Cleaner Notes home (reference-inspired, ExamPulse teal) ─ */
+.np-home--clean {
+  gap: 1.35rem;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 0.25rem 0 3.5rem;
+}
+
+.np-home--clean .np-top {
+  gap: 0.85rem;
+}
+
+.np-home--clean .np-search {
+  border: 0;
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(8, 40, 34, 0.07);
+  padding: 0.78rem 3.2rem 0.78rem 1.15rem;
+}
+
+.np-home--clean .np-chip {
+  background: #fff;
+  box-shadow: 0 4px 14px rgba(8, 40, 34, 0.06);
+  border: 0;
+  padding: 0.42rem 0.75rem;
+}
+
+.np-chip--amber {
+  color: #9a5b12;
+  background: #fff7eb !important;
+}
+
+.np-chip--soft {
+  color: var(--muted);
+}
+
+.np-home--clean .np-greeting-row {
+  align-items: center;
+  margin-top: 0.15rem;
+}
+
+.np-home--clean .np-greeting-row h1 {
+  margin: 0;
+  font-size: clamp(1.75rem, 3.2vw, 2.35rem);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.np-capture {
+  border-radius: 999px !important;
+  padding: 0.65rem 1.15rem !important;
+  box-shadow: 0 10px 24px rgba(13, 107, 92, 0.22);
+}
+
+.np-quick {
+  display: none;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.55rem;
+}
+
+.np-quick-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.85rem 0.4rem;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 8px 22px rgba(8, 40, 34, 0.06);
+  text-decoration: none;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.np-qi {
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-style: normal;
+  font-size: 0.95rem;
+}
+
+.np-qi-notes { background: rgba(13, 107, 92, 0.12); color: var(--teal-deep); }
+.np-qi-practice { background: rgba(196, 122, 44, 0.14); color: #9a5b12; }
+.np-qi-pdf { background: rgba(42, 111, 151, 0.12); color: #2a6f97; }
+.np-qi-yt { background: rgba(159, 18, 57, 0.1); color: #9f1239; }
+
+.np-more-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.85rem;
+  align-items: center;
+}
+
+.np-text-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: var(--muted);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.np-text-btn:hover {
+  color: var(--teal-deep);
+}
+
+.np-home--clean .np-hero-grid {
+  gap: 0.9rem;
+  grid-template-columns: minmax(0, 1.75fr) minmax(11rem, 0.5fr);
+}
+
+.np-home--clean .np-continue {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(7rem, 0.42fr);
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: #fff;
+  box-shadow: 0 14px 40px rgba(8, 40, 34, 0.08);
+  border-radius: 22px;
+}
+
+.np-continue-copy {
+  padding: 1.25rem 1.35rem 1.35rem;
+}
+
+.np-home--clean .np-eyebrow {
+  margin: 0 0 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--teal);
+}
+
+.np-home--clean .np-continue h2 {
+  margin: 0 0 0.35rem;
+  font-size: clamp(1.2rem, 2.2vw, 1.55rem);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.np-continue-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.np-home--clean .np-continue-bar {
+  margin: 0.9rem 0 0.35rem;
+  height: 7px;
+  background: rgba(13, 107, 92, 0.1);
+}
+
+.np-continue-pct {
+  margin: 0 0 0.85rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--teal-deep);
+}
+
+.np-continue-art {
+  position: relative;
+  min-height: 100%;
+  background:
+    linear-gradient(160deg, rgba(13, 107, 92, 0.16), rgba(42, 111, 151, 0.18)),
+    #d7ebe4;
+  overflow: hidden;
+}
+
+.np-art-shape {
+  position: absolute;
+  inset: auto 12% 18% 12%;
+  height: 42%;
+  border-radius: 18px 18px 8px 8px;
+  background: rgba(255, 255, 255, 0.45);
+  box-shadow: 0 12px 28px rgba(8, 40, 34, 0.12);
+}
+
+.np-art-shape--2 {
+  inset: auto 22% 10% 28%;
+  height: 28%;
+  background: rgba(8, 76, 66, 0.28);
+  border-radius: 10px;
+}
+
+.np-home--clean .np-goal {
+  border: 0;
+  background: #fff;
+  box-shadow: 0 14px 40px rgba(8, 40, 34, 0.08);
+  border-radius: 22px;
+  padding: 1.1rem 1rem 1.2rem;
+  align-items: center;
+  text-align: center;
+  gap: 0.45rem;
+}
+
+.np-goal-label {
+  font-size: 0.95rem;
+  color: var(--ink);
+}
+
+.np-goal-sub {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.np-desk--bare {
+  border: 0 !important;
+  background: transparent !important;
+  padding: 0.15rem 0 0 !important;
+  box-shadow: none !important;
+}
+
+.np-surface-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.np-surface-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  font-weight: 750;
+}
+
+.np-home--clean .np-desk-tile {
+  min-width: 8.4rem;
+  max-width: 9.4rem;
+  padding: 0.95rem 0.85rem 0.9rem;
+  border: 0;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(8, 40, 34, 0.07);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.np-home--clean .np-desk-tile:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 32px rgba(8, 40, 34, 0.1);
+}
+
+.np-desk-ico {
+  display: grid;
+  place-items: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  margin-bottom: 0.55rem;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--desk-accent, var(--teal)) 16%, white);
+  color: var(--desk-accent, var(--teal));
+  font-size: 1rem;
+}
+
+.np-home--clean .np-desk-add {
+  min-width: 5.8rem;
+  border-radius: 18px;
+  border: 1.5px dashed rgba(15, 31, 28, 0.16);
+  background: rgba(255, 255, 255, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  color: var(--muted);
+}
+
+.np-surface {
+  border: 0;
+  background: #fff;
+  border-radius: 20px;
+  padding: 1rem 1.05rem 1.05rem;
+  box-shadow: 0 12px 32px rgba(8, 40, 34, 0.06);
+}
+
+.np-home--clean .np-columns {
+  gap: 0.9rem;
+}
+
+.np-home--clean .np-list {
+  gap: 0;
+}
+
+.np-home--clean .np-row {
+  border-bottom: 1px solid rgba(15, 31, 28, 0.06);
+  padding: 0.7rem 0;
+  align-items: center;
+}
+
+.np-row-main {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.np-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-top: 0.45rem;
+  border-radius: 999px;
+  background: var(--teal);
+  flex: 0 0 auto;
+}
+
+.np-dot--soft {
+  background: rgba(13, 107, 92, 0.35);
+}
+
+.np-home--clean .np-title {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.np-revise-btn {
+  flex: 0 0 auto;
+  padding: 0.32rem 0.7rem;
+  border-radius: 999px;
+  background: rgba(13, 107, 92, 0.1);
+  color: var(--teal-deep);
+  font-size: 0.78rem;
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.np-revise-btn:hover {
+  background: rgba(13, 107, 92, 0.16);
+}
+
+.np-empty {
+  margin: 0.35rem 0 0.15rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.np-home--clean .np-highlights {
+  gap: 0.55rem;
+}
+
+.np-home--clean .np-hl {
+  background: rgba(15, 31, 28, 0.03);
+  border-radius: 12px;
+}
+
+.np-nb-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.np-nb-pill {
+  border: 0;
+  text-align: left;
+  padding: 0.7rem 0.85rem;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--nb-color, var(--teal)) 12%, white);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 9rem;
+}
+
+.np-nb-pill strong {
+  color: var(--teal-deep);
+  font-size: 0.88rem;
+}
+
+.np-nb-pill span {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.np-home--clean .np-gallery-card {
+  border: 0;
+  background: #fff;
+  box-shadow: 0 8px 22px rgba(8, 40, 34, 0.06);
+  border-radius: 16px;
+}
+
+@media (max-width: 720px) {
+  .np-quick {
+    display: grid;
+  }
+  .np-home--clean .np-hero-grid {
+    grid-template-columns: 1fr;
+  }
+  .np-home--clean .np-continue {
+    grid-template-columns: 1fr;
+  }
+  .np-continue-art {
+    min-height: 7.5rem;
+  }
+  .np-home--clean .np-top-meta .np-chip:nth-child(3) {
+    display: none;
+  }
+}

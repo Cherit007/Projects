@@ -75,6 +75,7 @@ export function useVideoNotes() {
       starred?: boolean
       titleOverride?: string
       sourceRefs?: VideoNoteEntry['sourceRefs']
+      linkedNoteIds?: string[]
       notebookId?: string | null
       chapterId?: string | null
     }) => {
@@ -106,6 +107,7 @@ export function useVideoNotes() {
         starred: !!input.starred,
         titleOverride: input.titleOverride,
         sourceRefs: input.sourceRefs,
+        linkedNoteIds: input.linkedNoteIds,
         notebookId: input.notebookId,
         chapterId: input.chapterId,
       })
