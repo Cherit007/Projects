@@ -11723,3 +11723,530 @@ html.notes-pad-active .footer {
     grid-template-columns: 1fr;
   }
 }
+
+/* ── Notes knowledge system ───────────────────────────────── */
+.nk-page {
+  animation: rise 0.55s ease both;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding-bottom: 2.5rem;
+}
+
+.nk-hero {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.nk-eyebrow {
+  margin: 0 0 0.2rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--teal-deep);
+}
+
+.nk-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.nk-templates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
+  gap: 0.55rem;
+}
+
+.nk-tpl-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  text-align: left;
+  padding: 0.85rem 0.9rem;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.65);
+  cursor: pointer;
+}
+
+.nk-tpl-card:hover {
+  border-color: rgba(13, 107, 92, 0.4);
+}
+
+.nk-tpl-card strong {
+  color: var(--teal-deep);
+}
+
+.nk-tpl-card span {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.nk-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+  gap: 0.5rem;
+}
+
+.nk-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+}
+
+.nk-stat.on {
+  border-color: rgba(13, 107, 92, 0.5);
+  background: rgba(13, 107, 92, 0.08);
+}
+
+.nk-stat strong {
+  font-size: 1.25rem;
+  color: var(--teal-deep);
+}
+
+.nk-stat span {
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.nk-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.nk-search {
+  flex: 1 1 14rem;
+  min-width: 10rem;
+  padding: 0.45rem 0.7rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.8);
+  font: inherit;
+}
+
+.nk-toolbar select {
+  padding: 0.42rem 0.55rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.85);
+  font: inherit;
+  max-width: 12rem;
+}
+
+.nk-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.nk-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.55rem 1rem;
+  padding: 0.8rem 0.9rem;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.nk-title {
+  font-weight: 750;
+  color: var(--teal-deep);
+  text-decoration: none;
+}
+
+.nk-title:hover {
+  text-decoration: underline;
+}
+
+.nk-meta {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.nk-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  align-items: center;
+}
+
+.nk-workspace-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  align-items: center;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.nk-related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.55rem;
+  align-items: center;
+  font-size: 0.8rem;
+}
+
+.nk-related span {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.nk-related a {
+  color: var(--teal-deep);
+  text-decoration: none;
+  font-weight: 650;
+}
+
+.an-callout {
+  margin: 0.45rem 0;
+  padding: 0.55rem 0.7rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid rgba(13, 107, 92, 0.2);
+  background: rgba(13, 107, 92, 0.06);
+}
+
+.an-callout-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--teal-deep);
+  margin-bottom: 0.25rem;
+}
+
+.an-callout-body {
+  font-size: 0.95em;
+  line-height: 1.45;
+}
+
+.an-callout-important,
+.an-callout-remember {
+  border-color: rgba(196, 122, 44, 0.35);
+  background: rgba(196, 122, 44, 0.08);
+}
+
+.an-callout-important .an-callout-label,
+.an-callout-remember .an-callout-label {
+  color: var(--warn, #9a5b12);
+}
+
+.an-callout-mistake {
+  border-color: rgba(159, 18, 57, 0.28);
+  background: rgba(159, 18, 57, 0.06);
+}
+
+.an-callout-mistake .an-callout-label {
+  color: #9f1239;
+}
+
+.an-callout-formula,
+.an-callout-tip {
+  border-color: rgba(29, 78, 216, 0.25);
+  background: rgba(29, 78, 216, 0.06);
+}
+
+.an-callout-formula .an-callout-label,
+.an-callout-tip .an-callout-label {
+  color: #1d4ed8;
+}
+
+.an-cover-answer {
+  margin: 0.65rem 0 0;
+  padding: 0.65rem 0.75rem;
+  border-radius: 10px;
+  background: rgba(13, 107, 92, 0.08);
+  font-weight: 650;
+}
+
+/* ── Notes knowledge extensions ───────────────────────────── */
+.an-code {
+  margin: 0.55rem 0;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  background: rgba(18, 34, 40, 0.06);
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85em;
+  line-height: 1.45;
+}
+
+.an-math {
+  font-family: "Times New Roman", Times, serif;
+  font-style: italic;
+  padding: 0 0.15em;
+  color: var(--teal-deep);
+}
+
+.an-pad-word-stats {
+  font-weight: 550;
+  opacity: 0.75;
+  font-size: 0.85em;
+}
+
+.an-hand,
+.an-versions {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  background: rgba(18, 28, 32, 0.45);
+  backdrop-filter: blur(4px);
+  padding: 1.25rem;
+  align-items: center;
+  justify-content: center;
+}
+
+.an-hand-top,
+.an-versions-top {
+  width: min(720px, 100%);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.65rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 12px 12px 0 0;
+  background: rgba(255, 255, 255, 0.95);
+}
+
+.an-hand-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.an-hand-tools label {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.an-hand-canvas {
+  width: min(720px, 100%);
+  touch-action: none;
+  border-radius: 0 0 12px 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.2);
+  cursor: crosshair;
+  background: #f7f4ee;
+}
+
+.an-versions > .muted-line,
+.an-versions-list {
+  width: min(480px, 100%);
+  margin: 0;
+  padding: 0.85rem 1rem 1rem;
+  list-style: none;
+  background: rgba(255, 255, 255, 0.96);
+  border-radius: 0 0 12px 12px;
+  max-height: min(60vh, 420px);
+  overflow: auto;
+}
+
+.an-versions-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+
+.an-versions-list li:last-child {
+  border-bottom: 0;
+}
+
+.nk-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.nk-tab {
+  display: inline-flex;
+  align-items: center;
+  max-width: 11rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.7);
+  overflow: hidden;
+}
+
+.nk-tab.on {
+  border-color: rgba(13, 107, 92, 0.45);
+  background: rgba(13, 107, 92, 0.1);
+}
+
+.nk-tab-open {
+  border: 0;
+  background: transparent;
+  padding: 0.28rem 0.55rem 0.28rem 0.7rem;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--teal-deep);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 9rem;
+}
+
+.nk-tab-x {
+  border: 0;
+  background: transparent;
+  padding: 0.2rem 0.45rem 0.2rem 0.1rem;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.nk-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 0.75rem;
+}
+
+.nk-tool-panel {
+  padding: 0.85rem 0.95rem;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.nk-tool-panel header h2 {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--teal-deep);
+}
+
+.nk-tool-panel header p {
+  margin: 0.2rem 0 0.65rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.nk-dupe-list,
+.nk-graph {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.nk-dupe-list li {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.nk-dupe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.nk-dupe-chip {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+  padding: 0.2rem 0.45rem;
+  border-radius: 8px;
+  background: rgba(13, 107, 92, 0.06);
+  font-size: 0.8rem;
+}
+
+.nk-graph li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
+  align-items: center;
+  font-size: 0.85rem;
+}
+
+.nk-edge {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.1rem 0.4rem;
+  border-radius: 6px;
+  background: rgba(13, 107, 92, 0.1);
+  color: var(--teal-deep);
+}
+
+.nk-edge-wiki {
+  background: rgba(29, 78, 216, 0.1);
+  color: #1d4ed8;
+}
+
+.nk-edge-link {
+  background: rgba(196, 122, 44, 0.12);
+  color: #9a5b12;
+}
+
+.tw-note-quality {
+  margin-bottom: 0.85rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.tw-quality-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
+  gap: 0.4rem;
+  margin: 0.45rem 0 0.35rem;
+}
+
+.tw-quality-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  padding: 0.4rem 0.45rem;
+  border-radius: 8px;
+  background: rgba(13, 107, 92, 0.06);
+}
+
+.tw-quality-cell strong {
+  font-size: 1.05rem;
+  color: var(--teal-deep);
+}
+
+.tw-quality-cell span {
+  font-size: 0.7rem;
+  font-weight: 650;
+  color: var(--muted);
+}

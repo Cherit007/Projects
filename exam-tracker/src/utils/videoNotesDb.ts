@@ -1,4 +1,4 @@
-import type { VideoNoteEntry } from './videoNotes'
+import { normalizeVideoNote, type VideoNoteEntry } from './videoNotes'
 
 const DB_NAME = 'exampulse-video-notes-v1'
 const DB_VERSION = 1
@@ -42,9 +42,9 @@ export async function listVideoNotes(): Promise<VideoNoteEntry[]> {
   const rows = await reqToPromise(tx.objectStore(STORE).getAll())
   await txDone(tx)
   db.close()
-  return (rows as VideoNoteEntry[]).sort((a, b) =>
-    b.updatedAt.localeCompare(a.updatedAt),
-  )
+  return (rows as VideoNoteEntry[])
+    .map(normalizeVideoNote)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 }
 
 export async function listVideoNotesByVideoId(
@@ -56,9 +56,9 @@ export async function listVideoNotesByVideoId(
   const rows = await reqToPromise(idx.getAll(videoId))
   await txDone(tx)
   db.close()
-  return (rows as VideoNoteEntry[]).sort((a, b) =>
-    b.updatedAt.localeCompare(a.updatedAt),
-  )
+  return (rows as VideoNoteEntry[])
+    .map(normalizeVideoNote)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 }
 
 export async function listVideoNotesBySection(
@@ -70,15 +70,24 @@ export async function listVideoNotesBySection(
   const rows = await reqToPromise(idx.getAll(section))
   await txDone(tx)
   db.close()
-  return (rows as VideoNoteEntry[]).sort((a, b) =>
-    b.updatedAt.localeCompare(a.updatedAt),
-  )
+  return (rows as VideoNoteEntry[])
+    .map(normalizeVideoNote)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 }
 
 export async function putVideoNote(note: VideoNoteEntry): Promise<void> {
   const db = await openDb()
   const tx = db.transaction(STORE, 'readwrite')
-  tx.objectStore(STORE).put(note)
+  tx.objectStore(STORE).put(normalizeVideoNote(note))
+  await txDone(tx)
+  db.close()
+}
+
+export async function putVideoNotesBulk(notes: VideoNoteEntry[]): Promise<void> {
+  const db = await openDb()
+  const tx = db.transaction(STORE, 'readwrite')
+  const store = tx.objectStore(STORE)
+  for (const n of notes) store.put(normalizeVideoNote(n))
   await txDone(tx)
   db.close()
 }

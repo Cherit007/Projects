@@ -24,6 +24,7 @@ export function VideoNotesCapturePage() {
     useVideoNotes()
 
   const pad = params.get('pad') === '1'
+  const initialNoteId = params.get('note')
   const [urlDraft, setUrlDraft] = useState('')
   const [section, setSection] = useState('GK Static')
   const [lookup, setLookup] = useState('')
@@ -147,6 +148,7 @@ export function VideoNotesCapturePage() {
         ready={ready}
         libraryVideoId={libraryHit?.id}
         defaultTopicIds={libraryHit?.topicIds}
+        initialNoteId={initialNoteId}
         onEnsureLibrary={ensureLibraryRow}
         onAdd={addNote}
         onUpdate={updateNote}

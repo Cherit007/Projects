@@ -1,6 +1,26 @@
 /** UI helpers for the YouTube notes pad (slash menu, resume, type size). */
 
-export type SlashCommandId = 'h' | 'b' | 't' | 'c' | 'time' | 'bold'
+export type SlashCommandId =
+  | 'h'
+  | 'b'
+  | 't'
+  | 'c'
+  | 'time'
+  | 'bold'
+  | 'formula'
+  | 'definition'
+  | 'example'
+  | 'important'
+  | 'remember'
+  | 'question'
+  | 'comparison'
+  | 'summary'
+  | 'mistake'
+  | 'tip'
+  | 'flashcard'
+  | 'image'
+  | 'code'
+  | 'math'
 
 export type SlashCommand = {
   id: SlashCommandId
@@ -46,7 +66,108 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     hint: 'Wrap selection as bold',
     aliases: ['bold', 'strong'],
   },
+  {
+    id: 'formula',
+    label: 'Formula',
+    hint: 'Insert a formula callout block',
+    aliases: ['formula', 'eq', 'equation'],
+  },
+  {
+    id: 'definition',
+    label: 'Definition',
+    hint: 'Definition callout',
+    aliases: ['definition', 'def'],
+  },
+  {
+    id: 'example',
+    label: 'Example',
+    hint: 'Worked example callout',
+    aliases: ['example', 'eg', 'ex'],
+  },
+  {
+    id: 'important',
+    label: 'Important',
+    hint: 'High-yield fact callout',
+    aliases: ['important', 'fact', 'key'],
+  },
+  {
+    id: 'remember',
+    label: 'Remember',
+    hint: 'Memory cue callout',
+    aliases: ['remember', 'memo'],
+  },
+  {
+    id: 'question',
+    label: 'Question',
+    hint: 'FAQ / self-check prompt',
+    aliases: ['question', 'faq', 'q'],
+  },
+  {
+    id: 'comparison',
+    label: 'Comparison',
+    hint: 'Compare A vs B table',
+    aliases: ['comparison', 'compare', 'vs'],
+  },
+  {
+    id: 'summary',
+    label: 'Summary',
+    hint: 'Summary callout',
+    aliases: ['summary', 'sum'],
+  },
+  {
+    id: 'mistake',
+    label: 'Mistake',
+    hint: 'Common mistake callout',
+    aliases: ['mistake', 'error', 'trap'],
+  },
+  {
+    id: 'tip',
+    label: 'Exam tip',
+    hint: 'Exam tip / shortcut',
+    aliases: ['tip', 'shortcut'],
+  },
+  {
+    id: 'flashcard',
+    label: 'Flashcard',
+    hint: 'Prompt → ==answer== cloze line',
+    aliases: ['flashcard', 'card', 'fc'],
+  },
+  {
+    id: 'image',
+    label: 'Image',
+    hint: 'Open screenshot picker',
+    aliases: ['image', 'img', 'shot', 'screenshot'],
+  },
+  {
+    id: 'code',
+    label: 'Code',
+    hint: 'Insert a fenced code block',
+    aliases: ['code', 'pre'],
+  },
+  {
+    id: 'math',
+    label: 'Math',
+    hint: 'Inline $formula$ (LaTeX-ish)',
+    aliases: ['math', 'latex', 'tex'],
+  },
 ]
+
+/** Callout kinds that map to `> [!kind]` markdown. */
+export const CALLOUT_SLASH_IDS = new Set<SlashCommandId>([
+  'formula',
+  'definition',
+  'example',
+  'important',
+  'remember',
+  'question',
+  'summary',
+  'mistake',
+  'tip',
+])
+
+export function calloutMarkdown(kind: string, body = ''): string {
+  return `\n> [!${kind}]\n> ${body || ''}\n`
+}
 
 /** Detect `/query` just before the caret; returns query + range to replace. */
 export function detectSlashQuery(
