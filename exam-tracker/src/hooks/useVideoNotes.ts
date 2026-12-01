@@ -30,6 +30,7 @@ import {
 } from '../utils/videoNotesDb'
 import { canonicalizeVideoSection } from '../utils/videoLibrary'
 import { duplicateNoteContent } from '../utils/noteKnowledge'
+import { mergeNoteBlocks } from '../utils/noteExtras'
 
 export function useVideoNotes() {
   const [notes, setNotes] = useState<VideoNoteEntry[]>([])
@@ -328,6 +329,30 @@ export function useVideoNotes() {
     setNotes((prev) => prev.filter((n) => !n.trashedAt))
   }, [notes])
 
+  /** Merge `fromId` into `intoId`, then trash the source. */
+  const mergeNotes = useCallback(
+    async (intoId: string, fromId: string) => {
+      const into = notes.find((n) => n.id === intoId)
+      const from = notes.find((n) => n.id === fromId)
+      if (!into || !from) throw new Error('Note not found')
+      const blocks = mergeNoteBlocks(into, from)
+      const topicIds = [
+        ...new Set([...(into.topicIds ?? []), ...(from.topicIds ?? [])]),
+      ].slice(0, 8)
+      const linkedNoteIds = [
+        ...new Set([
+          ...(into.linkedNoteIds ?? []),
+          ...(from.linkedNoteIds ?? []),
+          fromId,
+        ]),
+      ].slice(0, 40)
+      const next = await updateNote(intoId, { blocks, topicIds, linkedNoteIds })
+      await trashNote(fromId)
+      return next
+    },
+    [notes, updateNote, trashNote],
+  )
+
   const exportNotesJson = useCallback(() => {
     const blob = new Blob(
       [JSON.stringify({ version: NOTE_SCHEMA_VERSION, notes }, null, 2)],
@@ -403,6 +428,7 @@ export function useVideoNotes() {
     scheduleNoteRevision,
     reviewNoteRevision,
     purgeTrash,
+    mergeNotes,
     exportNotesJson,
     importNotesJson,
     notesForVideo,

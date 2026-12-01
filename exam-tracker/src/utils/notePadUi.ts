@@ -19,6 +19,8 @@ export type SlashCommandId =
   | 'tip'
   | 'flashcard'
   | 'image'
+  | 'code'
+  | 'math'
 
 export type SlashCommand = {
   id: SlashCommandId
@@ -135,6 +137,18 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     label: 'Image',
     hint: 'Open screenshot picker',
     aliases: ['image', 'img', 'shot', 'screenshot'],
+  },
+  {
+    id: 'code',
+    label: 'Code',
+    hint: 'Insert a fenced code block',
+    aliases: ['code', 'pre'],
+  },
+  {
+    id: 'math',
+    label: 'Math',
+    hint: 'Inline $formula$ (LaTeX-ish)',
+    aliases: ['math', 'latex', 'tex'],
   },
 ]
 

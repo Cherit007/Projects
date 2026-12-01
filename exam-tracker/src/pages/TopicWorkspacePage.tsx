@@ -9,6 +9,8 @@ import { useQuestionBank } from '../hooks/useQuestionBank'
 import { useVideoNotes } from '../hooks/useVideoNotes'
 import { MASTERY_LABELS, resolveMastery } from '../utils/mastery'
 import { notePreview, noteTitle } from '../utils/videoNotes'
+import { topicNoteQuality } from '../utils/noteExtras'
+import { openNoteHref } from '../utils/noteKnowledge'
 import { progressPct } from '../utils/pdfStudy'
 import { todayIso } from '../utils/spacedRepetition'
 import { topicHours, topicProgress } from '../utils/topicMeta'
@@ -79,6 +81,10 @@ export function TopicWorkspacePage() {
   )
   const topicNotes = useMemo(
     () => (topic ? notesForTopic(notes, topic.id) : []),
+    [topic, notes],
+  )
+  const noteQuality = useMemo(
+    () => (topic ? topicNoteQuality(notes, topic.id) : null),
     [topic, notes],
   )
   const topicPdfs = useMemo(
@@ -301,6 +307,34 @@ export function TopicWorkspacePage() {
                 Notes home
               </Link>
             </header>
+            {noteQuality && noteQuality.total > 0 && (
+              <div className="tw-note-quality" aria-label="Note quality">
+                <p className="tw-eyebrow">Note coverage</p>
+                <div className="tw-quality-grid">
+                  {(
+                    [
+                      ['concept', 'Concepts', noteQuality.concept],
+                      ['formula', 'Formulas', noteQuality.formula],
+                      ['revision', 'Revision', noteQuality.revision],
+                      ['mistake', 'Mistakes', noteQuality.mistake],
+                      ['currentAffairs', 'CA', noteQuality.currentAffairs],
+                      ['blank', 'Blank', noteQuality.blank],
+                    ] as const
+                  ).map(([key, label, n]) => (
+                    <div key={key} className="tw-quality-cell">
+                      <strong>{n}</strong>
+                      <span>{label}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="muted-line">
+                  {noteQuality.withRevisionDue} due for revision
+                  {noteQuality.pyqLinked
+                    ? ` · ${noteQuality.pyqLinked} mention PYQ`
+                    : ''}
+                </p>
+              </div>
+            )}
             <ul className="tw-subtopics">
               {topic.subtopics.map((sub, i) => (
                 <li key={sub}>
@@ -321,16 +355,14 @@ export function TopicWorkspacePage() {
               <p className="muted-line">Loading notes…</p>
             ) : topicNotes.length === 0 ? (
               <p className="muted-line">
-                No notes tagged with this topic yet. Open a video notes pad and
-                attach the syllabus topic.
+                No notes tagged with this topic yet. Open Notes home and create
+                a template, or attach this topic from a video pad.
               </p>
             ) : (
               <ul className="tw-list">
                 {topicNotes.slice(0, 12).map((n) => (
                   <li key={n.id}>
-                    <Link
-                      to={`/youtube/capture?v=${encodeURIComponent(n.videoId)}&pad=1`}
-                    >
+                    <Link to={openNoteHref(n)}>
                       <strong>{noteTitle(n)}</strong>
                       <span>{notePreview(n)}</span>
                     </Link>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { progressiveHideMarkdown } from '../utils/noteExtras'
 import {
   extractExplainPrompts,
   extractFormulaPrompts,
@@ -26,6 +27,7 @@ export type RecallMode =
   | 'quick'
   | 'formula'
   | 'explain'
+  | 'progressive'
 
 type Props = {
   notes: VideoNoteEntry[]
@@ -79,6 +81,7 @@ export function NotePadCoverMode({
               ['quick', 'Quick'],
               ['formula', 'Formula'],
               ['explain', 'Explain'],
+              ['progressive', 'Progressive'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -111,6 +114,126 @@ export function NotePadCoverMode({
       {mode === 'explain' && (
         <ExplainMode prompts={explains} onClose={onClose} onGrade={onGrade} />
       )}
+      {mode === 'progressive' && (
+        <ProgressiveMode notes={notes} onClose={onClose} />
+      )}
+    </div>
+  )
+}
+
+function ProgressiveMode({
+  notes,
+  onClose,
+}: {
+  notes: VideoNoteEntry[]
+  onClose: () => void
+}) {
+  const [hideFormulas, setHideFormulas] = useState(true)
+  const [hideExamples, setHideExamples] = useState(true)
+  const [hideImportant, setHideImportant] = useState(false)
+  const [hideParas, setHideParas] = useState(false)
+  const [revealAll, setRevealAll] = useState(false)
+
+  const views = useMemo(() => {
+    return notes.map((n) => {
+      const raw = noteBlocks(n)
+        .filter((b) => b.type === 'text')
+        .map((b) => (b.type === 'text' ? b.text : ''))
+        .join('\n\n')
+      const hidden = revealAll
+        ? raw
+        : progressiveHideMarkdown(raw, {
+            formulas: hideFormulas,
+            examples: hideExamples,
+            important: hideImportant,
+            paragraphs: hideParas,
+          })
+      return { id: n.id, title: noteTitle(n), text: hidden, images: noteBlocks(n).filter((b) => b.type === 'image') }
+    })
+  }, [notes, hideFormulas, hideExamples, hideImportant, hideParas, revealAll])
+
+  return (
+    <div className="an-cover-blurt">
+      <div className="an-cover-meta">
+        <span>Progressive reveal — hide sections, then uncover</span>
+      </div>
+      <div className="an-cover-cues" aria-label="Hide options">
+        <label className="an-cover-cue">
+          <input
+            type="checkbox"
+            checked={hideFormulas}
+            onChange={(e) => setHideFormulas(e.target.checked)}
+          />{' '}
+          Formulas
+        </label>
+        <label className="an-cover-cue">
+          <input
+            type="checkbox"
+            checked={hideExamples}
+            onChange={(e) => setHideExamples(e.target.checked)}
+          />{' '}
+          Examples
+        </label>
+        <label className="an-cover-cue">
+          <input
+            type="checkbox"
+            checked={hideImportant}
+            onChange={(e) => setHideImportant(e.target.checked)}
+          />{' '}
+          Important
+        </label>
+        <label className="an-cover-cue">
+          <input
+            type="checkbox"
+            checked={hideParas}
+            onChange={(e) => setHideParas(e.target.checked)}
+          />{' '}
+          Long paras
+        </label>
+      </div>
+      <div className="an-cover-blurt-notes">
+        {views.map((v) => (
+          <article key={v.id}>
+            <strong>{v.title}</strong>
+            <pre className="an-cover-blurt-mine">
+              {v.text
+                .replace(/==••••==/g, revealAll ? '' : '••••')
+                .replace(/==([^=]+)==/g, revealAll ? '$1' : '••••')}
+            </pre>
+            {!revealAll &&
+              v.images.map((img) =>
+                img.type === 'image' ? (
+                  <p key={img.id} className="an-cover-from">
+                    [Image hidden — reveal all to show]
+                  </p>
+                ) : null,
+              )}
+            {revealAll &&
+              v.images.map((img) =>
+                img.type === 'image' ? (
+                  <img
+                    key={img.id}
+                    src={img.image.dataUrl}
+                    alt=""
+                    style={{ maxWidth: '100%', borderRadius: 8 }}
+                  />
+                ) : null,
+              )}
+          </article>
+        ))}
+      </div>
+      <div className="an-cover-actions">
+        <button
+          type="button"
+          className="an-cover-knew"
+          onClick={() => setRevealAll((r) => !r)}
+        >
+          {revealAll ? 'Hide again' : 'Reveal all'}
+        </button>
+        <button type="button" className="an-cover-ghost" onClick={onClose}>
+          Done
+        </button>
+      </div>
     </div>
   )
 }

@@ -451,6 +451,9 @@ type PadDraft = {
   blocks: VideoNoteBlock[]
   timeDraft: string
   updatedAt: string
+  /** Restore caret after expand / reload */
+  caretBlockId?: string | null
+  caretOffset?: number | null
 }
 
 export function padDraftKey(videoId: string): string {

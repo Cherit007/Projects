@@ -1,18 +1,43 @@
-import { useEffect, useMemo } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { VideoNotesPad } from '../components/VideoNotesPad'
 import { useVideoNotes } from '../hooks/useVideoNotes'
 import {
   STANDALONE_NOTE_VIDEO_ID,
+  noteTitle,
 } from '../utils/videoNotes'
-import { relatedNotes } from '../utils/noteKnowledge'
-import { noteTitle } from '../utils/videoNotes'
+import { relatedNotes, openNoteHref } from '../utils/noteKnowledge'
+
+const TABS_KEY = 'exampulse-notes-tabs-v1'
+const MAX_TABS = 8
+
+type NoteTab = { id: string; title: string }
+
+function loadTabs(): NoteTab[] {
+  try {
+    const raw = localStorage.getItem(TABS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as NoteTab[]
+    return Array.isArray(parsed) ? parsed.slice(0, MAX_TABS) : []
+  } catch {
+    return []
+  }
+}
+
+function saveTabs(tabs: NoteTab[]) {
+  try {
+    localStorage.setItem(TABS_KEY, JSON.stringify(tabs.slice(0, MAX_TABS)))
+  } catch {
+    /* ignore */
+  }
+}
 
 /**
  * Standalone notes workspace — same pad as YouTube capture, without a video.
- * Deep link: /notes/workspace?note=NOTE_ID
+ * Multi-note tabs + deep link: /notes/workspace?note=NOTE_ID
  */
 export function NotesWorkspacePage() {
+  const navigate = useNavigate()
   const [params] = useSearchParams()
   const noteId = params.get('note')
   const {
@@ -27,6 +52,8 @@ export function NotesWorkspacePage() {
     scheduleNoteRevision,
   } = useVideoNotes()
 
+  const [tabs, setTabs] = useState<NoteTab[]>(() => loadTabs())
+
   const standaloneNotes = useMemo(
     () => notesForVideo(STANDALONE_NOTE_VIDEO_ID),
     [notesForVideo],
@@ -39,9 +66,41 @@ export function NotesWorkspacePage() {
   )
 
   useEffect(() => {
-    document.title = 'Notes'
+    document.title = current ? `${noteTitle(current)} · Notes` : 'Notes'
     if (noteId) void markViewed(noteId)
-  }, [noteId, markViewed])
+  }, [noteId, markViewed, current])
+
+  // Keep active note in tab strip
+  useEffect(() => {
+    if (!current) return
+    setTabs((prev) => {
+      const title = noteTitle(current)
+      const without = prev.filter((t) => t.id !== current.id)
+      const next = [{ id: current.id, title }, ...without].slice(0, MAX_TABS)
+      saveTabs(next)
+      return next
+    })
+  }, [current])
+
+  const openTab = (id: string) => {
+    navigate(`/notes/workspace?note=${encodeURIComponent(id)}`)
+  }
+
+  const closeTab = (id: string) => {
+    setTabs((prev) => {
+      const next = prev.filter((t) => t.id !== id)
+      saveTabs(next)
+      if (noteId === id) {
+        const fallback = next[0]
+        navigate(
+          fallback
+            ? `/notes/workspace?note=${encodeURIComponent(fallback.id)}`
+            : '/notes/workspace',
+        )
+      }
+      return next
+    })
+  }
 
   return (
     <div className="nk-workspace">
@@ -49,11 +108,37 @@ export function NotesWorkspacePage() {
         <Link to="/notes" className="ghost">
           ← Notes home
         </Link>
+        <div className="nk-tabs" role="tablist" aria-label="Open notes">
+          {tabs.map((t) => (
+            <div
+              key={t.id}
+              className={`nk-tab${noteId === t.id ? ' on' : ''}`}
+              role="tab"
+              aria-selected={noteId === t.id}
+            >
+              <button
+                type="button"
+                className="nk-tab-open"
+                onClick={() => openTab(t.id)}
+              >
+                {t.title}
+              </button>
+              <button
+                type="button"
+                className="nk-tab-x"
+                title="Close tab"
+                onClick={() => closeTab(t.id)}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
         {related.length > 0 && (
           <div className="nk-related">
             <span>Related</span>
             {related.map((n) => (
-              <Link key={n.id} to={`/notes/workspace?note=${encodeURIComponent(n.id)}`}>
+              <Link key={n.id} to={openNoteHref(n)}>
                 {noteTitle(n)}
               </Link>
             ))}

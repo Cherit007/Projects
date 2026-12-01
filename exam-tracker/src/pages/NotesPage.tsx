@@ -18,6 +18,10 @@ import {
   type NotesFilter,
   type NotesSort,
 } from '../utils/noteKnowledge'
+import {
+  findDuplicateNotes,
+  noteGraphEdges,
+} from '../utils/noteExtras'
 import { noteTitle, type NoteKind } from '../utils/videoNotes'
 import { showToast } from '../utils/toastBus'
 
@@ -36,6 +40,7 @@ export function NotesPage() {
     scheduleNoteRevision,
     reviewNoteRevision,
     purgeTrash,
+    mergeNotes,
     exportNotesJson,
     importNotesJson,
   } = useVideoNotes()
@@ -50,6 +55,7 @@ export function NotesPage() {
   const [examId, setExamId] = useState<string | 'all'>('all')
   const [sort, setSort] = useState<NotesSort>('edited')
   const [tplOpen, setTplOpen] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
 
   const stats = useMemo(() => notesDashboardStats(notes), [notes])
   const list = useMemo(() => {
@@ -62,6 +68,20 @@ export function NotesPage() {
     })
     return sortNotes(filtered, sort)
   }, [notes, q, bucket, kind, topicId, examId, sort])
+
+  const duplicates = useMemo(() => findDuplicateNotes(notes), [notes])
+  const graph = useMemo(() => {
+    const active = notes.filter((n) => !n.trashedAt && !n.archived)
+    const edges = noteGraphEdges(active).slice(0, 48)
+    const byId = new Map(active.map((n) => [n.id, n]))
+    return edges
+      .map((e) => ({
+        ...e,
+        fromTitle: noteTitle(byId.get(e.from)!),
+        toTitle: noteTitle(byId.get(e.to)!),
+      }))
+      .filter((e) => e.fromTitle && e.toTitle)
+  }, [notes])
 
   const create = async (k: NoteKind) => {
     try {
@@ -109,6 +129,13 @@ export function NotesPage() {
           >
             Import notes
           </button>
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => setToolsOpen((v) => !v)}
+          >
+            {toolsOpen ? 'Hide tools' : 'Graph & dedupe'}
+          </button>
           <input
             ref={fileRef}
             type="file"
@@ -148,6 +175,80 @@ export function NotesPage() {
               <span>{t.blurb}</span>
             </button>
           ))}
+        </section>
+      )}
+
+      {toolsOpen && (
+        <section className="nk-tools" aria-label="Knowledge tools">
+          <div className="nk-tool-panel">
+            <header>
+              <h2>Near-duplicates</h2>
+              <p>Same title + opening text — merge or trash extras.</p>
+            </header>
+            {duplicates.length === 0 ? (
+              <p className="muted-line">No near-duplicates found.</p>
+            ) : (
+              <ul className="nk-dupe-list">
+                {duplicates.map((group) => (
+                  <li key={group.map((n) => n.id).join('-')}>
+                    <strong>{noteTitle(group[0]!)}</strong>
+                    <span className="muted-line">
+                      {group.length} copies
+                    </span>
+                    <div className="nk-dupe-actions">
+                      {group.map((n, i) => (
+                        <span key={n.id} className="nk-dupe-chip">
+                          <Link to={openNoteHref(n)}>
+                            {i === 0 ? 'Keep' : `Copy ${i + 1}`}
+                          </Link>
+                          {i > 0 && (
+                            <button
+                              type="button"
+                              className="ghost"
+                              onClick={() =>
+                                void mergeNotes(group[0]!.id, n.id).then(() =>
+                                  showToast('Merged into first copy'),
+                                )
+                              }
+                            >
+                              Merge → first
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="nk-tool-panel">
+            <header>
+              <h2>Knowledge graph</h2>
+              <p>Links from topics, [[wiki]] titles, and manual links.</p>
+            </header>
+            {graph.length === 0 ? (
+              <p className="muted-line">
+                Link notes with [[Title]] or shared topics to see edges.
+              </p>
+            ) : (
+              <ul className="nk-graph">
+                {graph.map((e) => (
+                  <li key={`${e.from}-${e.to}-${e.reason}`}>
+                    <Link to={`/notes/workspace?note=${encodeURIComponent(e.from)}`}>
+                      {e.fromTitle}
+                    </Link>
+                    <span className={`nk-edge nk-edge-${e.reason}`}>
+                      {e.reason}
+                    </span>
+                    <Link to={`/notes/workspace?note=${encodeURIComponent(e.to)}`}>
+                      {e.toTitle}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </section>
       )}
 

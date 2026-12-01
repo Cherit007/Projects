@@ -22,6 +22,15 @@ import {
   notifyUpcoming,
   requestReminderPermission,
 } from '../utils/export'
+import {
+  buildFullBackup,
+  downloadFullBackup,
+  isFullBackup,
+  restoreNotesFromBackup,
+} from '../utils/notesBackup'
+import { pushNotesMetaToCloud } from '../utils/notesCloudSync'
+import { useVideoNotes } from '../hooks/useVideoNotes'
+import { showToast } from '../utils/toastBus'
 
 const SECTION_KEYS: SectionKey[] = ['quant', 'reasoning', 'english', 'ga', 'itPk']
 
@@ -34,6 +43,7 @@ function parseOptionalPct(raw: string): number | undefined {
 }
 
 export function PrepLab() {
+  const { notes, refresh: refreshNotes } = useVideoNotes()
   const {
     studyLog,
     mockScores,
@@ -694,11 +704,44 @@ export function PrepLab() {
               className="ghost"
               onClick={() => downloadJson(exportState())}
             >
-              Download backup JSON
+              Download progress JSON
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => {
+                void buildFullBackup(exportState()).then((payload) => {
+                  downloadFullBackup(payload)
+                  showToast(
+                    `Full backup · ${payload.notes.length} notes + progress`,
+                  )
+                })
+              }}
+            >
+              Full backup (progress + notes)
             </button>
             <Link to="/notes" className="ghost">
-              Notes backup (IndexedDB)
+              Notes home / export
             </Link>
+            {user && isFirebaseConfigured && (
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => {
+                  void pushNotesMetaToCloud(notes)
+                    .then((n) =>
+                      showToast(`Synced ${n} note titles to cloud (text only)`),
+                    )
+                    .catch((e) =>
+                      showToast(
+                        e instanceof Error ? e.message : 'Cloud sync failed',
+                      ),
+                    )
+                }}
+              >
+                Sync note index to cloud
+              </button>
+            )}
             <label className="import-btn ghost">
               Restore backup
               <input
@@ -711,8 +754,15 @@ export function PrepLab() {
                   try {
                     const text = await file.text()
                     const data = JSON.parse(text)
-                    importState(data)
-                    alert('Backup restored.')
+                    if (isFullBackup(data)) {
+                      importState(data.progress)
+                      const n = await restoreNotesFromBackup(data.notes)
+                      await refreshNotes()
+                      alert(`Full backup restored · ${n} notes + progress.`)
+                    } else {
+                      importState(data)
+                      alert('Progress backup restored.')
+                    }
                   } catch {
                     alert('Could not read that backup file.')
                   }
@@ -722,6 +772,8 @@ export function PrepLab() {
             </label>
           </div>
           <p className="muted-line">
+            Full backup includes IndexedDB notes (with images). Cloud sync
+            stores titles/previews only — screenshots stay local.{' '}
             <Link to="/focus">Open focus mode</Link> for single-exam deep work.
           </p>
         </section>

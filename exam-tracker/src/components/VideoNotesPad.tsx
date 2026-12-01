@@ -85,12 +85,23 @@ import {
   tabTableCell,
 } from '../utils/noteEditorHtml'
 import { youtubeWatchUrl } from '../utils/videoLibrary'
+import {
+  downloadNoteMarkdown,
+  noteWordStats,
+  printNotePdf,
+} from '../utils/noteExtras'
+import {
+  listNoteVersions,
+  pushNoteVersion,
+  type NoteVersion,
+} from '../utils/noteVersionsDb'
 import { NoteBlocksRead } from './NoteRichText'
 import {
   NoteRichEditor,
   type NoteRichEditorHandle,
 } from './NoteRichEditor'
 import { NotePadCoverMode } from './NotePadCoverMode'
+import { NoteHandCanvas } from './NoteHandCanvas'
 import { NoteShotInk } from './NoteShotInk'
 import { TopicPicker } from './TopicPicker'
 
@@ -142,11 +153,13 @@ type Props = {
   onUpdate: (
     id: string,
     patch: {
-      blocks: VideoNoteBlock[]
+      blocks?: VideoNoteBlock[]
       timestampSec?: number
       section?: string
       topicIds?: string[]
       fontPreset?: NoteFontPreset
+      sourceRefs?: VideoNoteEntry['sourceRefs']
+      linkedNoteIds?: string[]
     },
   ) => Promise<VideoNoteEntry>
   onRemove: (id: string) => Promise<void>
@@ -209,8 +222,26 @@ export function VideoNotesPad({
   const [selBubble, setSelBubble] = useState<SelBubble | null>(null)
   const [coverOpen, setCoverOpen] = useState(false)
   const [coverMode, setCoverMode] = useState<
-    'tape' | 'type' | 'match' | 'blurt' | 'quick' | 'formula' | 'explain'
+    | 'tape'
+    | 'type'
+    | 'match'
+    | 'blurt'
+    | 'quick'
+    | 'formula'
+    | 'explain'
+    | 'progressive'
   >('tape')
+  const [handOpen, setHandOpen] = useState(false)
+  const [versionsOpen, setVersionsOpen] = useState(false)
+  const [versions, setVersions] = useState<NoteVersion[]>([])
+  const [restoreCaret, setRestoreCaret] = useState<{
+    blockId: string
+    offset: number
+  } | null>(null)
+  const caretRef = useRef<{ blockId: string | null; offset: number | null }>({
+    blockId: null,
+    offset: null,
+  })
   const [findOpen, setFindOpen] = useState(false)
   const [findQuery, setFindQuery] = useState('')
   const [findCount, setFindCount] = useState(0)
@@ -398,8 +429,24 @@ export function VideoNotesPad({
           (timestampSec != null ? formatNoteClock(timestampSec) : ''),
       )
       const first = draft.blocks.find((b) => b.type === 'text')
-      setActiveTextId(first?.id ?? null)
-      setFocusTextId(first?.id ?? null)
+      const caretBlock =
+        draft.caretBlockId &&
+        draft.blocks.some(
+          (b) => b.id === draft.caretBlockId && b.type === 'text',
+        )
+          ? draft.caretBlockId
+          : (first?.id ?? null)
+      setActiveTextId(caretBlock)
+      if (
+        caretBlock &&
+        typeof draft.caretOffset === 'number' &&
+        draft.caretOffset >= 0
+      ) {
+        setRestoreCaret({ blockId: caretBlock, offset: draft.caretOffset })
+        setFocusTextId(null)
+      } else {
+        setFocusTextId(caretBlock)
+      }
       setHydrated(true)
       return
     }
@@ -436,11 +483,17 @@ export function VideoNotesPad({
     notes,
   ])
 
-  // Persist working draft
+  // Persist working draft (incl. last caret)
   useEffect(() => {
     if (!hydrated) return
     const t = window.setTimeout(() => {
-      savePadDraft(videoId, { editingId, blocks, timeDraft })
+      savePadDraft(videoId, {
+        editingId,
+        blocks,
+        timeDraft,
+        caretBlockId: caretRef.current.blockId,
+        caretOffset: caretRef.current.offset,
+      })
     }, 280)
     return () => window.clearTimeout(t)
   }, [videoId, editingId, blocks, timeDraft, hydrated])
@@ -456,6 +509,20 @@ export function VideoNotesPad({
     setFocusTextId(null)
     return () => window.cancelAnimationFrame(t)
   }, [focusTextId, blocks])
+
+  useEffect(() => {
+    if (!restoreCaret || !hydrated) return
+    const { blockId, offset } = restoreCaret
+    const t = window.requestAnimationFrame(() => {
+      const el = editorRefs.current.get(blockId)?.el()
+      if (el) {
+        el.focus()
+        selectPlainRange(el, offset, offset)
+      }
+      setRestoreCaret(null)
+    })
+    return () => window.cancelAnimationFrame(t)
+  }, [restoreCaret, hydrated, blocks])
 
   useEffect(() => {
     if (!sheetOpen) return
@@ -841,7 +908,15 @@ export function VideoNotesPad({
   )
 
   const openStudy = (
-    mode: 'tape' | 'type' | 'match' | 'blurt' | 'quick' | 'formula' | 'explain',
+    mode:
+      | 'tape'
+      | 'type'
+      | 'match'
+      | 'blurt'
+      | 'quick'
+      | 'formula'
+      | 'explain'
+      | 'progressive',
   ) => {
     setCoverMode(mode)
     setSheetOpen(false)
@@ -931,6 +1006,14 @@ export function VideoNotesPad({
         clearPadDraft(videoId)
         setSavedAtMs(Date.now())
         rememberContinue(saved)
+        void pushNoteVersion({
+          noteId: saved.id,
+          body: saved.body,
+          blocks: flushed,
+          label: opts?.silent ? 'autosave' : 'save',
+        }).catch(() => {
+          /* versions are best-effort */
+        })
         if (!opts?.silent) flash('Saved')
       } catch (e) {
         if (!opts?.silent) {
@@ -1072,7 +1155,16 @@ export function VideoNotesPad({
     })
   }
 
+  const rememberCaret = (blockId: string, el: HTMLElement) => {
+    const info = editablePlainCaret(el)
+    caretRef.current = {
+      blockId,
+      offset: info?.caret ?? null,
+    }
+  }
+
   const refreshSelBubble = (blockId: string, el: HTMLElement) => {
+    rememberCaret(blockId, el)
     const sel = window.getSelection()
     if (!sel || sel.isCollapsed || !selectedPlainIn(el)) {
       setSelBubble(null)
@@ -1156,6 +1248,15 @@ export function VideoNotesPad({
     }
     if (cmd.id === 'image') {
       fileRef.current?.click()
+      return
+    }
+    if (cmd.id === 'code') {
+      handle.insertMarkdownAtCaret('\n```\n\n```\n')
+      return
+    }
+    if (cmd.id === 'math') {
+      document.execCommand('insertText', false, '$formula$')
+      handle.syncFromDom()
       return
     }
     if (CALLOUT_SLASH_IDS.has(cmd.id)) {
@@ -1352,6 +1453,194 @@ export function VideoNotesPad({
 
   const showCoach = !dismissCoach && !hasContent && !editingId
 
+  const draftStats = useMemo(() => {
+    const fake = {
+      id: editingId || 'draft',
+      videoId,
+      section,
+      body: '',
+      images: [],
+      blocks,
+      createdAt: '',
+      updatedAt: '',
+    } as VideoNoteEntry
+    return noteWordStats(fake)
+  }, [blocks, editingId, videoId, section])
+
+  const openVersions = async () => {
+    if (!editingId) {
+      flash('Save the note first', 1600)
+      return
+    }
+    try {
+      const rows = await listNoteVersions(editingId)
+      setVersions(rows)
+      setVersionsOpen(true)
+    } catch {
+      flash('Could not load versions', 1800)
+    }
+  }
+
+  const restoreVersion = (v: NoteVersion) => {
+    setBlocks(
+      compactNoteBlocks(
+        v.blocks.map((b) =>
+          b.type === 'text'
+            ? { ...b }
+            : { ...b, image: { ...b.image, ink: b.image.ink?.map((s) => ({ ...s })) } },
+        ),
+      ),
+    )
+    setVersionsOpen(false)
+    flash('Version restored — save to keep')
+  }
+
+  const exportCurrentMarkdown = () => {
+    const note =
+      (editingId && notes.find((n) => n.id === editingId)) ||
+      ({
+        id: editingId || 'draft',
+        videoId,
+        section,
+        body: '',
+        images: [],
+        blocks: flushEditorBlocks(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      } as VideoNoteEntry)
+    downloadNoteMarkdown({ ...note, blocks: flushEditorBlocks() })
+  }
+
+  const exportCurrentPdf = () => {
+    const note =
+      (editingId && notes.find((n) => n.id === editingId)) ||
+      ({
+        id: editingId || 'draft',
+        videoId,
+        section,
+        body: '',
+        images: [],
+        blocks: flushEditorBlocks(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      } as VideoNoteEntry)
+    printNotePdf({ ...note, blocks: flushEditorBlocks() })
+  }
+
+  const pinSourceAtCaret = async () => {
+    const ts = parseNoteTime(timeDraft) ?? timestampSec
+    const stamp = formatNoteClock(ts ?? 0)
+    withActiveEditor((handle) => {
+      const link = standalone
+        ? `\n> Source · ${stamp}\n`
+        : `\n> Source · [YouTube ${stamp}](${youtubeWatchUrl(videoId, {
+            startSec: ts,
+          })})\n`
+      handle.insertMarkdownAtCaret(link)
+    })
+    if (editingId && !standalone) {
+      const existing = notes.find((n) => n.id === editingId)
+      const refs = [
+        ...(existing?.sourceRefs ?? []),
+        {
+          type: 'youtube' as const,
+          videoId,
+          timestampSec: ts,
+          title: folderTitle,
+        },
+      ].slice(-20)
+      try {
+        await onUpdate(editingId, { sourceRefs: refs })
+      } catch {
+        /* meta best-effort */
+      }
+    }
+    flash('Source pinned')
+  }
+
+  const insertHandImage = (dataUrl: string) => {
+    const img: VideoNoteImage = {
+      id: newNoteId('img'),
+      dataUrl,
+      createdAt: new Date().toISOString(),
+      caption: 'Handwriting',
+    }
+    const where = resolvePasteTarget()
+    setBlocks((prev) => {
+      const result = insertImageAfterText(
+        prev,
+        where.textBlockId,
+        [img],
+        where.caret,
+        where.split,
+      )
+      setFocusTextId(result.focusTextId)
+      setActiveTextId(result.focusTextId)
+      return result.blocks
+    })
+    setHandOpen(false)
+    flash('Handwriting inserted')
+  }
+
+  /** Capture the first <video> on the page (YouTube embed / HTML5) at caret + OCR. */
+  const captureVideoFrame = () => {
+    const video = document.querySelector('video')
+    if (!(video instanceof HTMLVideoElement) || video.readyState < 2) {
+      flash('No video frame available', 1800)
+      return
+    }
+    void (async () => {
+      try {
+        const c = document.createElement('canvas')
+        c.width = video.videoWidth || 640
+        c.height = video.videoHeight || 360
+        const ctx = c.getContext('2d')
+        if (!ctx) return
+        ctx.drawImage(video, 0, 0, c.width, c.height)
+        const dataUrl = c.toDataURL('image/jpeg', 0.85)
+        const stamp = formatNoteClock(
+          Math.floor(video.currentTime || timestampSec || 0),
+        )
+        const img: VideoNoteImage = {
+          id: newNoteId('img'),
+          dataUrl,
+          createdAt: new Date().toISOString(),
+          caption: `Frame ${stamp}`,
+        }
+        const where = resolvePasteTarget()
+        setBlocks((prev) => {
+          const result = insertImageAfterText(
+            prev,
+            where.textBlockId,
+            [img],
+            where.caret,
+            where.split,
+          )
+          setFocusTextId(result.focusTextId)
+          setActiveTextId(result.focusTextId)
+          return result.blocks
+        })
+        flash('Frame captured · OCR…')
+        try {
+          const { ocrCanvasToText } = await import('../utils/pdfPageOcr')
+          const text = (await ocrCanvasToText(c)).trim()
+          if (text) {
+            withActiveEditor((handle) => {
+              handle.insertMarkdownAtCaret(`\n${text}\n`)
+            })
+            flash('Frame + OCR inserted')
+          } else {
+            flash('Frame captured (no OCR text)')
+          }
+        } catch {
+          flash('Frame captured (OCR unavailable)')
+        }
+      } catch {
+        flash('Could not capture frame', 1800)
+      }
+    })()
+  }
+
   const filteredVideoNotes = useMemo(
     () => videoNotes.filter(noteMatchesSearch),
     [videoNotes, noteMatchesSearch],
@@ -1385,8 +1674,17 @@ export function VideoNotesPad({
             <span className="an-pad-count">{videoNotes.length}</span>
           ) : null}
         </button>
-        <p className="an-pad-status-chip" title={folderTitle}>
+        <p
+          className="an-pad-status-chip"
+          title={`${folderTitle} · ${draftStats.words} words · ~${draftStats.readingMinutes} min`}
+        >
           {status || saveStatus}
+          {hasContent ? (
+            <span className="an-pad-word-stats">
+              {' '}
+              · {draftStats.words}w · {draftStats.readingMinutes}m
+            </span>
+          ) : null}
         </p>
         <div className="an-pad-top-actions">
           <button
@@ -2004,6 +2302,50 @@ export function VideoNotesPad({
           >
             ▣
           </button>
+          <button
+            type="button"
+            title="Handwriting canvas"
+            onClick={() => setHandOpen(true)}
+          >
+            ✎
+          </button>
+          {!standalone && (
+            <button
+              type="button"
+              title="Capture video frame at caret"
+              onClick={() => captureVideoFrame()}
+            >
+              ⧉
+            </button>
+          )}
+          <button
+            type="button"
+            title="Pin source at caret"
+            onClick={() => void pinSourceAtCaret()}
+          >
+            ⌖
+          </button>
+          <button
+            type="button"
+            title="Version history"
+            onClick={() => void openVersions()}
+          >
+            ⟲
+          </button>
+          <button
+            type="button"
+            title="Export Markdown"
+            onClick={() => exportCurrentMarkdown()}
+          >
+            MD
+          </button>
+          <button
+            type="button"
+            title="Print / PDF"
+            onClick={() => exportCurrentPdf()}
+          >
+            PDF
+          </button>
           <input
             ref={fileRef}
             type="file"
@@ -2203,6 +2545,13 @@ export function VideoNotesPad({
                       >
                         Explain
                       </button>
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() => openStudy('progressive')}
+                      >
+                        Progressive
+                      </button>
                     </div>
                     <label className="an-pad-tape-toggle">
                       <input
@@ -2337,6 +2686,56 @@ export function VideoNotesPad({
           onClose={() => setCoverOpen(false)}
           onGrade={onRecallGrade}
         />
+      )}
+
+      {handOpen && (
+        <NoteHandCanvas
+          onClose={() => setHandOpen(false)}
+          onInsert={insertHandImage}
+        />
+      )}
+
+      {versionsOpen && (
+        <div className="an-versions" role="dialog" aria-label="Version history">
+          <header className="an-versions-top">
+            <strong>Versions</strong>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => setVersionsOpen(false)}
+            >
+              Close
+            </button>
+          </header>
+          {versions.length === 0 ? (
+            <p className="muted-line">No snapshots yet — save the note.</p>
+          ) : (
+            <ul className="an-versions-list">
+              {versions.map((v) => (
+                <li key={v.id}>
+                  <div>
+                    <strong>
+                      {new Date(v.createdAt).toLocaleString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </strong>
+                    {v.label ? <span> · {v.label}</span> : null}
+                  </div>
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => restoreVersion(v)}
+                  >
+                    Restore
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </div>
   )

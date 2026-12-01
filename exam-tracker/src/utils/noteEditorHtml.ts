@@ -26,6 +26,22 @@ export function markdownToEditorHtml(raw: string): string {
       continue
     }
 
+    // Fenced code block
+    if (trimmed.startsWith('```')) {
+      const lang = trimmed.slice(3).trim()
+      const code: string[] = []
+      i++
+      while (i < lines.length && !lines[i]!.trim().startsWith('```')) {
+        code.push(lines[i]!)
+        i++
+      }
+      if (i < lines.length) i++
+      out.push(
+        `<pre class="an-code" data-lang="${escapeAttr(lang)}"><code>${escapeText(code.join('\n'))}</code></pre>`,
+      )
+      continue
+    }
+
     // GFM table block
     if (trimmed.startsWith('|') && trimmed.includes('|')) {
       const block: string[] = []
@@ -141,6 +157,10 @@ function inlineMdToHtml(s: string): string {
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>')
     .replace(/==([^=]+)==/g, '<mark class="an-ed-mark">$1</mark>')
+    .replace(
+      /\$([^$\n]+)\$/g,
+      '<span class="an-math" data-math="1">$1</span>',
+    )
 
   html = html.replace(/\u0000FS(\d+)\u0000/g, (_m, i) => slots[Number(i)] ?? '')
   return html
@@ -238,6 +258,13 @@ function walkBlocks(parent: HTMLElement, parts: string[]) {
 
     if (tag === 'li') {
       parts.push(`\n- ${inlineToMd(el)}`)
+      continue
+    }
+
+    if (tag === 'pre' && el.classList.contains('an-code')) {
+      const lang = el.getAttribute('data-lang') || ''
+      const code = el.textContent || ''
+      parts.push(`\n\`\`\`${lang}\n${code}\n\`\`\`\n`)
       continue
     }
 
@@ -386,6 +413,10 @@ function nodeToInlineMd(node: Node): string {
     // Find highlights are ephemeral — never persist as cloze
     if (el.classList.contains('an-find-hit')) return inner
     return inner ? `==${inner}==` : ''
+  }
+  if (tag === 'span' && el.classList.contains('an-math')) {
+    const inner = inlineToMd(el)
+    return inner ? `$${inner}$` : ''
   }
   if (tag === 'span') {
     const fs = fontStepFromEl(el)
