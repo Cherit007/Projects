@@ -99,11 +99,17 @@ export type VideoNoteEntry = {
   lastViewedAt?: string
   /** Explicit title; otherwise derived from first text line */
   titleOverride?: string
+  /** Optional notebook (standalone notes work without one) */
+  notebookId?: string | null
+  /** Optional chapter within a notebook */
+  chapterId?: string | null
   /** Manual related-note links */
   linkedNoteIds?: string[]
   sourceRefs?: NoteSourceRef[]
   revision?: NoteRevisionState
   recallHistory?: NoteRecallAttempt[]
+  /** Lightweight study session stamps (ISO) */
+  studySessions?: string[]
 }
 
 /** Fill defaults so old IndexedDB rows keep working. */
@@ -124,6 +130,9 @@ export function normalizeVideoNote(raw: VideoNoteEntry): VideoNoteEntry {
       : [],
     sourceRefs: Array.isArray(raw.sourceRefs) ? raw.sourceRefs : [],
     recallHistory: Array.isArray(raw.recallHistory) ? raw.recallHistory : [],
+    notebookId: raw.notebookId ?? null,
+    chapterId: raw.chapterId ?? null,
+    studySessions: Array.isArray(raw.studySessions) ? raw.studySessions : [],
   }
 }
 

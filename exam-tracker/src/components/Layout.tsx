@@ -11,24 +11,26 @@ import { WeeklyDigestHost } from './WeeklyDigestHost'
 const PRIMARY = [
   { to: '/', end: true, label: 'Home', short: 'Home' },
   { to: '/topics', end: false, label: 'Topics', short: 'Topics' },
+  { to: '/notes', end: false, label: 'Notes', short: 'Notes' },
   { to: '/pdf', end: false, label: 'PDF', short: 'PDF' },
   { to: '/practice', end: false, label: 'Practice', short: 'Drill' },
   { to: '/youtube', end: false, label: 'YouTube', short: 'Watch' },
 ] as const
 
 const MORE = [
-  { to: '/notes', label: 'Notes' },
   { to: '/prep', label: 'Prep lab' },
   { to: '/roadmap', label: 'Roadmap' },
   { to: '/compare', label: 'Compare' },
   { to: '/focus', label: 'Focus' },
+  { to: '/notes/canvas', label: 'Mind maps' },
+  { to: '/notes/highlights', label: 'Highlights' },
 ] as const
 
 const BOTTOM = [
   { to: '/', end: true, label: 'Home', icon: 'home' },
-  { to: '/topics', end: false, label: 'Topics', icon: 'topics' },
-  { to: '/pdf', end: false, label: 'PDF', icon: 'pdf' },
+  { to: '/notes', end: false, label: 'Notes', icon: 'notes' },
   { to: '/practice', end: false, label: 'Drill', icon: 'prep' },
+  { to: '/pdf', end: false, label: 'PDF', icon: 'pdf' },
   { to: '/youtube', end: false, label: 'Watch', icon: 'watch' },
 ] as const
 
@@ -51,11 +53,11 @@ function NavIcon({ name }: { name: (typeof BOTTOM)[number]['icon'] }) {
           <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5Z" />
         </svg>
       )
-    case 'topics':
+    case 'notes':
       return (
         <svg {...common}>
-          <path d="M8 6h12M8 12h12M8 18h12" />
-          <path d="M4 6h.01M4 12h.01M4 18h.01" />
+          <path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" />
+          <path d="M14 3v5h5M9 13h6M9 17h4" />
         </svg>
       )
     case 'watch':

@@ -75,6 +75,8 @@ export function useVideoNotes() {
       starred?: boolean
       titleOverride?: string
       sourceRefs?: VideoNoteEntry['sourceRefs']
+      notebookId?: string | null
+      chapterId?: string | null
     }) => {
       const now = new Date().toISOString()
       const blocks = input.blocks
@@ -104,6 +106,8 @@ export function useVideoNotes() {
         starred: !!input.starred,
         titleOverride: input.titleOverride,
         sourceRefs: input.sourceRefs,
+        notebookId: input.notebookId,
+        chapterId: input.chapterId,
       })
       await putVideoNote(note)
       setNotes((prev) => [note, ...prev])
@@ -153,6 +157,9 @@ export function useVideoNotes() {
           | 'recallHistory'
           | 'videoId'
           | 'libraryVideoId'
+          | 'notebookId'
+          | 'chapterId'
+          | 'studySessions'
         >
       >,
     ) => {
