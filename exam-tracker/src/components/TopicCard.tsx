@@ -66,7 +66,9 @@ export function TopicCard({ topic, highlightExamIds, weak }: Props) {
           aria-label={topic.title}
         />
         <span>
-          <strong className="topic-card-title">{topic.title}</strong>
+          <Link to={`/topics/${topic.id}`} className="topic-card-title">
+            {topic.title}
+          </Link>
           <em>
             {prog.doneSubs}/{prog.totalSubs} subtopics · ~{hours}h
           </em>
@@ -76,6 +78,9 @@ export function TopicCard({ topic, highlightExamIds, weak }: Props) {
       {topic.note && <p className="topic-card-note">{topic.note}</p>}
 
       <div className="topic-card-actions">
+        <Link to={`/topics/${topic.id}`} className="ghost topic-open-workspace">
+          Learning workspace
+        </Link>
         <button
           type="button"
           className="ghost mastery-cycle"

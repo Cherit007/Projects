@@ -55,8 +55,8 @@ export function TopicsPage() {
         <div>
           <h1>Topics</h1>
           <p className="lede">
-            One shared graph — tick once, every linked exam updates. Use cards or
-            matrix to see what your ★ favorites need.
+            One shared graph — tick once, every linked exam updates. Open a topic
+            for its Learning workspace (notes, videos, PDFs, revision, practice).
           </p>
         </div>
         <div className="topics-toolbar">
@@ -157,7 +157,9 @@ export function TopicsPage() {
                     aria-label={topic.title}
                   />
                   <span>
-                    <strong>{topic.title}</strong>
+                    <Link to={`/topics/${topic.id}`}>
+                      <strong>{topic.title}</strong>
+                    </Link>
                     <em>
                       {AREA_LABELS[topic.area]} · {prog.doneSubs}/{prog.totalSubs}{' '}
                       subtopics
@@ -201,16 +203,27 @@ export function TopicsPage() {
                   return (
                     <tr key={topic.id} className={prog.fullyDone ? 'done' : ''}>
                       <th scope="row">
-                        <button
-                          type="button"
-                          className="matrix-topic-btn"
-                          onClick={() => toggleTopic(topic.id)}
-                        >
-                          {topic.title}
-                          <span>
-                            {prog.pct}% · {AREA_LABELS[topic.area]}
-                          </span>
-                        </button>
+                        <div className="matrix-topic-cell">
+                          <Link
+                            to={`/topics/${topic.id}`}
+                            className="matrix-topic-link"
+                          >
+                            {topic.title}
+                            <span>
+                              {prog.pct}% · {AREA_LABELS[topic.area]}
+                            </span>
+                          </Link>
+                          <button
+                            type="button"
+                            className="matrix-topic-btn"
+                            onClick={() => toggleTopic(topic.id)}
+                            title={
+                              prog.fullyDone ? 'Mark not done' : 'Mark done'
+                            }
+                          >
+                            {prog.fullyDone ? '✓' : '○'}
+                          </button>
+                        </div>
                       </th>
                       {matrixExams.map((e) => {
                         const used = examTopicIds(e).includes(topic.id)

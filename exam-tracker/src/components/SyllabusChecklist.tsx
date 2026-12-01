@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { examsSharingTopic } from '../data/exams'
 import { AREA_LABELS, TOPIC_BY_ID } from '../data/topics'
 import type { Exam } from '../data/types'
@@ -88,7 +89,9 @@ export function SyllabusChecklist({ exam }: Props) {
                         }}
                         aria-label={topic.title}
                       />
-                      <span className="topic-title">{topic.title}</span>
+                      <Link to={`/topics/${topic.id}`} className="topic-title">
+                        {topic.title}
+                      </Link>
                     </label>
                     <button
                       type="button"

@@ -41,8 +41,8 @@ export function WeakAreas() {
                 </em>
               </span>
             </label>
-            <Link to="/topics" className="weak-link">
-              Open graph
+            <Link to={`/topics/${topic.id}`} className="weak-link">
+              Workspace
             </Link>
           </li>
         ))}
