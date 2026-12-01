@@ -24,6 +24,8 @@ import { TopicsPage } from './pages/TopicsPage'
 import { TopicWorkspacePage } from './pages/TopicWorkspacePage'
 import { NotesPage } from './pages/NotesPage'
 import { NotesWorkspacePage } from './pages/NotesWorkspacePage'
+import { NotesCanvasPage } from './pages/NotesCanvasPage'
+import { NotesHighlightsPage } from './pages/NotesHighlightsPage'
 import { VideosPage } from './pages/VideosPage'
 import { VideoNotesCapturePage } from './pages/VideoNotesCapturePage'
 import { VideoSectionNotesPage } from './pages/VideoSectionNotesPage'
@@ -42,6 +44,8 @@ function routes() {
         { path: 'topics/:topicId', Component: TopicWorkspacePage },
         { path: 'notes', Component: NotesPage },
         { path: 'notes/workspace', Component: NotesWorkspacePage },
+        { path: 'notes/canvas', Component: NotesCanvasPage },
+        { path: 'notes/highlights', Component: NotesHighlightsPage },
         { path: 'roadmap', Component: RoadmapPage },
         { path: 'compare', Component: ComparePage },
         { path: 'focus', Component: FocusPage },
@@ -73,6 +77,8 @@ function BrowserApp() {
           <Route path="topics/:topicId" element={<TopicWorkspacePage />} />
           <Route path="notes" element={<NotesPage />} />
           <Route path="notes/workspace" element={<NotesWorkspacePage />} />
+          <Route path="notes/canvas" element={<NotesCanvasPage />} />
+          <Route path="notes/highlights" element={<NotesHighlightsPage />} />
           <Route path="roadmap" element={<RoadmapPage />} />
           <Route path="compare" element={<ComparePage />} />
           <Route path="focus" element={<FocusPage />} />

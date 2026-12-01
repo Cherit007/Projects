@@ -154,6 +154,45 @@ export function templateForKind(kind: NoteKind): NoteTemplate {
   return NOTE_TEMPLATES.find((t) => t.kind === kind) ?? NOTE_TEMPLATES[0]!
 }
 
+/** Cornell layout — cue | notes | summary (uses revision kind). */
+export const CORNELL_TEMPLATE_BODY = `# Cornell notes — topic
+
+| Cue / questions | Notes |
+| --- | --- |
+| What is…? | |
+| Why does…? | |
+| How to recall? | |
+
+## Summary
+
+
+## Convert cues
+- Turn cue questions into Recall Studio prompts with ==answers==.
+`
+
+export const TEMPLATE_GALLERY: Array<{
+  id: string
+  label: string
+  blurb: string
+  kind: NoteKind
+  body?: string
+}> = [
+  ...NOTE_TEMPLATES.map((t) => ({
+    id: t.kind,
+    label: t.label,
+    blurb: t.blurb,
+    kind: t.kind,
+    body: t.body,
+  })),
+  {
+    id: 'cornell',
+    label: 'Cornell notes',
+    blurb: 'Cue column, notes, summary',
+    kind: 'revision' as NoteKind,
+    body: CORNELL_TEMPLATE_BODY,
+  },
+]
+
 export const NOTE_KIND_LABELS: Record<NoteKind, string> = {
   blank: 'Blank',
   concept: 'Concept',

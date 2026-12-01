@@ -1,90 +1,136 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { EXAMS } from '../data/exams'
-import { TOPICS } from '../data/topics'
+import { useAuth } from '../auth/AuthContext'
+import { useNotebooks } from '../hooks/useNotebooks'
+import { useProgress } from '../hooks/useProgress'
 import { useVideoNotes } from '../hooks/useVideoNotes'
-import {
-  NOTE_KIND_LABELS,
-  NOTE_TEMPLATES,
-} from '../utils/noteTemplates'
 import {
   filterNotes,
   isRevisionDue,
-  notesDashboardStats,
-  noteExamLabels,
-  noteTopicLabels,
   openNoteHref,
   sortNotes,
-  type NotesFilter,
-  type NotesSort,
 } from '../utils/noteKnowledge'
+import { collectHighlights } from '../utils/noteHighlights'
+import { notebookColor } from '../utils/notebooks'
 import {
-  findDuplicateNotes,
-  noteGraphEdges,
-} from '../utils/noteExtras'
-import { noteTitle, type NoteKind } from '../utils/videoNotes'
+  CORNELL_TEMPLATE_BODY,
+  NOTE_KIND_LABELS,
+  TEMPLATE_GALLERY,
+} from '../utils/noteTemplates'
+import {
+  greetingForHour,
+  loadStudyDesk,
+  saveStudyDesk,
+  type StudyDeskItem,
+} from '../utils/studyDesk'
+import {
+  emptyTextBlock,
+  noteTitle,
+  STANDALONE_NOTE_VIDEO_ID,
+  type NoteKind,
+  type VideoNoteEntry,
+} from '../utils/videoNotes'
 import { showToast } from '../utils/toastBus'
+
+function relativeTime(iso: string): string {
+  const ms = Date.now() - new Date(iso).getTime()
+  const m = Math.floor(ms / 60000)
+  if (m < 1) return 'just now'
+  if (m < 60) return `${m}m ago`
+  const h = Math.floor(m / 60)
+  if (h < 24) return `${h}h ago`
+  const d = Math.floor(h / 24)
+  if (d < 14) return `${d}d ago`
+  return iso.slice(0, 10)
+}
 
 export function NotesPage() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
+  const { user } = useAuth()
+  const { stats: progressStats } = useProgress()
   const {
     ready,
     notes,
     createFromTemplate,
-    trashNote,
-    restoreNote,
-    archiveNote,
-    toggleStar,
-    duplicateNote,
-    scheduleNoteRevision,
+    addNote,
     reviewNoteRevision,
-    purgeTrash,
-    mergeNotes,
     exportNotesJson,
     importNotesJson,
   } = useVideoNotes()
+  const { ready: nbReady, notebooks, addNotebook } = useNotebooks()
   const fileRef = useRef<HTMLInputElement>(null)
   const [q, setQ] = useState('')
-  const [bucket, setBucket] =
-    useState<NotesFilter['bucket']>('active')
-  const [kind, setKind] = useState<NoteKind | 'all'>('all')
-  const [topicId, setTopicId] = useState<string | 'all' | 'unmapped'>(
-    () => params.get('topic') || 'all',
+  const [galleryOpen, setGalleryOpen] = useState(false)
+  const [desk, setDesk] = useState<StudyDeskItem[]>(() => loadStudyDesk())
+  const [deskEdit, setDeskEdit] = useState(false)
+  const bucketParam = params.get('bucket')
+
+  const active = useMemo(
+    () => notes.filter((n) => !n.trashedAt && !n.archived),
+    [notes],
   )
-  const [examId, setExamId] = useState<string | 'all'>('all')
-  const [sort, setSort] = useState<NotesSort>('edited')
-  const [tplOpen, setTplOpen] = useState(false)
-  const [toolsOpen, setToolsOpen] = useState(false)
 
-  const stats = useMemo(() => notesDashboardStats(notes), [notes])
-  const list = useMemo(() => {
-    const filtered = filterNotes(notes, {
+  const continueNote = useMemo(() => {
+    const viewed = [...active].sort((a, b) =>
+      (b.lastViewedAt || b.updatedAt).localeCompare(
+        a.lastViewedAt || a.updatedAt,
+      ),
+    )
+    return viewed[0] ?? null
+  }, [active])
+
+  const recentEdited = useMemo(
+    () => sortNotes(active, 'edited').slice(0, 6),
+    [active],
+  )
+  const recentOpened = useMemo(
+    () => sortNotes(active, 'viewed').slice(0, 6),
+    [active],
+  )
+  const revisionDue = useMemo(
+    () => active.filter((n) => isRevisionDue(n)).slice(0, 6),
+    [active],
+  )
+  const highlights = useMemo(
+    () => collectHighlights(active, openNoteHref).slice(0, 8),
+    [active],
+  )
+  const searchHits = useMemo(() => {
+    if (!q.trim()) return []
+    return filterNotes(notes, {
       q,
-      bucket,
-      kind,
-      topicId,
-      examId,
-    })
-    return sortNotes(filtered, sort)
-  }, [notes, q, bucket, kind, topicId, examId, sort])
+      bucket: 'active',
+      kind: 'all',
+      topicId: 'all',
+      examId: 'all',
+    }).slice(0, 12)
+  }, [notes, q])
 
-  const duplicates = useMemo(() => findDuplicateNotes(notes), [notes])
-  const graph = useMemo(() => {
-    const active = notes.filter((n) => !n.trashedAt && !n.archived)
-    const edges = noteGraphEdges(active).slice(0, 48)
-    const byId = new Map(active.map((n) => [n.id, n]))
-    return edges
-      .map((e) => ({
-        ...e,
-        fromTitle: noteTitle(byId.get(e.from)!),
-        toTitle: noteTitle(byId.get(e.to)!),
-      }))
-      .filter((e) => e.fromTitle && e.toTitle)
-  }, [notes])
+  const pinnedNotebooks = useMemo(
+    () => notebooks.filter((n) => n.pinned).slice(0, 6),
+    [notebooks],
+  )
 
-  const create = async (k: NoteKind) => {
+  const greeting = greetingForHour()
+  const name =
+    user?.displayName?.split(' ')[0] ||
+    user?.email?.split('@')[0] ||
+    'Scholar'
+
+  const create = async (k: NoteKind, body?: string) => {
     try {
+      if (body) {
+        const note = await addNote({
+          videoId: STANDALONE_NOTE_VIDEO_ID,
+          section: 'Notes',
+          blocks: [emptyTextBlock(body)],
+          kind: k,
+        })
+        showToast('Note created')
+        navigate(openNoteHref(note))
+        return
+      }
       const note = await createFromTemplate(k)
       showToast('Note created')
       navigate(openNoteHref(note))
@@ -93,83 +139,99 @@ export function NotesPage() {
     }
   }
 
+  const quickCapture = () => void create('blank')
+
+  const pinNotebookToDesk = (nbId: string, title: string, color: string) => {
+    const item: StudyDeskItem = {
+      id: `nb-${nbId}`,
+      type: 'notebook',
+      label: title,
+      href: `/notes?notebook=${encodeURIComponent(nbId)}`,
+      color,
+      blurb: 'Notebook',
+    }
+    setDesk((prev) => {
+      if (prev.some((p) => p.id === item.id)) return prev
+      const next = [...prev, item].slice(0, 12)
+      saveStudyDesk(next)
+      return next
+    })
+    showToast('Pinned to Study Desk')
+  }
+
+  const removeDeskItem = (id: string) => {
+    setDesk((prev) => {
+      const next = prev.filter((p) => p.id !== id)
+      saveStudyDesk(next)
+      return next
+    })
+  }
+
+  // Deep-link bucket=revision scrolls to revision section via state
+  const showRevisionFocus = bucketParam === 'revision'
+
   return (
-    <div className="nk-page">
-      <header className="nk-hero">
-        <div>
-          <p className="nk-eyebrow">Knowledge</p>
-          <h1>Notes</h1>
-          <p className="lede">
-            Study notes home — templates, search, revision, and links into the
-            pad you already use.
-          </p>
-        </div>
-        <div className="nk-hero-actions">
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => void create('blank')}
-          >
-            New note
-          </button>
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => setTplOpen((v) => !v)}
-          >
-            From template
-          </button>
-          <button type="button" className="ghost" onClick={() => exportNotesJson()}>
-            Export notes
-          </button>
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => fileRef.current?.click()}
-          >
-            Import notes
-          </button>
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => setToolsOpen((v) => !v)}
-          >
-            {toolsOpen ? 'Hide tools' : 'Graph & dedupe'}
-          </button>
+    <div className="np-home">
+      <header className="np-top">
+        <div className="np-search-wrap">
           <input
-            ref={fileRef}
-            type="file"
-            accept="application/json,.json"
-            hidden
-            onChange={(e) => {
-              const file = e.target.files?.[0]
-              e.target.value = ''
-              if (!file) return
-              const reader = new FileReader()
-              reader.onload = () => {
-                try {
-                  const data = JSON.parse(String(reader.result || ''))
-                  void importNotesJson(data).then((n) =>
-                    showToast(`Imported ${n} notes`),
-                  )
-                } catch {
-                  showToast('Could not read that file')
-                }
-              }
-              reader.readAsText(file)
-            }}
+            className="np-search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search notes, topics, or ask anything…"
+            aria-label="Search notes"
           />
+          <kbd className="np-kbd">⌘K</kbd>
+        </div>
+        <div className="np-top-meta" aria-label="Study pulse">
+          <span className="np-chip">{progressStats.pct}% mastery</span>
+          <span className="np-chip">{progressStats.streak}d streak</span>
         </div>
       </header>
 
-      {tplOpen && (
-        <section className="nk-templates" aria-label="Templates">
-          {NOTE_TEMPLATES.map((t) => (
+      <div className="np-greeting-row">
+        <div>
+          <p className="np-eyebrow">Notes</p>
+          <h1>
+            {greeting}, {name}
+          </h1>
+          <p className="lede np-lede">
+            Your calm study desk — notebooks, revision, and capture in one place.
+          </p>
+        </div>
+        <div className="np-greeting-actions">
+          <button type="button" className="btn primary" onClick={quickCapture}>
+            Quick capture
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => setGalleryOpen((v) => !v)}
+          >
+            Templates
+          </button>
+          <Link to="/notes/canvas" className="ghost">
+            Canvas
+          </Link>
+          <Link to="/notes/highlights" className="ghost">
+            Highlights
+          </Link>
+        </div>
+      </div>
+
+      {galleryOpen && (
+        <section className="np-gallery" aria-label="Template gallery">
+          {TEMPLATE_GALLERY.map((t) => (
             <button
-              key={t.kind}
+              key={t.id}
               type="button"
-              className="nk-tpl-card"
-              onClick={() => void create(t.kind)}
+              className="np-gallery-card"
+              onClick={() =>
+                void create(
+                  t.kind,
+                  t.id === 'cornell' ? CORNELL_TEMPLATE_BODY : undefined,
+                )
+              }
             >
               <strong>{t.label}</strong>
               <span>{t.blurb}</span>
@@ -178,299 +240,371 @@ export function NotesPage() {
         </section>
       )}
 
-      {toolsOpen && (
-        <section className="nk-tools" aria-label="Knowledge tools">
-          <div className="nk-tool-panel">
-            <header>
-              <h2>Near-duplicates</h2>
-              <p>Same title + opening text — merge or trash extras.</p>
-            </header>
-            {duplicates.length === 0 ? (
-              <p className="muted-line">No near-duplicates found.</p>
-            ) : (
-              <ul className="nk-dupe-list">
-                {duplicates.map((group) => (
-                  <li key={group.map((n) => n.id).join('-')}>
-                    <strong>{noteTitle(group[0]!)}</strong>
-                    <span className="muted-line">
-                      {group.length} copies
-                    </span>
-                    <div className="nk-dupe-actions">
-                      {group.map((n, i) => (
-                        <span key={n.id} className="nk-dupe-chip">
-                          <Link to={openNoteHref(n)}>
-                            {i === 0 ? 'Keep' : `Copy ${i + 1}`}
-                          </Link>
-                          {i > 0 && (
-                            <button
-                              type="button"
-                              className="ghost"
-                              onClick={() =>
-                                void mergeNotes(group[0]!.id, n.id).then(() =>
-                                  showToast('Merged into first copy'),
-                                )
-                              }
-                            >
-                              Merge → first
-                            </button>
-                          )}
-                        </span>
-                      ))}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <div className="nk-tool-panel">
-            <header>
-              <h2>Knowledge graph</h2>
-              <p>Links from topics, [[wiki]] titles, and manual links.</p>
-            </header>
-            {graph.length === 0 ? (
-              <p className="muted-line">
-                Link notes with [[Title]] or shared topics to see edges.
-              </p>
-            ) : (
-              <ul className="nk-graph">
-                {graph.map((e) => (
-                  <li key={`${e.from}-${e.to}-${e.reason}`}>
-                    <Link to={`/notes/workspace?note=${encodeURIComponent(e.from)}`}>
-                      {e.fromTitle}
-                    </Link>
-                    <span className={`nk-edge nk-edge-${e.reason}`}>
-                      {e.reason}
-                    </span>
-                    <Link to={`/notes/workspace?note=${encodeURIComponent(e.to)}`}>
-                      {e.toTitle}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+      {q.trim() ? (
+        <section className="np-panel" aria-label="Search results">
+          <header className="np-panel-head">
+            <h2>Search</h2>
+            <span>{searchHits.length} matches</span>
+          </header>
+          {searchHits.length === 0 ? (
+            <p className="empty-inline">No notes match that search.</p>
+          ) : (
+            <ul className="np-list">
+              {searchHits.map((n) => (
+                <NoteRow key={n.id} note={n} />
+              ))}
+            </ul>
+          )}
         </section>
-      )}
-
-      <section className="nk-stats" aria-label="Notes overview">
-        {(
-          [
-            ['active', 'Total', stats.total],
-            ['starred', 'Starred', stats.starred],
-            ['revision', 'Revision due', stats.revisionDue],
-            ['unmapped', 'No topic', stats.unmapped],
-            ['archived', 'Archived', stats.archived],
-            ['trash', 'Trash', stats.trash],
-          ] as const
-        ).map(([id, label, n]) => (
-          <button
-            key={id}
-            type="button"
-            className={`nk-stat${bucket === id ? ' on' : ''}`}
-            onClick={() => setBucket(id)}
-          >
-            <strong>{n}</strong>
-            <span>{label}</span>
-          </button>
-        ))}
-      </section>
-
-      <div className="nk-toolbar">
-        <input
-          className="nk-search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Search all note content…"
-          aria-label="Search notes"
-        />
-        <select
-          value={kind}
-          onChange={(e) => setKind(e.target.value as NoteKind | 'all')}
-          aria-label="Note type"
-        >
-          <option value="all">All types</option>
-          {Object.entries(NOTE_KIND_LABELS).map(([id, label]) => (
-            <option key={id} value={id}>
-              {label}
-            </option>
-          ))}
-        </select>
-        <select
-          value={topicId}
-          onChange={(e) =>
-            setTopicId(e.target.value as string | 'all' | 'unmapped')
-          }
-          aria-label="Topic"
-        >
-          <option value="all">All topics</option>
-          <option value="unmapped">Unmapped</option>
-          {TOPICS.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.title}
-            </option>
-          ))}
-        </select>
-        <select
-          value={examId}
-          onChange={(e) => setExamId(e.target.value as string | 'all')}
-          aria-label="Exam"
-        >
-          <option value="all">All exams</option>
-          {EXAMS.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.shortName}
-            </option>
-          ))}
-        </select>
-        <select
-          value={sort}
-          onChange={(e) => setSort(e.target.value as NotesSort)}
-          aria-label="Sort"
-        >
-          <option value="edited">Recently edited</option>
-          <option value="created">Created</option>
-          <option value="viewed">Recently viewed</option>
-          <option value="alpha">Alphabetical</option>
-          <option value="revision">Revision due</option>
-        </select>
-        {bucket === 'trash' && (
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => {
-              if (confirm('Permanently delete all trashed notes?')) {
-                void purgeTrash().then(() => showToast('Trash emptied'))
-              }
-            }}
-          >
-            Empty trash
-          </button>
-        )}
-      </div>
-
-      {!ready ? (
-        <p className="muted-line">Loading notes…</p>
-      ) : list.length === 0 ? (
-        <p className="empty-inline">No notes in this view.</p>
       ) : (
-        <ul className="nk-list">
-          {list.map((n) => {
-            const due = isRevisionDue(n)
-            return (
-              <li key={n.id} className="nk-row">
-                <div className="nk-row-main">
-                  <Link to={openNoteHref(n)} className="nk-title">
-                    {noteTitle(n)}
-                  </Link>
-                  <p className="nk-meta">
-                    {NOTE_KIND_LABELS[n.kind ?? 'blank']}
-                    {n.starred ? ' · ★' : ''}
-                    {due ? ' · Revision due' : ''}
-                    {noteTopicLabels(n).length
-                      ? ` · ${noteTopicLabels(n).join(', ')}`
-                      : ' · No topic'}
-                    {noteExamLabels(n).length
-                      ? ` · ${noteExamLabels(n).slice(0, 3).join(', ')}`
-                      : ''}
-                    {` · ${n.updatedAt.slice(0, 10)}`}
+        <>
+          <section className="np-hero-grid" aria-label="Continue studying">
+            <div className="np-continue">
+              {continueNote ? (
+                <>
+                  <p className="np-eyebrow">Continue studying</p>
+                  <h2>{noteTitle(continueNote)}</h2>
+                  <p>
+                    {NOTE_KIND_LABELS[continueNote.kind ?? 'blank']}
+                    {' · '}
+                    Updated {relativeTime(continueNote.updatedAt)}
                   </p>
+                  <div className="np-continue-bar" aria-hidden>
+                    <i
+                      style={{
+                        width: `${Math.min(
+                          92,
+                          24 + (continueNote.recallHistory?.length ?? 0) * 12,
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                  <Link
+                    to={openNoteHref(continueNote)}
+                    className="btn primary"
+                  >
+                    Resume →
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <p className="np-eyebrow">Start fresh</p>
+                  <h2>Your first study note</h2>
+                  <p>Capture a concept, formula, or mistake log.</p>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    onClick={quickCapture}
+                  >
+                    Create note
+                  </button>
+                </>
+              )}
+            </div>
+            <div className="np-goal">
+              <p className="np-eyebrow">Today</p>
+              <strong className="np-goal-num">{revisionDue.length}</strong>
+              <span>due for revision</span>
+              <Link to="/notes?bucket=revision" className="ghost">
+                Open queue
+              </Link>
+            </div>
+          </section>
+
+          <section className="np-desk" aria-label="Study Desk">
+            <header className="np-panel-head">
+              <div>
+                <h2>Study Desk</h2>
+                <p>Pin notebooks, formulas, revision lists, and maps.</p>
+              </div>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => setDeskEdit((v) => !v)}
+              >
+                {deskEdit ? 'Done' : 'Customize'}
+              </button>
+            </header>
+            <div className="np-desk-row">
+              {desk.map((item) => (
+                <div key={item.id} className="np-desk-tile-wrap">
+                  <Link
+                    to={item.href}
+                    className="np-desk-tile"
+                    style={
+                      {
+                        ['--desk-accent' as string]: item.color || '#0d6b5c',
+                      } as CSSProperties
+                    }
+                  >
+                    <strong>{item.label}</strong>
+                    {item.blurb ? <span>{item.blurb}</span> : null}
+                  </Link>
+                  {deskEdit && (
+                    <button
+                      type="button"
+                      className="np-desk-x"
+                      onClick={() => removeDeskItem(item.id)}
+                      title="Remove"
+                    >
+                      ×
+                    </button>
+                  )}
                 </div>
-                <div className="nk-row-actions">
-                  {bucket === 'trash' ? (
-                    <>
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() => void restoreNote(n.id)}
-                      >
-                        Restore
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() => void toggleStar(n.id)}
-                        title="Star"
-                      >
-                        {n.starred ? '★' : '☆'}
-                      </button>
-                      {due ? (
-                        <>
-                          <button
-                            type="button"
-                            className="ghost"
-                            onClick={() => void reviewNoteRevision(n.id, 1)}
-                          >
-                            Remembered
-                          </button>
-                          <button
-                            type="button"
-                            className="ghost"
-                            onClick={() => void reviewNoteRevision(n.id, 2)}
-                          >
-                            Partial
-                          </button>
-                          <button
-                            type="button"
-                            className="ghost"
-                            onClick={() => void reviewNoteRevision(n.id, 0)}
-                          >
-                            Forgot
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className="ghost"
-                          onClick={() =>
-                            void scheduleNoteRevision(n.id).then(() =>
-                              showToast('Revision scheduled'),
-                            )
-                          }
-                        >
-                          Schedule
-                        </button>
-                      )}
+              ))}
+              <button
+                type="button"
+                className="np-desk-add"
+                onClick={() =>
+                  void addNotebook('New notebook').then((nb) => {
+                    pinNotebookToDesk(nb.id, nb.title, notebookColor(nb.color))
+                    showToast('Notebook created')
+                  })
+                }
+              >
+                + Add
+              </button>
+            </div>
+          </section>
+
+          <section className="np-notebooks" aria-label="Notebooks">
+            <header className="np-panel-head">
+              <div>
+                <h2>Notebooks</h2>
+                <p>Optional collections — standalone notes still work.</p>
+              </div>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() =>
+                  void addNotebook().then(() => showToast('Notebook added'))
+                }
+              >
+                New notebook
+              </button>
+            </header>
+            {!nbReady ? (
+              <p className="muted-line">Loading notebooks…</p>
+            ) : (
+              <div className="np-nb-grid">
+                {notebooks.map((nb) => (
+                  <article
+                    key={nb.id}
+                    className={`np-nb-card cover-${nb.cover}`}
+                    style={
+                      {
+                        ['--nb-color' as string]: notebookColor(nb.color),
+                      } as CSSProperties
+                    }
+                  >
+                    <header>
+                      <strong>{nb.title}</strong>
+                      {nb.pinned ? <em>Pinned</em> : null}
+                    </header>
+                    <p>
+                      {nb.chapters.length
+                        ? `${nb.chapters.length} chapters`
+                        : 'No chapters yet'}
+                      {' · '}
+                      {
+                        active.filter((n) => n.notebookId === nb.id).length
+                      }{' '}
+                      notes
+                    </p>
+                    <div className="np-nb-actions">
                       <button
                         type="button"
                         className="ghost"
                         onClick={() =>
-                          void duplicateNote(n.id).then((c) => {
-                            showToast('Duplicated')
-                            navigate(openNoteHref(c))
-                          })
+                          void create('concept').then(() => undefined)
                         }
                       >
-                        Duplicate
+                        New note
                       </button>
                       <button
                         type="button"
                         className="ghost"
                         onClick={() =>
-                          void archiveNote(n.id, !n.archived).then(() =>
-                            showToast(n.archived ? 'Restored' : 'Archived'),
+                          pinNotebookToDesk(
+                            nb.id,
+                            nb.title,
+                            notebookColor(nb.color),
                           )
                         }
                       >
-                        {n.archived ? 'Unarchive' : 'Archive'}
+                        Pin to desk
                       </button>
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() => void trashNote(n.id)}
-                      >
-                        Trash
-                      </button>
-                    </>
-                  )}
-                </div>
-              </li>
-            )
-          })}
-        </ul>
+                    </div>
+                  </article>
+                ))}
+                {pinnedNotebooks.length === 0 && notebooks.length === 0 ? (
+                  <p className="empty-inline">No notebooks yet.</p>
+                ) : null}
+              </div>
+            )}
+          </section>
+
+          <section
+            className={`np-columns${showRevisionFocus ? ' focus-rev' : ''}`}
+            aria-label="Recent activity"
+          >
+            <div className="np-panel">
+              <header className="np-panel-head">
+                <h2>Recent notes</h2>
+                <Link to="/notes/workspace" className="ghost">
+                  Workspace
+                </Link>
+              </header>
+              {!ready ? (
+                <p className="muted-line">Loading…</p>
+              ) : recentEdited.length === 0 ? (
+                <p className="empty-inline">No notes yet — quick capture to begin.</p>
+              ) : (
+                <ul className="np-list">
+                  {recentEdited.map((n) => (
+                    <NoteRow key={n.id} note={n} />
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="np-panel" id="revision-queue">
+              <header className="np-panel-head">
+                <h2>Due for revision</h2>
+              </header>
+              {revisionDue.length === 0 ? (
+                <p className="empty-inline">Nothing due — nice work.</p>
+              ) : (
+                <ul className="np-list">
+                  {revisionDue.map((n) => (
+                    <li key={n.id} className="np-row">
+                      <div>
+                        <Link to={openNoteHref(n)} className="np-title">
+                          {noteTitle(n)}
+                        </Link>
+                        <p className="np-meta">
+                          Due {n.revision?.due}
+                          {n.recallHistory?.[0]
+                            ? ` · last ${n.recallHistory[0].result}`
+                            : ''}
+                        </p>
+                      </div>
+                      <div className="np-row-actions">
+                        <button
+                          type="button"
+                          className="ghost"
+                          onClick={() => void reviewNoteRevision(n.id, 1)}
+                        >
+                          Remembered
+                        </button>
+                        <Link to={openNoteHref(n)} className="btn primary np-mini">
+                          Revise
+                        </Link>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="np-panel">
+              <header className="np-panel-head">
+                <h2>Recent highlights</h2>
+                <Link to="/notes/highlights" className="ghost">
+                  All
+                </Link>
+              </header>
+              {highlights.length === 0 ? (
+                <p className="empty-inline">
+                  Mark text with ==cloze== or callouts to collect highlights.
+                </p>
+              ) : (
+                <ul className="np-highlights">
+                  {highlights.map((h) => (
+                    <li key={h.id} className={`np-hl np-hl-${h.category}`}>
+                      <Link to={h.href}>{h.text}</Link>
+                      <span>{h.noteTitle}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+
+          <section className="np-panel np-opened" aria-label="Recently opened">
+            <header className="np-panel-head">
+              <h2>Recently opened</h2>
+              <div className="np-greeting-actions">
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => exportNotesJson()}
+                >
+                  Export
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => fileRef.current?.click()}
+                >
+                  Import
+                </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="application/json,.json"
+                  hidden
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (!file) return
+                    const reader = new FileReader()
+                    reader.onload = () => {
+                      try {
+                        const data = JSON.parse(String(reader.result || ''))
+                        void importNotesJson(data).then((n) =>
+                          showToast(`Imported ${n} notes`),
+                        )
+                      } catch {
+                        showToast('Could not read that file')
+                      }
+                    }
+                    reader.readAsText(file)
+                  }}
+                />
+              </div>
+            </header>
+            {recentOpened.length === 0 ? (
+              <p className="empty-inline">Open a note to build this list.</p>
+            ) : (
+              <ul className="np-list np-list-inline">
+                {recentOpened.map((n) => (
+                  <NoteRow key={n.id} note={n} />
+                ))}
+              </ul>
+            )}
+          </section>
+        </>
       )}
+
     </div>
+  )
+}
+
+function NoteRow({ note }: { note: VideoNoteEntry }) {
+  return (
+    <li className="np-row">
+      <div>
+        <Link to={openNoteHref(note)} className="np-title">
+          {noteTitle(note)}
+        </Link>
+        <p className="np-meta">
+          {NOTE_KIND_LABELS[note.kind ?? 'blank']}
+          {note.starred ? ' · ★' : ''}
+          {' · '}
+          {relativeTime(note.updatedAt)}
+        </p>
+      </div>
+    </li>
   )
 }

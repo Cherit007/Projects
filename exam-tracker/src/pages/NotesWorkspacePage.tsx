@@ -1,17 +1,29 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { VideoNotesPad } from '../components/VideoNotesPad'
+import { useNotebooks } from '../hooks/useNotebooks'
 import { useVideoNotes } from '../hooks/useVideoNotes'
+import {
+  buildRevisionSheet,
+  buildSummaryStub,
+  localIntelligenceHints,
+  mnemonicStub,
+  selectionToCloze,
+} from '../utils/notePipeline'
+import { emptyTextBlock } from '../utils/videoNotes'
+import { notebookColor } from '../utils/notebooks'
 import {
   STANDALONE_NOTE_VIDEO_ID,
   noteTitle,
 } from '../utils/videoNotes'
 import { relatedNotes, openNoteHref } from '../utils/noteKnowledge'
+import { showToast } from '../utils/toastBus'
 
 const TABS_KEY = 'exampulse-notes-tabs-v1'
 const MAX_TABS = 8
 
 type NoteTab = { id: string; title: string }
+type DocMode = 'edit' | 'read' | 'revise'
 
 function loadTabs(): NoteTab[] {
   try {
@@ -33,8 +45,7 @@ function saveTabs(tabs: NoteTab[]) {
 }
 
 /**
- * Standalone notes workspace — same pad as YouTube capture, without a video.
- * Multi-note tabs + deep link: /notes/workspace?note=NOTE_ID
+ * Premium notes workspace — notebook rail, tabs, Edit/Read/Revise chrome.
  */
 export function NotesWorkspacePage() {
   const navigate = useNavigate()
@@ -51,8 +62,13 @@ export function NotesWorkspacePage() {
     reviewNoteRevision,
     scheduleNoteRevision,
   } = useVideoNotes()
+  const { notebooks } = useNotebooks()
 
   const [tabs, setTabs] = useState<NoteTab[]>(() => loadTabs())
+  const [mode, setMode] = useState<DocMode>('edit')
+  const [nbOpen, setNbOpen] = useState(true)
+  const [intelOpen, setIntelOpen] = useState(false)
+  const [split, setSplit] = useState(false)
 
   const standaloneNotes = useMemo(
     () => notesForVideo(STANDALONE_NOTE_VIDEO_ID),
@@ -64,13 +80,16 @@ export function NotesWorkspacePage() {
     () => (current ? relatedNotes(current, notes) : []),
     [current, notes],
   )
+  const hints = useMemo(
+    () => (current ? localIntelligenceHints(current) : []),
+    [current],
+  )
 
   useEffect(() => {
     document.title = current ? `${noteTitle(current)} · Notes` : 'Notes'
     if (noteId) void markViewed(noteId)
   }, [noteId, markViewed, current])
 
-  // Keep active note in tab strip
   useEffect(() => {
     if (!current) return
     setTabs((prev) => {
@@ -81,6 +100,16 @@ export function NotesWorkspacePage() {
       return next
     })
   }, [current])
+
+  // Sync document mode → pad reader / recall
+  useEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle('np-mode-read', mode === 'read')
+    root.classList.toggle('np-mode-revise', mode === 'revise')
+    return () => {
+      root.classList.remove('np-mode-read', 'np-mode-revise')
+    }
+  }, [mode])
 
   const openTab = (id: string) => {
     navigate(`/notes/workspace?note=${encodeURIComponent(id)}`)
@@ -102,77 +131,303 @@ export function NotesWorkspacePage() {
     })
   }
 
+  const notesInNotebook = (nbId: string) =>
+    notes.filter(
+      (n) => n.notebookId === nbId && !n.trashedAt && !n.archived,
+    )
+
   return (
-    <div className="nk-workspace">
-      <div className="nk-workspace-bar an-pad-hide-focus">
-        <Link to="/notes" className="ghost">
-          ← Notes home
-        </Link>
-        <div className="nk-tabs" role="tablist" aria-label="Open notes">
-          {tabs.map((t) => (
-            <div
-              key={t.id}
-              className={`nk-tab${noteId === t.id ? ' on' : ''}`}
-              role="tab"
-              aria-selected={noteId === t.id}
-            >
-              <button
-                type="button"
-                className="nk-tab-open"
-                onClick={() => openTab(t.id)}
-              >
-                {t.title}
-              </button>
-              <button
-                type="button"
-                className="nk-tab-x"
-                title="Close tab"
-                onClick={() => closeTab(t.id)}
-              >
-                ×
-              </button>
-            </div>
-          ))}
+    <div className={`np-workspace${split ? ' split' : ''}${nbOpen ? '' : ' nb-collapsed'}`}>
+      <aside className="np-nb-rail an-pad-hide-focus" aria-label="Notebooks">
+        <div className="np-nb-rail-head">
+          <strong>Notebooks</strong>
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => setNbOpen((v) => !v)}
+          >
+            {nbOpen ? 'Hide' : 'Show'}
+          </button>
         </div>
-        {related.length > 0 && (
-          <div className="nk-related">
-            <span>Related</span>
-            {related.map((n) => (
-              <Link key={n.id} to={openNoteHref(n)}>
-                {noteTitle(n)}
-              </Link>
+        {nbOpen && (
+          <ul className="np-nb-rail-list">
+            <li>
+              <Link to="/notes/workspace">Inbox</Link>
+              <span>{standaloneNotes.length}</span>
+            </li>
+            {notebooks.map((nb) => (
+              <li key={nb.id}>
+                <button
+                  type="button"
+                  className="np-nb-rail-item"
+                  style={{ borderLeftColor: notebookColor(nb.color) }}
+                  onClick={() => {
+                    const first = notesInNotebook(nb.id)[0]
+                    if (first) openTab(first.id)
+                    else showToast('No notes in this notebook yet')
+                  }}
+                >
+                  {nb.title}
+                </button>
+                <span>{notesInNotebook(nb.id).length}</span>
+              </li>
+            ))}
+            <li>
+              <Link to="/notes/canvas">Mind maps</Link>
+            </li>
+            <li>
+              <Link to="/notes/highlights">Highlights</Link>
+            </li>
+          </ul>
+        )}
+      </aside>
+
+      <div className="np-workspace-main">
+        <div className="nk-workspace-bar an-pad-hide-focus np-workspace-bar">
+          <Link to="/notes" className="ghost">
+            ← Notes
+          </Link>
+          <div className="nk-tabs" role="tablist" aria-label="Open notes">
+            {tabs.map((t) => (
+              <div
+                key={t.id}
+                className={`nk-tab${noteId === t.id ? ' on' : ''}`}
+                role="tab"
+                aria-selected={noteId === t.id}
+              >
+                <button
+                  type="button"
+                  className="nk-tab-open"
+                  onClick={() => openTab(t.id)}
+                >
+                  {t.title}
+                </button>
+                <button
+                  type="button"
+                  className="nk-tab-x"
+                  title="Close tab"
+                  onClick={() => closeTab(t.id)}
+                >
+                  ×
+                </button>
+              </div>
             ))}
           </div>
+          <div className="np-mode-toggle" role="group" aria-label="Document mode">
+            {(
+              [
+                ['edit', 'Edit'],
+                ['read', 'Read'],
+                ['revise', 'Revise'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={mode === id ? 'on' : ''}
+                onClick={() => setMode(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className={`ghost${split ? ' on' : ''}`}
+            onClick={() => setSplit((v) => !v)}
+            title="Split related note"
+          >
+            Split
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => setIntelOpen((v) => !v)}
+          >
+            Insights
+          </button>
+        </div>
+
+        {mode === 'revise' && current && (
+          <div className="np-revise-banner an-pad-hide-focus">
+            <span>Revision mode — grade yourself in Recall Studio when ready.</span>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => {
+                void (async () => {
+                  if (!noteId) return
+                  if (!current.revision) await scheduleNoteRevision(noteId)
+                  showToast('Open Study → Quick / Progressive to revise')
+                })()
+              }}
+            >
+              Schedule
+            </button>
+          </div>
         )}
+
+        <div className="np-workspace-pads">
+          <VideoNotesPad
+            videoId={STANDALONE_NOTE_VIDEO_ID}
+            section="Notes"
+            folderTitle="Study notes"
+            notes={standaloneNotes}
+            ready={ready}
+            initialNoteId={noteId}
+            standalone
+            onEnsureLibrary={async () => ({ id: 'standalone-notes' })}
+            onAdd={(input) =>
+              addNote({
+                ...input,
+                videoId: STANDALONE_NOTE_VIDEO_ID,
+                section: input.section || 'Notes',
+              })
+            }
+            onUpdate={updateNote}
+            onRemove={removeNote}
+            onRecallGrade={(result) => {
+              if (!noteId) return
+              const q =
+                result === 'remembered' ? 1 : result === 'partial' ? 2 : 0
+              void (async () => {
+                const n = notes.find((x) => x.id === noteId)
+                if (!n?.revision) await scheduleNoteRevision(noteId)
+                await reviewNoteRevision(noteId, q)
+              })()
+            }}
+          />
+          {split && related[0] && (
+            <div className="np-split-pane">
+              <header>
+                <strong>{noteTitle(related[0])}</strong>
+                <Link to={openNoteHref(related[0])} className="ghost">
+                  Open
+                </Link>
+              </header>
+              <p className="muted-line">
+                Related note — open fully to edit. Split keeps context while you write.
+              </p>
+            </div>
+          )}
+        </div>
       </div>
-      <VideoNotesPad
-        videoId={STANDALONE_NOTE_VIDEO_ID}
-        section="Notes"
-        folderTitle="Study notes"
-        notes={standaloneNotes}
-        ready={ready}
-        initialNoteId={noteId}
-        standalone
-        onEnsureLibrary={async () => ({ id: 'standalone-notes' })}
-        onAdd={(input) =>
-          addNote({
-            ...input,
-            videoId: STANDALONE_NOTE_VIDEO_ID,
-            section: input.section || 'Notes',
-          })
-        }
-        onUpdate={updateNote}
-        onRemove={removeNote}
-        onRecallGrade={(result) => {
-          if (!noteId) return
-          const q = result === 'remembered' ? 1 : result === 'partial' ? 2 : 0
-          void (async () => {
-            const n = notes.find((x) => x.id === noteId)
-            if (!n?.revision) await scheduleNoteRevision(noteId)
-            await reviewNoteRevision(noteId, q)
-          })()
-        }}
-      />
+
+      {intelOpen && (
+        <aside className="np-intel an-pad-hide-focus" aria-label="Study intelligence">
+          <header>
+            <strong>Insights</strong>
+            <button type="button" className="ghost" onClick={() => setIntelOpen(false)}>
+              Close
+            </button>
+          </header>
+          <p className="muted-line">
+            Local suggestions only — never overwrites your note.
+          </p>
+          {hints.length === 0 ? (
+            <p className="empty-inline">Looks solid. Keep writing.</p>
+          ) : (
+            <ul>
+              {hints.map((h) => (
+                <li key={h}>{h}</li>
+              ))}
+            </ul>
+          )}
+          {current && (
+            <div className="np-pipeline">
+              <h3>Note → exam</h3>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() =>
+                  void addNote({
+                    videoId: STANDALONE_NOTE_VIDEO_ID,
+                    section: 'Notes',
+                    kind: 'revision',
+                    titleOverride: `Summary · ${noteTitle(current)}`,
+                    linkedNoteIds: [current.id],
+                    blocks: [
+                      emptyTextBlock(
+                        buildSummaryStub(
+                          current,
+                          noteTitle(current),
+                        ),
+                      ),
+                    ],
+                  }).then((n) => {
+                    showToast('Summary draft created (original unchanged)')
+                    navigate(openNoteHref(n))
+                  })
+                }
+              >
+                Generate summary draft
+              </button>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() =>
+                  void addNote({
+                    videoId: STANDALONE_NOTE_VIDEO_ID,
+                    section: 'Notes',
+                    kind: 'revision',
+                    blocks: [
+                      emptyTextBlock(
+                        buildRevisionSheet(
+                          selectionToCloze(noteTitle(current)),
+                        ),
+                      ),
+                    ],
+                  }).then((n) => {
+                    showToast('Revision sheet created')
+                    navigate(openNoteHref(n))
+                  })
+                }
+              >
+                Create revision sheet
+              </button>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() =>
+                  showToast(mnemonicStub(noteTitle(current)))
+                }
+              >
+                Suggest mnemonic
+              </button>
+              <Link to="/notes/canvas" className="ghost">
+                Open mind map canvas
+              </Link>
+            </div>
+          )}
+          {current?.recallHistory && current.recallHistory.length > 0 && (
+            <div className="np-timeline">
+              <h3>Study timeline</h3>
+              <p>
+                Created {current.createdAt.slice(0, 10)} · Edited{' '}
+                {current.updatedAt.slice(0, 10)}
+              </p>
+              <p>Before vs now</p>
+              <ul>
+                {[...current.recallHistory].slice(0, 6).map((r) => (
+                  <li key={r.id}>
+                    {r.at.slice(0, 16).replace('T', ' ')} · {r.result}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {related.length > 0 && (
+            <div className="nk-related">
+              <span>Related</span>
+              {related.map((n) => (
+                <Link key={n.id} to={openNoteHref(n)}>
+                  {noteTitle(n)}
+                </Link>
+              ))}
+            </div>
+          )}
+        </aside>
+      )}
     </div>
   )
 }

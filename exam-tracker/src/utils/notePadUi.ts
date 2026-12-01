@@ -291,6 +291,9 @@ const PAPER_KEY = 'exampulse-note-paper'
 const READER_KEY = 'exampulse-note-reader'
 
 export type NotePaperTheme =
+  | 'cream'
+  | 'academic'
+  | 'cornell'
   | 'day'
   | 'night'
   | 'lined'
@@ -305,8 +308,11 @@ export const NOTE_PAPER_THEMES: Array<{
   hint: string
 }> = [
   { id: 'day', label: 'Day', hint: 'Clean white paper' },
+  { id: 'cream', label: 'Cream', hint: 'Warm reading paper' },
   { id: 'lined', label: 'Lined', hint: 'Notebook ruled lines' },
   { id: 'dotted', label: 'Dotted', hint: 'Soft dot grid' },
+  { id: 'academic', label: 'Academic', hint: 'Margin + subtle grid' },
+  { id: 'cornell', label: 'Cornell', hint: 'Cue column guide' },
   { id: 'mist', label: 'Mist', hint: 'Cool blue-gray wash' },
   { id: 'kraft', label: 'Kraft', hint: 'Warm craft paper' },
   { id: 'slate', label: 'Slate', hint: 'Cool gray desk' },
