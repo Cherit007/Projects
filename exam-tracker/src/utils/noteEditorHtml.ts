@@ -74,6 +74,29 @@ export function markdownToEditorHtml(raw: string): string {
       continue
     }
 
+    // GitHub-style alerts: > [!tip] / > body
+    const alertOpen = trimmed.match(/^>\s*\[!([a-z0-9-]+)\]\s*(.*)$/i)
+    if (alertOpen) {
+      const kind = alertOpen[1]!.toLowerCase()
+      const first = alertOpen[2] || ''
+      const bodyLines: string[] = []
+      if (first.trim()) bodyLines.push(first)
+      i++
+      while (i < lines.length) {
+        const rawLine = lines[i]!
+        const t = rawLine.trim()
+        if (!t.startsWith('>')) break
+        if (/^>\s*\[!/i.test(t)) break
+        bodyLines.push(t.replace(/^>\s?/, ''))
+        i++
+      }
+      const inner = bodyLines.map((l) => inlineMdToHtml(l) || '<br>').join('<br>')
+      out.push(
+        `<aside class="an-callout an-callout-${escapeAttr(kind)}" data-callout="${escapeAttr(kind)}"><div class="an-callout-label">${escapeText(kind)}</div><div class="an-callout-body">${inner}</div></aside>`,
+      )
+      continue
+    }
+
     out.push(`<div>${inlineMdToHtml(trimmed)}</div>`)
     i++
   }
@@ -215,6 +238,28 @@ function walkBlocks(parent: HTMLElement, parts: string[]) {
 
     if (tag === 'li') {
       parts.push(`\n- ${inlineToMd(el)}`)
+      continue
+    }
+
+    if (tag === 'aside' && el.classList.contains('an-callout')) {
+      const kind =
+        el.getAttribute('data-callout') ||
+        [...el.classList]
+          .find((c) => c.startsWith('an-callout-') && c !== 'an-callout')
+          ?.replace('an-callout-', '') ||
+        'tip'
+      const bodyEl = el.querySelector('.an-callout-body') as HTMLElement | null
+      const raw = (bodyEl?.innerText || el.innerText || '')
+        .replace(/\u00a0/g, ' ')
+        .trim()
+      const lines = raw.split(/\n/).filter((l, idx) => {
+        // Drop the label line if it was pulled into innerText
+        if (idx === 0 && l.toLowerCase() === kind.toLowerCase()) return false
+        return true
+      })
+      parts.push(`\n> [!${kind}]\n`)
+      if (!lines.length) parts.push('> \n')
+      else for (const line of lines) parts.push(`> ${line}\n`)
       continue
     }
 

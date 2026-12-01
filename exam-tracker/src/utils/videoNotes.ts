@@ -1,5 +1,49 @@
 /** Rich YouTube study notes (text + screenshots), keyed by YouTube video id. */
 
+/** Free-floating notes (not tied to a YouTube video). */
+export const STANDALONE_NOTE_VIDEO_ID = '_standalone'
+
+/** Bump when additive knowledge fields land; readers normalize older rows. */
+export const NOTE_SCHEMA_VERSION = 2
+
+export type NoteKind =
+  | 'blank'
+  | 'concept'
+  | 'formula'
+  | 'revision'
+  | 'mistake'
+  | 'current-affairs'
+
+/** SM-2 card stored on the note (reuses Prep lab math, not a second engine). */
+export type NoteRevisionState = {
+  due: string
+  interval: number
+  ease: number
+  reps: number
+}
+
+export type NoteSourceRef =
+  | {
+      type: 'youtube'
+      videoId: string
+      title?: string
+      timestampSec?: number
+    }
+  | {
+      type: 'pdf'
+      docId: string
+      name?: string
+      page?: number
+    }
+
+export type NoteRecallAttempt = {
+  id: string
+  at: string
+  mode: string
+  result: 'remembered' | 'partial' | 'forgot'
+  note?: string
+}
+
 /** Simple ink on a screenshot (normalized 0–1 coordinates). */
 export type NoteInkStroke = {
   id: string
@@ -17,6 +61,8 @@ export type VideoNoteImage = {
   createdAt: string
   /** Optional arrow / underline markup */
   ink?: NoteInkStroke[]
+  /** Caption / description under the shot */
+  caption?: string
 }
 
 /** Interleaved Apple Notes–style blocks: text, then pic, then notes under it… */
@@ -26,7 +72,7 @@ export type VideoNoteBlock =
 
 export type VideoNoteEntry = {
   id: string
-  /** YouTube 11-char id — primary join key */
+  /** YouTube 11-char id — or STANDALONE_NOTE_VIDEO_ID for free notes */
   videoId: string
   /** ExamPulse library row when known */
   libraryVideoId?: string
@@ -44,6 +90,49 @@ export type VideoNoteEntry = {
   fontPreset?: 'clean' | 'classic' | 'hand' | 'mixed'
   createdAt: string
   updatedAt: string
+  /** Knowledge-system fields (optional — older notes omit them) */
+  schemaVersion?: number
+  kind?: NoteKind
+  starred?: boolean
+  archived?: boolean
+  trashedAt?: string | null
+  lastViewedAt?: string
+  /** Explicit title; otherwise derived from first text line */
+  titleOverride?: string
+  /** Manual related-note links */
+  linkedNoteIds?: string[]
+  sourceRefs?: NoteSourceRef[]
+  revision?: NoteRevisionState
+  recallHistory?: NoteRecallAttempt[]
+}
+
+/** Fill defaults so old IndexedDB rows keep working. */
+export function normalizeVideoNote(raw: VideoNoteEntry): VideoNoteEntry {
+  return {
+    ...raw,
+    videoId: raw.videoId || STANDALONE_NOTE_VIDEO_ID,
+    section: raw.section || 'Notes',
+    body: raw.body ?? '',
+    images: Array.isArray(raw.images) ? raw.images : [],
+    schemaVersion: raw.schemaVersion ?? 1,
+    kind: raw.kind ?? 'blank',
+    starred: !!raw.starred,
+    archived: !!raw.archived,
+    trashedAt: raw.trashedAt ?? null,
+    linkedNoteIds: Array.isArray(raw.linkedNoteIds)
+      ? raw.linkedNoteIds.filter(Boolean)
+      : [],
+    sourceRefs: Array.isArray(raw.sourceRefs) ? raw.sourceRefs : [],
+    recallHistory: Array.isArray(raw.recallHistory) ? raw.recallHistory : [],
+  }
+}
+
+export function isStandaloneNote(note: VideoNoteEntry): boolean {
+  return (
+    !note.videoId ||
+    note.videoId === STANDALONE_NOTE_VIDEO_ID ||
+    note.videoId === '_note'
+  )
 }
 
 export function newNoteId(prefix = 'vn'): string {
@@ -91,6 +180,7 @@ export function blocksToImages(blocks: VideoNoteBlock[]): VideoNoteImage[] {
 }
 
 export function noteTitle(note: VideoNoteEntry): string {
+  if (note.titleOverride?.trim()) return note.titleOverride.trim().slice(0, 72)
   const first = noteBlocks(note).find(
     (b) => b.type === 'text' && b.text.trim(),
   )

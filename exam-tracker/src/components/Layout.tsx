@@ -17,6 +17,7 @@ const PRIMARY = [
 ] as const
 
 const MORE = [
+  { to: '/notes', label: 'Notes' },
   { to: '/prep', label: 'Prep lab' },
   { to: '/roadmap', label: 'Roadmap' },
   { to: '/compare', label: 'Compare' },
@@ -90,8 +91,9 @@ export function Layout() {
   const [moreOpen, setMoreOpen] = useState(false)
 
   const notesPad =
-    location.pathname.includes('/youtube/capture') &&
-    new URLSearchParams(location.search).get('pad') === '1'
+    location.pathname.startsWith('/notes/workspace') ||
+    (location.pathname.includes('/youtube/capture') &&
+      new URLSearchParams(location.search).get('pad') === '1')
 
   useEffect(() => {
     document.documentElement.classList.toggle('notes-pad-active', notesPad)

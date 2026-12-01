@@ -22,6 +22,8 @@ import { PracticePage } from './pages/PracticePage'
 import { RoadmapPage } from './pages/RoadmapPage'
 import { TopicsPage } from './pages/TopicsPage'
 import { TopicWorkspacePage } from './pages/TopicWorkspacePage'
+import { NotesPage } from './pages/NotesPage'
+import { NotesWorkspacePage } from './pages/NotesWorkspacePage'
 import { VideosPage } from './pages/VideosPage'
 import { VideoNotesCapturePage } from './pages/VideoNotesCapturePage'
 import { VideoSectionNotesPage } from './pages/VideoSectionNotesPage'
@@ -38,6 +40,8 @@ function routes() {
         { path: 'exam/:examId', Component: ExamDetail },
         { path: 'topics', Component: TopicsPage },
         { path: 'topics/:topicId', Component: TopicWorkspacePage },
+        { path: 'notes', Component: NotesPage },
+        { path: 'notes/workspace', Component: NotesWorkspacePage },
         { path: 'roadmap', Component: RoadmapPage },
         { path: 'compare', Component: ComparePage },
         { path: 'focus', Component: FocusPage },
@@ -67,6 +71,8 @@ function BrowserApp() {
           <Route path="exam/:examId" element={<ExamDetail />} />
           <Route path="topics" element={<TopicsPage />} />
           <Route path="topics/:topicId" element={<TopicWorkspacePage />} />
+          <Route path="notes" element={<NotesPage />} />
+          <Route path="notes/workspace" element={<NotesWorkspacePage />} />
           <Route path="roadmap" element={<RoadmapPage />} />
           <Route path="compare" element={<ComparePage />} />
           <Route path="focus" element={<FocusPage />} />

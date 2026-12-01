@@ -23,6 +23,8 @@ import {
   EMPTY_COACH_TIPS,
   detectSlashQuery,
   extractNoteOutline,
+  CALLOUT_SLASH_IDS,
+  calloutMarkdown,
   filterSlashCommands,
   loadFocusMode,
   NOTE_PAPER_THEMES,
@@ -119,6 +121,14 @@ type Props = {
   libraryVideoId?: string
   /** Default syllabus links from the library video */
   defaultTopicIds?: string[]
+  /** Open this note id on hydrate (dashboard deep link). */
+  initialNoteId?: string | null
+  /** Hide YouTube-specific chrome when editing standalone notes. */
+  standalone?: boolean
+  /** Recall Studio grades → spaced revision on the open note. */
+  onRecallGrade?: (
+    result: 'remembered' | 'partial' | 'forgot',
+  ) => void
   onEnsureLibrary: () => Promise<{ id: string }>
   onAdd: (input: {
     videoId: string
@@ -157,6 +167,9 @@ export function VideoNotesPad({
   ready,
   libraryVideoId,
   defaultTopicIds,
+  initialNoteId = null,
+  standalone = false,
+  onRecallGrade,
   onEnsureLibrary,
   onAdd,
   onUpdate,
@@ -196,7 +209,7 @@ export function VideoNotesPad({
   const [selBubble, setSelBubble] = useState<SelBubble | null>(null)
   const [coverOpen, setCoverOpen] = useState(false)
   const [coverMode, setCoverMode] = useState<
-    'tape' | 'type' | 'match' | 'blurt'
+    'tape' | 'type' | 'match' | 'blurt' | 'quick' | 'formula' | 'explain'
   >('tape')
   const [findOpen, setFindOpen] = useState(false)
   const [findQuery, setFindQuery] = useState('')
@@ -367,6 +380,11 @@ export function VideoNotesPad({
   useEffect(() => {
     setHydrated(false)
     setSheetOpen(false)
+    // Deep link from Notes dashboard — skip stale draft for that note
+    if (initialNoteId) {
+      setHydrated(true)
+      return
+    }
     const draft = loadPadDraft(videoId)
     if (draft && (blocksHaveContent(draft.blocks) || draft.editingId)) {
       setBlocks(
@@ -395,14 +413,28 @@ export function VideoNotesPad({
       timestampSec != null ? formatNoteClock(timestampSec) : '',
     )
     setHydrated(true)
-  }, [videoId, timestampSec, defaultTopicIds])
+  }, [videoId, timestampSec, defaultTopicIds, initialNoteId])
 
-  // After notes load, if blank canvas, open newest note for studying continuity
+  // After notes load, open deep-linked / newest note
   useEffect(() => {
     if (!hydrated || !ready) return
+    if (initialNoteId) {
+      const hit = notes.find((n) => n.id === initialNoteId)
+      if (hit) loadNote(hit, { silent: true })
+      return
+    }
     if (editingId || blocksHaveContent(blocks)) return
     if (videoNotes[0]) loadNote(videoNotes[0], { silent: true })
-  }, [hydrated, ready, videoNotes, editingId, blocks, loadNote])
+  }, [
+    hydrated,
+    ready,
+    videoNotes,
+    editingId,
+    blocks,
+    loadNote,
+    initialNoteId,
+    notes,
+  ])
 
   // Persist working draft
   useEffect(() => {
@@ -808,7 +840,9 @@ export function VideoNotesPad({
     [videoNotes],
   )
 
-  const openStudy = (mode: 'tape' | 'type' | 'match' | 'blurt') => {
+  const openStudy = (
+    mode: 'tape' | 'type' | 'match' | 'blurt' | 'quick' | 'formula' | 'explain',
+  ) => {
     setCoverMode(mode)
     setSheetOpen(false)
     setCoverOpen(true)
@@ -1102,6 +1136,31 @@ export function VideoNotesPad({
       )
       handle.apply('timestamp', stamp)
       setTimeDraft(stamp)
+      return
+    }
+    if (cmd.id === 'comparison') {
+      const table =
+        '\n| Point | A | B |\n| --- | --- | --- |\n|  |  |  |\n'
+      document.execCommand('insertText', false, table)
+      handle.setMarkdown(handle.getMarkdown(), { caretEnd: true })
+      return
+    }
+    if (cmd.id === 'flashcard') {
+      document.execCommand(
+        'insertText',
+        false,
+        '\nPrompt — ==answer==\n',
+      )
+      handle.setMarkdown(handle.getMarkdown(), { caretEnd: true })
+      return
+    }
+    if (cmd.id === 'image') {
+      fileRef.current?.click()
+      return
+    }
+    if (CALLOUT_SLASH_IDS.has(cmd.id)) {
+      const md = calloutMarkdown(cmd.id, '')
+      handle.insertMarkdownAtCaret(md)
     }
   }
 
@@ -1956,17 +2015,19 @@ export function VideoNotesPad({
               e.target.value = ''
             }}
           />
-          <a
-            className="an-pad-yt"
-            href={youtubeWatchUrl(videoId, {
-              startSec: parseNoteTime(timeDraft) ?? timestampSec,
-            })}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Open YouTube"
-          >
-            ▶
-          </a>
+          {!standalone && (
+            <a
+              className="an-pad-yt"
+              href={youtubeWatchUrl(videoId, {
+                startSec: parseNoteTime(timeDraft) ?? timestampSec,
+              })}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open YouTube"
+            >
+              ▶
+            </a>
+          )}
         </div>
       </div>
 
@@ -2121,6 +2182,27 @@ export function VideoNotesPad({
                       >
                         Blurt
                       </button>
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() => openStudy('quick')}
+                      >
+                        Quick
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() => openStudy('formula')}
+                      >
+                        Formula
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() => openStudy('explain')}
+                      >
+                        Explain
+                      </button>
                     </div>
                     <label className="an-pad-tape-toggle">
                       <input
@@ -2253,6 +2335,7 @@ export function VideoNotesPad({
           notes={videoNotes}
           initialMode={coverMode}
           onClose={() => setCoverOpen(false)}
+          onGrade={onRecallGrade}
         />
       )}
     </div>

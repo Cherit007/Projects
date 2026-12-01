@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  extractExplainPrompts,
+  extractFormulaPrompts,
   extractKeyTermsFromNotes,
   shuffleInPlace,
   typedAnswerOk,
@@ -16,24 +18,34 @@ import {
 
 type Card = ClozeItem & { noteTitle: string }
 
-type Mode = 'tape' | 'type' | 'match' | 'blurt'
+export type RecallMode =
+  | 'tape'
+  | 'type'
+  | 'match'
+  | 'blurt'
+  | 'quick'
+  | 'formula'
+  | 'explain'
 
 type Props = {
   notes: VideoNoteEntry[]
   onClose: () => void
   /** Optional initial mode */
-  initialMode?: Mode
+  initialMode?: RecallMode
+  /** Persist Remembered / Partial / Forgot (Notes revision). */
+  onGrade?: (result: 'remembered' | 'partial' | 'forgot') => void
 }
 
 /**
- * Full-screen active-recall study: tape, type, match, blurt.
+ * Recall Studio — active recall over existing notes (never mutates source).
  */
 export function NotePadCoverMode({
   notes,
   onClose,
   initialMode = 'tape',
+  onGrade,
 }: Props) {
-  const [mode, setMode] = useState<Mode>(initialMode)
+  const [mode, setMode] = useState<RecallMode>(initialMode)
   const deck = useMemo(() => {
     const out: Card[] = []
     const seen = new Set<string>()
@@ -50,18 +62,23 @@ export function NotePadCoverMode({
   }, [notes])
 
   const terms = useMemo(() => extractKeyTermsFromNotes(notes), [notes])
+  const formulas = useMemo(() => extractFormulaPrompts(notes), [notes])
+  const explains = useMemo(() => extractExplainPrompts(notes), [notes])
 
   return (
-    <div className="an-cover" role="dialog" aria-label="Study session">
+    <div className="an-cover" role="dialog" aria-label="Recall Studio">
       <header className="an-cover-top">
-        <strong>Study</strong>
-        <nav className="an-cover-modes" aria-label="Study mode">
+        <strong>Recall Studio</strong>
+        <nav className="an-cover-modes" aria-label="Recall mode">
           {(
             [
               ['tape', 'Tape'],
               ['type', 'Type'],
               ['match', 'Match'],
               ['blurt', 'Blurt'],
+              ['quick', 'Quick'],
+              ['formula', 'Formula'],
+              ['explain', 'Explain'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -84,6 +101,15 @@ export function NotePadCoverMode({
       {mode === 'match' && <MatchMode deck={deck} onClose={onClose} />}
       {mode === 'blurt' && (
         <BlurtMode notes={notes} terms={terms} onClose={onClose} />
+      )}
+      {mode === 'quick' && (
+        <QuickMode deck={deck} onClose={onClose} onGrade={onGrade} />
+      )}
+      {mode === 'formula' && (
+        <FormulaMode prompts={formulas} onClose={onClose} onGrade={onGrade} />
+      )}
+      {mode === 'explain' && (
+        <ExplainMode prompts={explains} onClose={onClose} onGrade={onGrade} />
       )}
     </div>
   )
@@ -469,6 +495,304 @@ function MatchMode({
         </div>
       </div>
     </>
+  )
+}
+
+/* ——— Quick Recall: reveal + Remembered / Partial / Forgot ——— */
+function QuickMode({
+  deck,
+  onClose,
+  onGrade,
+}: {
+  deck: Card[]
+  onClose: () => void
+  onGrade?: (result: 'remembered' | 'partial' | 'forgot') => void
+}) {
+  const [order, setOrder] = useState<number[]>([])
+  const [cursor, setCursor] = useState(0)
+  const [revealed, setRevealed] = useState(false)
+  const [cleared, setCleared] = useState(0)
+
+  useEffect(() => {
+    setOrder(deck.map((_, i) => i))
+    setCursor(0)
+    setRevealed(false)
+    setCleared(0)
+  }, [deck])
+
+  const total = deck.length
+  const done = total > 0 && cursor >= order.length
+  const card = !done && order[cursor] != null ? deck[order[cursor]!] : null
+
+  const grade = (result: 'remembered' | 'partial' | 'forgot') => {
+    onGrade?.(result)
+    if (result === 'remembered') setCleared((c) => c + 1)
+    setRevealed(false)
+    setCursor((c) => c + 1)
+  }
+
+  if (!total) return <EmptyClozes onClose={onClose} />
+  if (done) {
+    return (
+      <DonePanel
+        total={cleared}
+        label="quick recall"
+        onClose={onClose}
+        onAgain={() => {
+          setOrder(deck.map((_, i) => i))
+          setCursor(0)
+          setRevealed(false)
+          setCleared(0)
+        }}
+      />
+    )
+  }
+
+  return (
+    <>
+      <div className="an-cover-meta">
+        <span>
+          Quick {cursor + 1} / {total}
+        </span>
+      </div>
+      {card && (
+        <div className="an-cover-card">
+          <p className="an-cover-from">{card.noteTitle}</p>
+          <p className="an-cover-stem">{card.stem}</p>
+          {!revealed ? (
+            <button
+              type="button"
+              className="an-cover-tape"
+              onClick={() => setRevealed(true)}
+            >
+              Reveal answer
+            </button>
+          ) : (
+            <>
+              <p className="an-cover-answer">{card.answer}</p>
+              <div className="an-cover-actions">
+                <button
+                  type="button"
+                  className="an-cover-again"
+                  onClick={() => grade('forgot')}
+                >
+                  Forgot
+                </button>
+                <button
+                  type="button"
+                  className="an-cover-ghost"
+                  onClick={() => grade('partial')}
+                >
+                  Partial
+                </button>
+                <button
+                  type="button"
+                  className="an-cover-knew"
+                  onClick={() => grade('remembered')}
+                >
+                  Remembered
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </>
+  )
+}
+
+function FormulaMode({
+  prompts,
+  onClose,
+  onGrade,
+}: {
+  prompts: ReturnType<typeof extractFormulaPrompts>
+  onClose: () => void
+  onGrade?: (result: 'remembered' | 'partial' | 'forgot') => void
+}) {
+  const [i, setI] = useState(0)
+  const [typed, setTyped] = useState('')
+  const [show, setShow] = useState(false)
+  const p = prompts[i]
+
+  if (!prompts.length) {
+    return (
+      <div className="an-cover-empty">
+        <p>
+          No formulas found. Add a Formula template note or a{' '}
+          <code>/formula</code> callout.
+        </p>
+        <button type="button" className="an-cover-primary" onClick={onClose}>
+          Back
+        </button>
+      </div>
+    )
+  }
+  if (!p) {
+    return (
+      <DonePanel
+        total={prompts.length}
+        label="formula"
+        onClose={onClose}
+        onAgain={() => {
+          setI(0)
+          setTyped('')
+          setShow(false)
+        }}
+      />
+    )
+  }
+
+  return (
+    <div className="an-cover-card">
+      <p className="an-cover-from">{p.noteTitle}</p>
+      <p className="an-cover-stem">{p.prompt}</p>
+      <textarea
+        className="an-cover-blurt-area"
+        rows={3}
+        value={typed}
+        onChange={(e) => setTyped(e.target.value)}
+        placeholder="Write the formula from memory…"
+      />
+      {show && <p className="an-cover-answer">{p.formula}</p>}
+      <div className="an-cover-actions">
+        {!show ? (
+          <button
+            type="button"
+            className="an-cover-knew"
+            onClick={() => setShow(true)}
+          >
+            Reveal formula
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="an-cover-again"
+              onClick={() => {
+                onGrade?.(
+                  typedAnswerOk(typed, p.formula) ? 'remembered' : 'forgot',
+                )
+                setI((x) => x + 1)
+                setTyped('')
+                setShow(false)
+              }}
+            >
+              Next
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function ExplainMode({
+  prompts,
+  onClose,
+  onGrade,
+}: {
+  prompts: ReturnType<typeof extractExplainPrompts>
+  onClose: () => void
+  onGrade?: (result: 'remembered' | 'partial' | 'forgot') => void
+}) {
+  const [i, setI] = useState(0)
+  const [typed, setTyped] = useState('')
+  const [peek, setPeek] = useState(false)
+  const p = prompts[i]
+
+  if (!prompts.length) {
+    return (
+      <div className="an-cover-empty">
+        <p>Add headings with short explanations to use Explain It.</p>
+        <button type="button" className="an-cover-primary" onClick={onClose}>
+          Back
+        </button>
+      </div>
+    )
+  }
+  if (!p) {
+    return (
+      <DonePanel
+        total={prompts.length}
+        label="explain"
+        onClose={onClose}
+        onAgain={() => {
+          setI(0)
+          setTyped('')
+          setPeek(false)
+        }}
+      />
+    )
+  }
+
+  return (
+    <div className="an-cover-card">
+      <p className="an-cover-from">{p.noteTitle}</p>
+      <p className="an-cover-stem">Explain: {p.concept}</p>
+      <textarea
+        className="an-cover-blurt-area"
+        rows={5}
+        value={typed}
+        onChange={(e) => setTyped(e.target.value)}
+        placeholder="Explain in your own words…"
+      />
+      {peek && (
+        <div className="an-cover-blurt-notes">
+          <p>{p.explanation}</p>
+        </div>
+      )}
+      <div className="an-cover-actions">
+        {!peek ? (
+          <button
+            type="button"
+            className="an-cover-knew"
+            onClick={() => setPeek(true)}
+          >
+            Compare
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="an-cover-again"
+              onClick={() => {
+                onGrade?.('forgot')
+                setI((x) => x + 1)
+                setTyped('')
+                setPeek(false)
+              }}
+            >
+              Forgot
+            </button>
+            <button
+              type="button"
+              className="an-cover-ghost"
+              onClick={() => {
+                onGrade?.('partial')
+                setI((x) => x + 1)
+                setTyped('')
+                setPeek(false)
+              }}
+            >
+              Partial
+            </button>
+            <button
+              type="button"
+              className="an-cover-knew"
+              onClick={() => {
+                onGrade?.('remembered')
+                setI((x) => x + 1)
+                setTyped('')
+                setPeek(false)
+              }}
+            >
+              Remembered
+            </button>
+          </>
+        )}
+      </div>
+    </div>
   )
 }
 

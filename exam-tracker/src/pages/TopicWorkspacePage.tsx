@@ -294,8 +294,11 @@ export function TopicWorkspacePage() {
           <div className="tw-panel-body">
             <header className="tw-panel-head">
               <h3>Notes</h3>
-              <Link to="/youtube" className="ghost">
-                Open YouTube pad
+              <Link
+                to={`/notes?topic=${encodeURIComponent(topic.id)}`}
+                className="ghost"
+              >
+                Notes home
               </Link>
             </header>
             <ul className="tw-subtopics">

@@ -696,6 +696,9 @@ export function PrepLab() {
             >
               Download backup JSON
             </button>
+            <Link to="/notes" className="ghost">
+              Notes backup (IndexedDB)
+            </Link>
             <label className="import-btn ghost">
               Restore backup
               <input

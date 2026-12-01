@@ -9,6 +9,7 @@ import {
 } from './noteStudy'
 import {
   noteBlocks,
+  noteTitle,
   parseNoteTime,
   type VideoNoteEntry,
 } from './videoNotes'
@@ -24,6 +25,106 @@ export type NoteStamp = {
   label: string
   noteId: string
   noteTitle: string
+}
+
+export type FormulaPrompt = {
+  id: string
+  prompt: string
+  formula: string
+  noteTitle: string
+}
+
+export type ExplainPrompt = {
+  id: string
+  concept: string
+  explanation: string
+  noteTitle: string
+}
+
+/** Pull formula callouts / “Formula” sections for Formula Recall. */
+export function extractFormulaPrompts(notes: VideoNoteEntry[]): FormulaPrompt[] {
+  const out: FormulaPrompt[] = []
+  for (const n of notes) {
+    const title = noteTitle(n)
+    for (const b of noteBlocks(n)) {
+      if (b.type !== 'text') continue
+      const text = b.text
+      const re = />\s*\[!formula\]\s*\n>((?:.|\n)*?)(?=\n>\s*\[!|\n##|\n#|$)/gi
+      let m: RegExpExecArray | null
+      while ((m = re.exec(text))) {
+        const formula = m[1]!
+          .split('\n')
+          .map((l) => l.replace(/^>\s?/, '').trim())
+          .filter(Boolean)
+          .join(' ')
+        if (!formula) continue
+        out.push({
+          id: `${n.id}_${out.length}`,
+          prompt: title || 'Write the formula',
+          formula,
+          noteTitle: title || 'Formula',
+        })
+      }
+      for (const line of text.split('\n')) {
+        const t = line.trim()
+        if (/[=≈]/.test(t) && t.length < 120 && !t.startsWith('>')) {
+          out.push({
+            id: `${n.id}_eq_${out.length}`,
+            prompt: 'Reproduce this formula',
+            formula: t.replace(/^\*\*|\*\*$/g, ''),
+            noteTitle: title || 'Formula',
+          })
+        }
+      }
+    }
+  }
+  // Dedupe by formula text
+  const seen = new Set<string>()
+  return out.filter((p) => {
+    const k = p.formula.toLowerCase()
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+}
+
+/** Heading + following paragraph for Explain It. */
+export function extractExplainPrompts(notes: VideoNoteEntry[]): ExplainPrompt[] {
+  const out: ExplainPrompt[] = []
+  for (const n of notes) {
+    const title = noteTitle(n)
+    for (const b of noteBlocks(n)) {
+      if (b.type !== 'text') continue
+      const lines = b.text.split('\n')
+      for (let i = 0; i < lines.length; i++) {
+        const h = lines[i]!.match(/^#{1,3}\s+(.+)$/)
+        if (!h) continue
+        const concept = h[1]!.replace(/\*\*/g, '').trim()
+        if (
+          !concept ||
+          /^(definition|explanation|examples?|formula|variables|shortcut)/i.test(
+            concept,
+          )
+        )
+          continue
+        const body: string[] = []
+        for (let j = i + 1; j < lines.length; j++) {
+          if (/^#{1,3}\s+/.test(lines[j]!)) break
+          const t = lines[j]!.trim()
+          if (t) body.push(t.replace(/^>\s?\[!.+\]\s*/, '').replace(/^>\s?/, ''))
+          if (body.join(' ').length > 280) break
+        }
+        if (!body.length) continue
+        out.push({
+          id: `${n.id}_${i}`,
+          concept,
+          explanation: body.join(' ').slice(0, 400),
+          noteTitle: title || concept,
+        })
+      }
+    }
+  }
+  return out.slice(0, 40)
 }
 
 /** Normalize for loose typed-answer grading. */
