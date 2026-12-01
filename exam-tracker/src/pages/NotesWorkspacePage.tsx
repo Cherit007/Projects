@@ -17,6 +17,10 @@ import {
   noteTitle,
 } from '../utils/videoNotes'
 import { relatedNotes, openNoteHref } from '../utils/noteKnowledge'
+import {
+  extractKeyPoints,
+  extractSummaryBlurb,
+} from '../utils/noteSidePanels'
 import { showToast } from '../utils/toastBus'
 
 const TABS_KEY = 'exampulse-notes-tabs-v1'
@@ -84,6 +88,25 @@ export function NotesWorkspacePage() {
     () => (current ? localIntelligenceHints(current) : []),
     [current],
   )
+  const keyPoints = useMemo(
+    () => (current ? extractKeyPoints(current) : []),
+    [current],
+  )
+  const summaryBlurb = useMemo(
+    () => (current ? extractSummaryBlurb(current) : ''),
+    [current],
+  )
+
+  const shareNote = async () => {
+    if (!current) return
+    const url = `${window.location.origin}${window.location.pathname}#${openNoteHref(current)}`
+    try {
+      await navigator.clipboard.writeText(url)
+      showToast('Link copied')
+    } catch {
+      showToast(url)
+    }
+  }
 
   useEffect(() => {
     document.title = current ? `${noteTitle(current)} · Notes` : 'Notes'
@@ -137,54 +160,64 @@ export function NotesWorkspacePage() {
     )
 
   return (
-    <div className={`np-workspace${split ? ' split' : ''}${nbOpen ? '' : ' nb-collapsed'}`}>
+    <div
+      className={`np-workspace np-workspace--ref${split ? ' split' : ''}${nbOpen ? '' : ' nb-collapsed'}`}
+    >
       <aside className="np-nb-rail an-pad-hide-focus" aria-label="Notebooks">
         <div className="np-nb-rail-head">
-          <strong>Notebooks</strong>
+          <strong>My Notebooks</strong>
           <button
             type="button"
-            className="ghost"
+            className="np-text-btn"
             onClick={() => setNbOpen((v) => !v)}
           >
             {nbOpen ? 'Hide' : 'Show'}
           </button>
         </div>
         {nbOpen && (
-          <ul className="np-nb-rail-list">
-            <li>
-              <Link to="/notes/workspace">Inbox</Link>
-              <span>{standaloneNotes.length}</span>
-            </li>
-            {notebooks.map((nb) => (
-              <li key={nb.id}>
-                <button
-                  type="button"
-                  className="np-nb-rail-item"
-                  style={{ borderLeftColor: notebookColor(nb.color) }}
-                  onClick={() => {
-                    const first = notesInNotebook(nb.id)[0]
-                    if (first) openTab(first.id)
-                    else showToast('No notes in this notebook yet')
-                  }}
-                >
-                  {nb.title}
-                </button>
-                <span>{notesInNotebook(nb.id).length}</span>
+          <>
+            <ul className="np-nb-rail-list">
+              <li>
+                <Link to="/notes/workspace">Inbox</Link>
+                <span>{standaloneNotes.length}</span>
               </li>
-            ))}
-            <li>
-              <Link to="/notes/canvas">Mind maps</Link>
-            </li>
-            <li>
-              <Link to="/notes/highlights">Highlights</Link>
-            </li>
-          </ul>
+              {notebooks.map((nb) => (
+                <li key={nb.id}>
+                  <button
+                    type="button"
+                    className="np-nb-rail-item"
+                    style={{ borderLeftColor: notebookColor(nb.color) }}
+                    onClick={() => {
+                      const first = notesInNotebook(nb.id)[0]
+                      if (first) openTab(first.id)
+                      else showToast('No notes in this notebook yet')
+                    }}
+                  >
+                    {nb.title}
+                  </button>
+                  <span>{notesInNotebook(nb.id).length}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="np-rail-label">Collections</p>
+            <ul className="np-nb-rail-list">
+              <li>
+                <Link to="/notes/canvas">Mind maps</Link>
+              </li>
+              <li>
+                <Link to="/notes/highlights">Highlights</Link>
+              </li>
+              <li>
+                <Link to="/notes?bucket=revision">Revision list</Link>
+              </li>
+            </ul>
+          </>
         )}
       </aside>
 
       <div className="np-workspace-main">
         <div className="nk-workspace-bar an-pad-hide-focus np-workspace-bar">
-          <Link to="/notes" className="ghost">
+          <Link to="/notes" className="np-text-btn">
             ← Notes
           </Link>
           <div className="nk-tabs" role="tablist" aria-label="Open notes">
@@ -233,15 +266,22 @@ export function NotesWorkspacePage() {
           </div>
           <button
             type="button"
-            className={`ghost${split ? ' on' : ''}`}
+            className="np-share-btn"
+            onClick={() => void shareNote()}
+            disabled={!current}
+          >
+            Share
+          </button>
+          <button
+            type="button"
+            className={`np-text-btn${split ? ' on' : ''}`}
             onClick={() => setSplit((v) => !v)}
-            title="Split related note"
           >
             Split
           </button>
           <button
             type="button"
-            className="ghost"
+            className="np-text-btn"
             onClick={() => setIntelOpen((v) => !v)}
           >
             Insights
@@ -268,45 +308,72 @@ export function NotesWorkspacePage() {
         )}
 
         <div className="np-workspace-pads">
-          <VideoNotesPad
-            videoId={STANDALONE_NOTE_VIDEO_ID}
-            section="Notes"
-            folderTitle="Study notes"
-            notes={standaloneNotes}
-            ready={ready}
-            initialNoteId={noteId}
-            standalone
-            onEnsureLibrary={async () => ({ id: 'standalone-notes' })}
-            onAdd={(input) =>
-              addNote({
-                ...input,
-                videoId: STANDALONE_NOTE_VIDEO_ID,
-                section: input.section || 'Notes',
-              })
-            }
-            onUpdate={updateNote}
-            onRemove={removeNote}
-            onRecallGrade={(result) => {
-              if (!noteId) return
-              const q =
-                result === 'remembered' ? 1 : result === 'partial' ? 2 : 0
-              void (async () => {
-                const n = notes.find((x) => x.id === noteId)
-                if (!n?.revision) await scheduleNoteRevision(noteId)
-                await reviewNoteRevision(noteId, q)
-              })()
-            }}
-          />
+          <div className="np-editor-stage">
+            <VideoNotesPad
+              videoId={STANDALONE_NOTE_VIDEO_ID}
+              section="Notes"
+              folderTitle="Study notes"
+              notes={standaloneNotes}
+              ready={ready}
+              initialNoteId={noteId}
+              standalone
+              onEnsureLibrary={async () => ({ id: 'standalone-notes' })}
+              onAdd={(input) =>
+                addNote({
+                  ...input,
+                  videoId: STANDALONE_NOTE_VIDEO_ID,
+                  section: input.section || 'Notes',
+                })
+              }
+              onUpdate={updateNote}
+              onRemove={removeNote}
+              onRecallGrade={(result) => {
+                if (!noteId) return
+                const q =
+                  result === 'remembered' ? 1 : result === 'partial' ? 2 : 0
+                void (async () => {
+                  const n = notes.find((x) => x.id === noteId)
+                  if (!n?.revision) await scheduleNoteRevision(noteId)
+                  await reviewNoteRevision(noteId, q)
+                })()
+              }}
+            />
+            {current && (keyPoints.length > 0 || summaryBlurb) && (
+              <div className="np-side-cards an-pad-hide-focus" aria-label="Note cards">
+                {keyPoints.length > 0 && (
+                  <section className="np-side-card">
+                    <h3>Key Points</h3>
+                    <ul>
+                      {keyPoints.map((p) => (
+                        <li key={p}>
+                          <label className="check">
+                            <input type="checkbox" readOnly />
+                            <span>{p}</span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                {summaryBlurb ? (
+                  <section className="np-side-card np-side-card--summary">
+                    <h3>Summary</h3>
+                    <p>{summaryBlurb}</p>
+                  </section>
+                ) : null}
+              </div>
+            )}
+          </div>
           {split && related[0] && (
             <div className="np-split-pane">
               <header>
                 <strong>{noteTitle(related[0])}</strong>
-                <Link to={openNoteHref(related[0])} className="ghost">
+                <Link to={openNoteHref(related[0])} className="np-text-btn">
                   Open
                 </Link>
               </header>
               <p className="muted-line">
-                Related note — open fully to edit. Split keeps context while you write.
+                Related note — open fully to edit.
               </p>
             </div>
           )}

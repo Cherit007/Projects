@@ -113,19 +113,20 @@ ${rows
   }
 
   return (
-    <div className="np-hl-page">
+    <div className="np-hl-page np-hl-page--ref">
       <header className="np-hl-top">
         <div>
-          <Link to="/notes" className="ghost">
+          <Link to="/notes" className="np-text-btn">
             ← Notes
           </Link>
           <h1>Highlights</h1>
-          <p className="lede">
-            Concepts, must-remembers, and exam facts collected from your notes.
-          </p>
         </div>
-        <button type="button" className="btn primary" onClick={() => void toFlashcards()}>
-          Convert to flashcards
+        <button
+          type="button"
+          className="btn primary np-hl-desktop-cta"
+          onClick={() => void toFlashcards()}
+        >
+          Convert to Flashcards
         </button>
       </header>
 
@@ -145,11 +146,27 @@ ${rows
           >
             All ({all.length})
           </button>
-          {HIGHLIGHT_CATEGORIES.map((c) => (
+          <button
+            type="button"
+            className={filter === 'important' ? 'on' : ''}
+            onClick={() => setFilter('important')}
+          >
+            Important
+          </button>
+          <button
+            type="button"
+            className={filter === 'remember' ? 'on' : ''}
+            onClick={() => setFilter('remember')}
+          >
+            Must Remember
+          </button>
+          {HIGHLIGHT_CATEGORIES.filter(
+            (c) => c.id !== 'important' && c.id !== 'remember',
+          ).map((c) => (
             <button
               key={c.id}
               type="button"
-              className={filter === c.id ? 'on' : ''}
+              className={`np-hl-filter-more${filter === c.id ? ' on' : ''}`}
               onClick={() => setFilter(c.id)}
             >
               {c.label}
@@ -178,11 +195,19 @@ ${rows
       )}
 
       <div className="np-hl-dock">
-        <button type="button" className="ghost" onClick={() => void toRevisionSheet()}>
-          Generate revision sheet
+        <button
+          type="button"
+          className="np-text-btn"
+          onClick={() => void toRevisionSheet()}
+        >
+          Revision sheet
         </button>
-        <button type="button" className="btn primary" onClick={() => void toFlashcards()}>
-          ⚡ Convert to flashcards
+        <button
+          type="button"
+          className="btn primary np-hl-dock-cta"
+          onClick={() => void toFlashcards()}
+        >
+          Convert to Flashcards
         </button>
       </div>
     </div>

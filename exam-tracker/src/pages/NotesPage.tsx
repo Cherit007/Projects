@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { ProgressRing } from '../components/ProgressRing'
 import { useAuth } from '../auth/AuthContext'
 import { useNotebooks } from '../hooks/useNotebooks'
 import { useProgress } from '../hooks/useProgress'
@@ -44,6 +45,25 @@ function relativeTime(iso: string): string {
   return iso.slice(0, 10)
 }
 
+function deskIcon(type: StudyDeskItem['type']): string {
+  switch (type) {
+    case 'notebook':
+      return '📘'
+    case 'revision':
+      return '↺'
+    case 'highlights':
+      return '✦'
+    case 'canvas':
+      return '◈'
+    case 'pdf':
+      return '☰'
+    case 'topic':
+      return '◎'
+    default:
+      return '·'
+  }
+}
+
 export function NotesPage() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -54,7 +74,6 @@ export function NotesPage() {
     notes,
     createFromTemplate,
     addNote,
-    reviewNoteRevision,
     exportNotesJson,
     importNotesJson,
   } = useVideoNotes()
@@ -62,9 +81,10 @@ export function NotesPage() {
   const fileRef = useRef<HTMLInputElement>(null)
   const [q, setQ] = useState('')
   const [galleryOpen, setGalleryOpen] = useState(false)
+  const [nbOpen, setNbOpen] = useState(false)
   const [desk, setDesk] = useState<StudyDeskItem[]>(() => loadStudyDesk())
   const [deskEdit, setDeskEdit] = useState(false)
-  const bucketParam = params.get('bucket')
+  const showRevisionFocus = params.get('bucket') === 'revision'
 
   const active = useMemo(
     () => notes.filter((n) => !n.trashedAt && !n.archived),
@@ -81,19 +101,15 @@ export function NotesPage() {
   }, [active])
 
   const recentEdited = useMemo(
-    () => sortNotes(active, 'edited').slice(0, 6),
-    [active],
-  )
-  const recentOpened = useMemo(
-    () => sortNotes(active, 'viewed').slice(0, 6),
+    () => sortNotes(active, 'edited').slice(0, 5),
     [active],
   )
   const revisionDue = useMemo(
-    () => active.filter((n) => isRevisionDue(n)).slice(0, 6),
+    () => active.filter((n) => isRevisionDue(n)).slice(0, 5),
     [active],
   )
   const highlights = useMemo(
-    () => collectHighlights(active, openNoteHref).slice(0, 8),
+    () => collectHighlights(active, openNoteHref).slice(0, 5),
     [active],
   )
   const searchHits = useMemo(() => {
@@ -107,16 +123,19 @@ export function NotesPage() {
     }).slice(0, 12)
   }, [notes, q])
 
-  const pinnedNotebooks = useMemo(
-    () => notebooks.filter((n) => n.pinned).slice(0, 6),
-    [notebooks],
-  )
-
   const greeting = greetingForHour()
   const name =
     user?.displayName?.split(' ')[0] ||
     user?.email?.split('@')[0] ||
     'Scholar'
+
+  const revisionPct = Math.min(
+    100,
+    revisionDue.length === 0 ? 100 : Math.round((1 / (1 + revisionDue.length)) * 100),
+  )
+  const continuePct = continueNote
+    ? Math.min(92, 28 + (continueNote.recallHistory?.length ?? 0) * 14)
+    : 0
 
   const create = async (k: NoteKind, body?: string) => {
     try {
@@ -146,7 +165,7 @@ export function NotesPage() {
       id: `nb-${nbId}`,
       type: 'notebook',
       label: title,
-      href: `/notes?notebook=${encodeURIComponent(nbId)}`,
+      href: `/notes/workspace`,
       color,
       blurb: 'Notebook',
     }
@@ -167,11 +186,8 @@ export function NotesPage() {
     })
   }
 
-  // Deep-link bucket=revision scrolls to revision section via state
-  const showRevisionFocus = bucketParam === 'revision'
-
   return (
-    <div className="np-home">
+    <div className="np-home np-home--clean">
       <header className="np-top">
         <div className="np-search-wrap">
           <input
@@ -184,39 +200,96 @@ export function NotesPage() {
           <kbd className="np-kbd">⌘K</kbd>
         </div>
         <div className="np-top-meta" aria-label="Study pulse">
-          <span className="np-chip">{progressStats.pct}% mastery</span>
-          <span className="np-chip">{progressStats.streak}d streak</span>
+          <span className="np-chip">{progressStats.pct}%</span>
+          <span className="np-chip np-chip--amber">{progressStats.streak}d</span>
+          <span className="np-chip np-chip--soft">{progressStats.starredCount || 0}★</span>
         </div>
       </header>
 
       <div className="np-greeting-row">
         <div>
-          <p className="np-eyebrow">Notes</p>
           <h1>
             {greeting}, {name}
           </h1>
-          <p className="lede np-lede">
-            Your calm study desk — notebooks, revision, and capture in one place.
-          </p>
         </div>
-        <div className="np-greeting-actions">
-          <button type="button" className="btn primary" onClick={quickCapture}>
-            Quick capture
-          </button>
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => setGalleryOpen((v) => !v)}
-          >
-            Templates
-          </button>
-          <Link to="/notes/canvas" className="ghost">
-            Canvas
-          </Link>
-          <Link to="/notes/highlights" className="ghost">
-            Highlights
-          </Link>
-        </div>
+        <button type="button" className="btn primary np-capture" onClick={quickCapture}>
+          Quick Capture
+        </button>
+      </div>
+
+      <nav className="np-quick" aria-label="Quick actions">
+        <Link to="/notes/workspace" className="np-quick-item">
+          <i className="np-qi np-qi-notes" aria-hidden />
+          Notes
+        </Link>
+        <Link to="/practice" className="np-quick-item">
+          <i className="np-qi np-qi-practice" aria-hidden />
+          Practice
+        </Link>
+        <Link to="/pdf" className="np-quick-item">
+          <i className="np-qi np-qi-pdf" aria-hidden />
+          PDF
+        </Link>
+        <Link to="/youtube" className="np-quick-item">
+          <i className="np-qi np-qi-yt" aria-hidden />
+          YouTube
+        </Link>
+      </nav>
+
+      <div className="np-more-row">
+        <button
+          type="button"
+          className="np-text-btn"
+          onClick={() => setGalleryOpen((v) => !v)}
+        >
+          {galleryOpen ? 'Hide templates' : 'Templates'}
+        </button>
+        <Link to="/notes/canvas" className="np-text-btn">
+          Mind maps
+        </Link>
+        <Link to="/notes/highlights" className="np-text-btn">
+          Highlights
+        </Link>
+        <button
+          type="button"
+          className="np-text-btn"
+          onClick={() => setNbOpen((v) => !v)}
+        >
+          Notebooks
+        </button>
+        <button type="button" className="np-text-btn" onClick={() => exportNotesJson()}>
+          Export
+        </button>
+        <button
+          type="button"
+          className="np-text-btn"
+          onClick={() => fileRef.current?.click()}
+        >
+          Import
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/json,.json"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            e.target.value = ''
+            if (!file) return
+            const reader = new FileReader()
+            reader.onload = () => {
+              try {
+                const data = JSON.parse(String(reader.result || ''))
+                void importNotesJson(data).then((n) =>
+                  showToast(`Imported ${n} notes`),
+                )
+              } catch {
+                showToast('Could not read that file')
+              }
+            }
+            reader.readAsText(file)
+          }}
+        />
       </div>
 
       {galleryOpen && (
@@ -241,13 +314,13 @@ export function NotesPage() {
       )}
 
       {q.trim() ? (
-        <section className="np-panel" aria-label="Search results">
-          <header className="np-panel-head">
+        <section className="np-surface" aria-label="Search results">
+          <header className="np-surface-head">
             <h2>Search</h2>
-            <span>{searchHits.length} matches</span>
+            <span>{searchHits.length}</span>
           </header>
           {searchHits.length === 0 ? (
-            <p className="empty-inline">No notes match that search.</p>
+            <p className="np-empty">No notes match that search.</p>
           ) : (
             <ul className="np-list">
               {searchHits.map((n) => (
@@ -260,66 +333,71 @@ export function NotesPage() {
         <>
           <section className="np-hero-grid" aria-label="Continue studying">
             <div className="np-continue">
-              {continueNote ? (
-                <>
-                  <p className="np-eyebrow">Continue studying</p>
-                  <h2>{noteTitle(continueNote)}</h2>
-                  <p>
-                    {NOTE_KIND_LABELS[continueNote.kind ?? 'blank']}
-                    {' · '}
-                    Updated {relativeTime(continueNote.updatedAt)}
-                  </p>
-                  <div className="np-continue-bar" aria-hidden>
-                    <i
-                      style={{
-                        width: `${Math.min(
-                          92,
-                          24 + (continueNote.recallHistory?.length ?? 0) * 12,
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                  <Link
-                    to={openNoteHref(continueNote)}
-                    className="btn primary"
-                  >
-                    Resume →
-                  </Link>
-                </>
-              ) : (
-                <>
-                  <p className="np-eyebrow">Start fresh</p>
-                  <h2>Your first study note</h2>
-                  <p>Capture a concept, formula, or mistake log.</p>
-                  <button
-                    type="button"
-                    className="btn primary"
-                    onClick={quickCapture}
-                  >
-                    Create note
-                  </button>
-                </>
-              )}
+              <div className="np-continue-copy">
+                {continueNote ? (
+                  <>
+                    <p className="np-eyebrow">Continue studying</p>
+                    <h2>{noteTitle(continueNote)}</h2>
+                    <p className="np-continue-meta">
+                      {NOTE_KIND_LABELS[continueNote.kind ?? 'blank']} ·{' '}
+                      {relativeTime(continueNote.updatedAt)}
+                    </p>
+                    <div className="np-continue-bar" aria-hidden>
+                      <i style={{ width: `${continuePct}%` }} />
+                    </div>
+                    <p className="np-continue-pct">{continuePct}% ready</p>
+                    <Link to={openNoteHref(continueNote)} className="btn primary">
+                      Resume →
+                    </Link>
+                  </>
+                ) : (
+                  <>
+                    <p className="np-eyebrow">Start fresh</p>
+                    <h2>Your first study note</h2>
+                    <p className="np-continue-meta">
+                      Capture a concept, formula, or mistake log.
+                    </p>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      onClick={quickCapture}
+                    >
+                      Create note
+                    </button>
+                  </>
+                )}
+              </div>
+              <div className="np-continue-art" aria-hidden>
+                <div className="np-art-shape" />
+                <div className="np-art-shape np-art-shape--2" />
+              </div>
             </div>
+
             <div className="np-goal">
-              <p className="np-eyebrow">Today</p>
-              <strong className="np-goal-num">{revisionDue.length}</strong>
-              <span>due for revision</span>
-              <Link to="/notes?bucket=revision" className="ghost">
-                Open queue
-              </Link>
+              <p className="np-eyebrow">Today&apos;s goal</p>
+              <ProgressRing
+                pct={revisionPct}
+                size={88}
+                stroke={7}
+                label="Revision"
+              />
+              <strong className="np-goal-label">
+                {revisionDue.length === 0
+                  ? 'Queue clear'
+                  : `${revisionDue.length} due`}
+              </strong>
+              <span className="np-goal-sub">
+                {progressStats.minutesToday}m studied today
+              </span>
             </div>
           </section>
 
-          <section className="np-desk" aria-label="Study Desk">
-            <header className="np-panel-head">
-              <div>
-                <h2>Study Desk</h2>
-                <p>Pin notebooks, formulas, revision lists, and maps.</p>
-              </div>
+          <section className="np-desk np-desk--bare" aria-label="Study Desk">
+            <header className="np-surface-head">
+              <h2>Your Study Desk</h2>
               <button
                 type="button"
-                className="ghost"
+                className="np-text-btn"
                 onClick={() => setDeskEdit((v) => !v)}
               >
                 {deskEdit ? 'Done' : 'Customize'}
@@ -337,6 +415,9 @@ export function NotesPage() {
                       } as CSSProperties
                     }
                   >
+                    <span className="np-desk-ico" aria-hidden>
+                      {deskIcon(item.type)}
+                    </span>
                     <strong>{item.label}</strong>
                     {item.blurb ? <span>{item.blurb}</span> : null}
                   </Link>
@@ -362,103 +443,74 @@ export function NotesPage() {
                   })
                 }
               >
-                + Add
+                <span aria-hidden>+</span>
+                Add
               </button>
             </div>
           </section>
 
-          <section className="np-notebooks" aria-label="Notebooks">
-            <header className="np-panel-head">
-              <div>
+          {nbOpen && (
+            <section className="np-surface" aria-label="Notebooks">
+              <header className="np-surface-head">
                 <h2>Notebooks</h2>
-                <p>Optional collections — standalone notes still work.</p>
-              </div>
-              <button
-                type="button"
-                className="ghost"
-                onClick={() =>
-                  void addNotebook().then(() => showToast('Notebook added'))
-                }
-              >
-                New notebook
-              </button>
-            </header>
-            {!nbReady ? (
-              <p className="muted-line">Loading notebooks…</p>
-            ) : (
-              <div className="np-nb-grid">
-                {notebooks.map((nb) => (
-                  <article
-                    key={nb.id}
-                    className={`np-nb-card cover-${nb.cover}`}
-                    style={
-                      {
-                        ['--nb-color' as string]: notebookColor(nb.color),
-                      } as CSSProperties
-                    }
-                  >
-                    <header>
+                <button
+                  type="button"
+                  className="np-text-btn"
+                  onClick={() =>
+                    void addNotebook().then(() => showToast('Notebook added'))
+                  }
+                >
+                  New
+                </button>
+              </header>
+              {!nbReady ? (
+                <p className="np-empty">Loading…</p>
+              ) : notebooks.length === 0 ? (
+                <p className="np-empty">No notebooks yet.</p>
+              ) : (
+                <div className="np-nb-strip">
+                  {notebooks.map((nb) => (
+                    <button
+                      key={nb.id}
+                      type="button"
+                      className="np-nb-pill"
+                      style={
+                        {
+                          ['--nb-color' as string]: notebookColor(nb.color),
+                        } as CSSProperties
+                      }
+                      onClick={() =>
+                        pinNotebookToDesk(
+                          nb.id,
+                          nb.title,
+                          notebookColor(nb.color),
+                        )
+                      }
+                    >
                       <strong>{nb.title}</strong>
-                      {nb.pinned ? <em>Pinned</em> : null}
-                    </header>
-                    <p>
-                      {nb.chapters.length
-                        ? `${nb.chapters.length} chapters`
-                        : 'No chapters yet'}
-                      {' · '}
-                      {
-                        active.filter((n) => n.notebookId === nb.id).length
-                      }{' '}
-                      notes
-                    </p>
-                    <div className="np-nb-actions">
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() =>
-                          void create('concept').then(() => undefined)
-                        }
-                      >
-                        New note
-                      </button>
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() =>
-                          pinNotebookToDesk(
-                            nb.id,
-                            nb.title,
-                            notebookColor(nb.color),
-                          )
-                        }
-                      >
-                        Pin to desk
-                      </button>
-                    </div>
-                  </article>
-                ))}
-                {pinnedNotebooks.length === 0 && notebooks.length === 0 ? (
-                  <p className="empty-inline">No notebooks yet.</p>
-                ) : null}
-              </div>
-            )}
-          </section>
+                      <span>
+                        {active.filter((n) => n.notebookId === nb.id).length}{' '}
+                        notes
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
 
           <section
             className={`np-columns${showRevisionFocus ? ' focus-rev' : ''}`}
             aria-label="Recent activity"
           >
-            <div className="np-panel">
-              <header className="np-panel-head">
-                <h2>Recent notes</h2>
-                <Link to="/notes/workspace" className="ghost">
-                  Workspace
-                </Link>
+            <div className="np-surface">
+              <header className="np-surface-head">
+                <h2>Recent Notes</h2>
               </header>
               {!ready ? (
-                <p className="muted-line">Loading…</p>
+                <p className="np-empty">Loading…</p>
               ) : recentEdited.length === 0 ? (
-                <p className="empty-inline">No notes yet — quick capture to begin.</p>
+                <p className="np-empty">Nothing here yet.</p>
               ) : (
                 <ul className="np-list">
                   {recentEdited.map((n) => (
@@ -468,56 +520,43 @@ export function NotesPage() {
               )}
             </div>
 
-            <div className="np-panel" id="revision-queue">
-              <header className="np-panel-head">
-                <h2>Due for revision</h2>
+            <div className="np-surface" id="revision-queue">
+              <header className="np-surface-head">
+                <h2>Due for Revision</h2>
               </header>
               {revisionDue.length === 0 ? (
-                <p className="empty-inline">Nothing due — nice work.</p>
+                <p className="np-empty">You&apos;re clear for now.</p>
               ) : (
                 <ul className="np-list">
                   {revisionDue.map((n) => (
                     <li key={n.id} className="np-row">
-                      <div>
-                        <Link to={openNoteHref(n)} className="np-title">
-                          {noteTitle(n)}
-                        </Link>
-                        <p className="np-meta">
-                          Due {n.revision?.due}
-                          {n.recallHistory?.[0]
-                            ? ` · last ${n.recallHistory[0].result}`
-                            : ''}
-                        </p>
+                      <div className="np-row-main">
+                        <span className="np-dot" aria-hidden />
+                        <div>
+                          <Link to={openNoteHref(n)} className="np-title">
+                            {noteTitle(n)}
+                          </Link>
+                          <p className="np-meta">Due {n.revision?.due}</p>
+                        </div>
                       </div>
-                      <div className="np-row-actions">
-                        <button
-                          type="button"
-                          className="ghost"
-                          onClick={() => void reviewNoteRevision(n.id, 1)}
-                        >
-                          Remembered
-                        </button>
-                        <Link to={openNoteHref(n)} className="btn primary np-mini">
-                          Revise
-                        </Link>
-                      </div>
+                      <Link to={openNoteHref(n)} className="np-revise-btn">
+                        Revise
+                      </Link>
                     </li>
                   ))}
                 </ul>
               )}
             </div>
 
-            <div className="np-panel">
-              <header className="np-panel-head">
-                <h2>Recent highlights</h2>
-                <Link to="/notes/highlights" className="ghost">
+            <div className="np-surface">
+              <header className="np-surface-head">
+                <h2>Recent Highlights</h2>
+                <Link to="/notes/highlights" className="np-text-btn">
                   All
                 </Link>
               </header>
               {highlights.length === 0 ? (
-                <p className="empty-inline">
-                  Mark text with ==cloze== or callouts to collect highlights.
-                </p>
+                <p className="np-empty">Mark text with ==cloze== while writing.</p>
               ) : (
                 <ul className="np-highlights">
                   {highlights.map((h) => (
@@ -530,63 +569,8 @@ export function NotesPage() {
               )}
             </div>
           </section>
-
-          <section className="np-panel np-opened" aria-label="Recently opened">
-            <header className="np-panel-head">
-              <h2>Recently opened</h2>
-              <div className="np-greeting-actions">
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => exportNotesJson()}
-                >
-                  Export
-                </button>
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => fileRef.current?.click()}
-                >
-                  Import
-                </button>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="application/json,.json"
-                  hidden
-                  onChange={(e) => {
-                    const file = e.target.files?.[0]
-                    e.target.value = ''
-                    if (!file) return
-                    const reader = new FileReader()
-                    reader.onload = () => {
-                      try {
-                        const data = JSON.parse(String(reader.result || ''))
-                        void importNotesJson(data).then((n) =>
-                          showToast(`Imported ${n} notes`),
-                        )
-                      } catch {
-                        showToast('Could not read that file')
-                      }
-                    }
-                    reader.readAsText(file)
-                  }}
-                />
-              </div>
-            </header>
-            {recentOpened.length === 0 ? (
-              <p className="empty-inline">Open a note to build this list.</p>
-            ) : (
-              <ul className="np-list np-list-inline">
-                {recentOpened.map((n) => (
-                  <NoteRow key={n.id} note={n} />
-                ))}
-              </ul>
-            )}
-          </section>
         </>
       )}
-
     </div>
   )
 }
@@ -594,16 +578,19 @@ export function NotesPage() {
 function NoteRow({ note }: { note: VideoNoteEntry }) {
   return (
     <li className="np-row">
-      <div>
-        <Link to={openNoteHref(note)} className="np-title">
-          {noteTitle(note)}
-        </Link>
-        <p className="np-meta">
-          {NOTE_KIND_LABELS[note.kind ?? 'blank']}
-          {note.starred ? ' · ★' : ''}
-          {' · '}
-          {relativeTime(note.updatedAt)}
-        </p>
+      <div className="np-row-main">
+        <span className="np-dot np-dot--soft" aria-hidden />
+        <div>
+          <Link to={openNoteHref(note)} className="np-title">
+            {noteTitle(note)}
+          </Link>
+          <p className="np-meta">
+            {NOTE_KIND_LABELS[note.kind ?? 'blank']}
+            {note.starred ? ' · ★' : ''}
+            {' · '}
+            {relativeTime(note.updatedAt)}
+          </p>
+        </div>
       </div>
     </li>
   )
