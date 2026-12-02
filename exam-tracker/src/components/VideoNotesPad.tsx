@@ -98,7 +98,9 @@ import {
 import { NotePadCoverMode } from './NotePadCoverMode'
 import { NoteHandCanvas } from './NoteHandCanvas'
 import { NoteShotInk } from './NoteShotInk'
+import { NoteContinueMenu } from './NoteContinueMenu'
 import { NoteTopicPills } from './NoteTopicPills'
+import { VideoFrameSnip } from './VideoFrameSnip'
 import { defaultTopicIdForSection } from '../utils/noteStudy'
 
 type SelBubble = {
@@ -126,6 +128,11 @@ type Props = {
   notes: VideoNoteEntry[]
   ready: boolean
   libraryVideoId?: string
+  /**
+   * Section / marathon notes for Continue dropdown (Part 1 → Part 2).
+   * Defaults to `notes` when omitted.
+   */
+  continueNotes?: VideoNoteEntry[]
   /** Default syllabus links from the library video */
   defaultTopicIds?: string[]
   /** Open this note id on hydrate (dashboard deep link). */
@@ -177,6 +184,7 @@ export function VideoNotesPad({
   notes,
   ready,
   libraryVideoId,
+  continueNotes,
   defaultTopicIds,
   initialNoteId = null,
   standalone = false,
@@ -256,6 +264,9 @@ export function VideoNotesPad({
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [styleOpen, setStyleOpen] = useState(false)
   const [dropActive, setDropActive] = useState(false)
+  const [snipOpen, setSnipOpen] = useState(false)
+  /** User chose Fresh note — don't auto-open the newest existing sheet. */
+  const preferFreshRef = useRef(false)
   const dragDepth = useRef(0)
   const fileRef = useRef<HTMLInputElement>(null)
   const editorRefs = useRef<Map<string, NoteRichEditorHandle>>(new Map())
@@ -267,6 +278,24 @@ export function VideoNotesPad({
     () => [...notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [notes],
   )
+
+  const switcherNotes = useMemo(() => {
+    const pool = continueNotes?.length ? continueNotes : notes
+    const byId = new Map<string, VideoNoteEntry>()
+    for (const n of pool) byId.set(n.id, n)
+    for (const n of notes) byId.set(n.id, n)
+    return [...byId.values()].sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt),
+    )
+  }, [continueNotes, notes])
+
+  const openNoteLabel = useMemo(() => {
+    if (!editingId) return 'Fresh note'
+    const hit =
+      switcherNotes.find((n) => n.id === editingId) ||
+      notes.find((n) => n.id === editingId)
+    return hit ? noteTitle(hit) : 'Fresh note'
+  }, [editingId, notes, switcherNotes])
 
   const firstTextId = blocks.find((b) => b.type === 'text')?.id
   const hasContent = blocksHaveContent(blocks)
@@ -488,6 +517,7 @@ export function VideoNotesPad({
   // No deep-link: open newest note when the pad is still empty
   useEffect(() => {
     if (!hydrated || !ready || initialNoteId) return
+    if (preferFreshRef.current) return
     if (editingId || blocksHaveContent(blocks)) return
     if (videoNotes[0]) loadNote(videoNotes[0], { silent: true })
   }, [
@@ -1677,6 +1707,43 @@ export function VideoNotesPad({
     flash('Handwriting inserted')
   }
 
+  const insertSnipImage = (dataUrl: string) => {
+    const stamp = formatNoteClock(
+      Math.floor(
+        (document.querySelector('video') as HTMLVideoElement | null)
+          ?.currentTime ||
+          timestampSec ||
+          0,
+      ),
+    )
+    const img: VideoNoteImage = {
+      id: newNoteId('img'),
+      dataUrl,
+      createdAt: new Date().toISOString(),
+      caption: `Snip ${stamp}`,
+    }
+    const where = resolvePasteTarget()
+    if (where.split && where.textBlockId && where.split.before.trim()) {
+      editorRefs.current
+        .get(where.textBlockId)
+        ?.setMarkdown(where.split.before)
+    }
+    setBlocks((prev) => {
+      const result = insertImageAfterText(
+        prev,
+        where.textBlockId,
+        [img],
+        where.caret,
+        where.split,
+      )
+      setFocusTextId(result.focusTextId)
+      setActiveTextId(result.focusTextId)
+      return result.blocks
+    })
+    setSnipOpen(false)
+    flash('Whiteboard snip pinned')
+  }
+
   /** Capture the first <video> on the page (YouTube embed / HTML5) at caret + OCR. */
   const captureVideoFrame = () => {
     const video = document.querySelector('video')
@@ -1775,6 +1842,22 @@ export function VideoNotesPad({
             <span className="an-pad-count">{videoNotes.length}</span>
           ) : null}
         </button>
+        <NoteContinueMenu
+          currentId={editingId}
+          currentLabel={openNoteLabel}
+          videoId={videoId}
+          notes={switcherNotes}
+          onContinue={(n) => {
+            preferFreshRef.current = false
+            loadNote(n)
+            flash('Continuing note')
+          }}
+          onFresh={() => {
+            preferFreshRef.current = true
+            resetDraft()
+            flash('Fresh note')
+          }}
+        />
         <p
           className="an-pad-status-chip"
           title={`${folderTitle} · ${draftStats.words} words · ~${draftStats.readingMinutes} min`}
@@ -2400,10 +2483,19 @@ export function VideoNotesPad({
           {!standalone && (
             <button
               type="button"
-              title="Capture video frame at caret"
+              title="Capture full video frame at caret"
               onClick={() => captureVideoFrame()}
             >
               ⧉
+            </button>
+          )}
+          {!standalone && (
+            <button
+              type="button"
+              title="Whiteboard snip — crop a diagram or table"
+              onClick={() => setSnipOpen(true)}
+            >
+              ⌗
             </button>
           )}
           <button
@@ -2769,6 +2861,13 @@ export function VideoNotesPad({
         <NoteHandCanvas
           onClose={() => setHandOpen(false)}
           onInsert={insertHandImage}
+        />
+      )}
+
+      {snipOpen && (
+        <VideoFrameSnip
+          onCancel={() => setSnipOpen(false)}
+          onCapture={insertSnipImage}
         />
       )}
 

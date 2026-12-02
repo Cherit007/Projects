@@ -9381,7 +9381,117 @@ html.yt-split-watching .topbar-inner {
   flex-shrink: 0;
   background: rgba(255, 255, 255, 0.92);
   backdrop-filter: saturate(180%) blur(14px);
-  z-index: 5;
+  /* Above topic bar so Continue / Fresh menu is clickable */
+  z-index: 12;
+}
+
+.an-note-switch {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  z-index: 9;
+}
+
+.an-note-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  max-width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--an-ink);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 750;
+  padding: 0.15rem 0.2rem;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.an-note-switch-btn:hover,
+.an-note-switch.is-open .an-note-switch-btn {
+  background: rgba(10, 124, 102, 0.08);
+  color: var(--an-accent, #0a7c66);
+}
+
+.an-note-switch-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.an-note-switch-caret {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  opacity: 0.7;
+}
+
+.an-note-switch-menu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  min-width: min(20rem, 78vw);
+  max-width: 24rem;
+  max-height: min(18rem, 50vh);
+  overflow: auto;
+  z-index: 30;
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.4rem;
+  border-radius: 12px;
+  border: 1px solid var(--an-line);
+  background: #fff;
+  box-shadow:
+    0 4px 12px rgba(30, 30, 40, 0.08),
+    0 16px 40px rgba(30, 30, 40, 0.12);
+}
+
+.an-note-switch-hint {
+  margin: 0.35rem 0.4rem 0.1rem;
+  font-size: 0.68rem;
+  font-weight: 750;
+  color: var(--an-muted, #8e8e93);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.an-note-switch-opt {
+  display: grid;
+  gap: 0.1rem;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  padding: 0.45rem 0.55rem;
+  font: inherit;
+  cursor: pointer;
+  color: var(--an-ink);
+}
+
+.an-note-switch-opt:hover,
+.an-note-switch-opt.on {
+  background: rgba(10, 124, 102, 0.1);
+}
+
+.an-note-switch-opt strong {
+  font-size: 0.84rem;
+  font-weight: 750;
+}
+
+.an-note-switch-opt em {
+  font-style: normal;
+  font-size: 0.7rem;
+  color: var(--an-muted, #8e8e93);
+}
+
+.an-note-switch-opt.fresh strong {
+  color: var(--an-accent, #0a7c66);
+}
+
+.an-note-switch-empty {
+  margin: 0.35rem 0.5rem 0.5rem;
+  font-size: 0.78rem;
+  color: var(--an-muted, #8e8e93);
 }
 
 .an-pad-topic-bar {
@@ -9391,6 +9501,117 @@ html.yt-split-watching .topbar-inner {
   padding: 0.35rem 0.7rem 0.45rem;
   border-bottom: 1px solid var(--an-line);
   background: rgba(249, 250, 246, 0.96);
+}
+
+/* Whiteboard snip overlay */
+.an-snip-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.an-snip-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(20, 20, 28, 0.48);
+  border: 0;
+}
+
+.an-snip-panel {
+  position: relative;
+  z-index: 1;
+  width: min(920px, 100%);
+  max-height: min(90dvh, 720px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  border: 1px solid #c0c9c2;
+  background: #fff;
+  box-shadow: 0 24px 64px rgba(20, 20, 28, 0.28);
+  overflow: hidden;
+}
+
+.an-snip-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid #c0c9c2;
+  background: #f9faf6;
+}
+
+.an-snip-head strong {
+  display: block;
+  font-size: 0.95rem;
+}
+
+.an-snip-head p {
+  margin: 0.2rem 0 0;
+  font-size: 0.78rem;
+  color: #5f6b63;
+}
+
+.an-snip-x {
+  border: 0;
+  background: transparent;
+  font-size: 1.35rem;
+  line-height: 1;
+  cursor: pointer;
+  color: #1a1c1a;
+}
+
+.an-snip-stage {
+  position: relative;
+  flex: 1;
+  min-height: 12rem;
+  max-height: min(58dvh, 480px);
+  overflow: hidden;
+  background: #111;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.an-snip-stage img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.an-snip-rect {
+  position: absolute;
+  border: 2px solid #0a7c66;
+  background: color-mix(in srgb, #0a7c66 18%, transparent);
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.an-snip-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid #c0c9c2;
+  background: #f3f4f0;
+}
+
+.an-snip-error,
+.an-snip-loading {
+  margin: 1.5rem 1rem;
+  text-align: center;
+  color: #5f6b63;
+}
+
+.an-snip-error {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: center;
 }
 
 .an-topic-pills {
