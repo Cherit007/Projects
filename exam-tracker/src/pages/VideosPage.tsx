@@ -1714,57 +1714,67 @@ export function VideosPage() {
                 </div>
               )}
 
-              <VideoNotes
-                notes={active.notes}
-                onSave={(n) => updateVideo(active.id, { notes: n })}
-                onJump={jumpTo}
-              />
+              {!splitNotes && (
+                <>
+                  <VideoNotes
+                    notes={active.notes}
+                    onSave={(n) => updateVideo(active.id, { notes: n })}
+                    onJump={jumpTo}
+                  />
 
-              {active.videoId && (
-                <VideoNotebook
-                  videoId={active.videoId}
-                  section={canonicalizeVideoSection(active.section)}
-                  libraryVideoId={active.id}
-                  title={active.title}
-                  notes={activeNotebookNotes}
-                  preferExternal={preferExternal}
-                  onAdd={addNote}
-                  onRemove={removeNote}
-                />
-              )}
+                  {active.videoId && (
+                    <VideoNotebook
+                      videoId={active.videoId}
+                      section={canonicalizeVideoSection(active.section)}
+                      libraryVideoId={active.id}
+                      title={active.title}
+                      notes={activeNotebookNotes}
+                      preferExternal={preferExternal}
+                      onAdd={addNote}
+                      onRemove={removeNote}
+                    />
+                  )}
 
-              <div className="yt-watch-actions" style={{ marginTop: '0.75rem' }}>
-                <button
-                  type="button"
-                  className="yt-action"
-                  onClick={() => {
-                    if (!active.videoId) return
-                    const win = openLinkedNotesTab(active)
-                    if (!win) {
-                      window.location.assign(
-                        videoCaptureHref({
-                          videoId: active.videoId,
-                          section: canonicalizeVideoSection(active.section),
-                          pad: true,
-                        }),
+                  <div
+                    className="yt-watch-actions"
+                    style={{ marginTop: '0.75rem' }}
+                  >
+                    <button
+                      type="button"
+                      className="yt-action"
+                      onClick={() => {
+                        if (!active.videoId) return
+                        const win = openLinkedNotesTab(active)
+                        if (!win) {
+                          window.location.assign(
+                            videoCaptureHref({
+                              videoId: active.videoId,
+                              section: canonicalizeVideoSection(active.section),
+                              pad: true,
+                            }),
+                          )
+                        }
+                      }}
+                    >
+                      Open notes pad
+                    </button>
+                    <Link
+                      className="yt-action"
+                      to={`/youtube/notes?section=${encodeURIComponent(
+                        canonicalizeVideoSection(active.section),
+                      )}`}
+                    >
+                      Section notes (
+                      {
+                        notesForSection(
+                          canonicalizeVideoSection(active.section),
+                        ).length
+                      }
                       )
-                    }
-                  }}
-                >
-                  Open notes pad
-                </button>
-                <Link
-                  className="yt-action"
-                  to={`/youtube/notes?section=${encodeURIComponent(
-                    canonicalizeVideoSection(active.section),
-                  )}`}
-                >
-                  Section notes (
-                  {notesForSection(canonicalizeVideoSection(active.section))
-                    .length}
-                  )
-                </Link>
-              </div>
+                    </Link>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
@@ -2092,7 +2102,7 @@ export function VideosPage() {
         ))
       )}
 
-      {active && (
+      {active && !splitNotes && (
         <section className="yt-library-rest" aria-label="Library">
           <div className="yt-section-head">
             <h2 className="roadmap-section-title">Library</h2>

@@ -4711,13 +4711,17 @@ strong {
   width: 100%;
   margin: 0;
   padding: 0;
-  height: calc(100dvh - 3.75rem);
+  height: 100%;
   overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 
 .yt-studio.is-watching .yt-page-head {
+  display: none;
+}
+
+.yt-studio.yt-split-on .yt-library-rest {
   display: none;
 }
 
@@ -9127,12 +9131,37 @@ html.notes-studio-active .bg-atmosphere {
 }
 
 html.notes-studio-active .main {
+  width: 100%;
   max-width: none;
   padding: 0;
 }
 
 html.notes-studio-active .footer {
   display: none;
+}
+
+/* YouTube split watch — edge-to-edge under topbar, no page scroll */
+html.yt-split-watching,
+html.yt-split-watching body {
+  overflow: hidden;
+}
+
+html.yt-split-watching .main {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  height: calc(100dvh - 3.75rem);
+  overflow: hidden;
+}
+
+html.yt-split-watching .topbar {
+  width: 100%;
+  max-width: none;
+}
+
+html.yt-split-watching .topbar-inner {
+  width: min(1440px, calc(100% - 2rem));
+  max-width: none;
 }
 
 .notes-studio-shell .topbar {
