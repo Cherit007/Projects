@@ -1,17 +1,17 @@
-import { useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ProgressRing } from '../components/ProgressRing'
 import { useAuth } from '../auth/AuthContext'
 import { useNotebooks } from '../hooks/useNotebooks'
 import { useProgress } from '../hooks/useProgress'
 import { useVideoNotes } from '../hooks/useVideoNotes'
+import { TOPIC_BY_ID } from '../data/topics'
 import {
   filterNotes,
   isRevisionDue,
   openNoteHref,
   sortNotes,
+  type NotesFilter,
 } from '../utils/noteKnowledge'
-import { collectHighlights } from '../utils/noteHighlights'
 import { notebookColor } from '../utils/notebooks'
 import {
   CORNELL_TEMPLATE_BODY,
@@ -19,19 +19,34 @@ import {
   TEMPLATE_GALLERY,
 } from '../utils/noteTemplates'
 import {
-  greetingForHour,
-  loadStudyDesk,
-  saveStudyDesk,
-  type StudyDeskItem,
-} from '../utils/studyDesk'
+  loadNotesStudioSort,
+  loadNotesStudioView,
+  saveNotesStudioSort,
+  saveNotesStudioView,
+  type NotesStudioSort,
+  type NotesStudioView,
+} from '../utils/notesStudioPrefs'
 import {
   emptyTextBlock,
+  noteBlocks,
   noteTitle,
   STANDALONE_NOTE_VIDEO_ID,
   type NoteKind,
   type VideoNoteEntry,
 } from '../utils/videoNotes'
 import { showToast } from '../utils/toastBus'
+
+type StudioBucket =
+  | 'all'
+  | 'recent'
+  | 'starred'
+  | 'revision'
+  | 'archived'
+  | 'trash'
+  | 'notebooks'
+  | 'tags'
+
+type KindChip = 'all' | 'concept' | 'formula' | 'revision'
 
 function relativeTime(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime()
@@ -45,28 +60,36 @@ function relativeTime(iso: string): string {
   return iso.slice(0, 10)
 }
 
-function deskIcon(type: StudyDeskItem['type']): string {
-  switch (type) {
-    case 'notebook':
-      return '📘'
-    case 'revision':
-      return '↺'
-    case 'highlights':
-      return '✦'
-    case 'canvas':
-      return '◈'
-    case 'pdf':
-      return '☰'
-    case 'topic':
-      return '◎'
-    default:
-      return '·'
+function notePreview(note: VideoNoteEntry): string {
+  for (const b of noteBlocks(note)) {
+    if (b.type !== 'text') continue
+    const line = b.text
+      .split('\n')
+      .map((l) => l.replace(/^#+\s*/, '').replace(/^>\s*/, '').trim())
+      .find((l) => l.length > 8)
+    if (line) return line.slice(0, 110)
   }
+  return 'Empty note'
+}
+
+function bucketFromParam(raw: string | null): StudioBucket {
+  if (
+    raw === 'recent' ||
+    raw === 'starred' ||
+    raw === 'revision' ||
+    raw === 'archived' ||
+    raw === 'trash' ||
+    raw === 'notebooks' ||
+    raw === 'tags'
+  ) {
+    return raw
+  }
+  return 'all'
 }
 
 export function NotesPage() {
   const navigate = useNavigate()
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const { user } = useAuth()
   const { stats: progressStats } = useProgress()
   const {
@@ -76,66 +99,151 @@ export function NotesPage() {
     addNote,
     exportNotesJson,
     importNotesJson,
+    toggleStar,
+    togglePin,
+    archiveNote,
+    trashNote,
+    restoreNote,
+    duplicateNote,
   } = useVideoNotes()
   const { ready: nbReady, notebooks, addNotebook } = useNotebooks()
   const fileRef = useRef<HTMLInputElement>(null)
-  const [q, setQ] = useState('')
-  const [galleryOpen, setGalleryOpen] = useState(false)
-  const [nbOpen, setNbOpen] = useState(false)
-  const [desk, setDesk] = useState<StudyDeskItem[]>(() => loadStudyDesk())
-  const [deskEdit, setDeskEdit] = useState(false)
-  const showRevisionFocus = params.get('bucket') === 'revision'
 
-  const active = useMemo(
-    () => notes.filter((n) => !n.trashedAt && !n.archived),
+  const [q, setQ] = useState('')
+  const [kindChip, setKindChip] = useState<KindChip>('all')
+  const [view, setView] = useState<NotesStudioView>(() => loadNotesStudioView())
+  const [sort, setSort] = useState<NotesStudioSort>(() => loadNotesStudioSort())
+  const [selected, setSelected] = useState<Set<string>>(() => new Set())
+  const [templatesOpen, setTemplatesOpen] = useState(false)
+  const [filterSheet, setFilterSheet] = useState(false)
+  const [selectMode, setSelectMode] = useState(false)
+
+  const bucket = bucketFromParam(params.get('bucket'))
+  const tagFilter = params.get('tag') || 'all'
+  const notebookFilter = params.get('notebook') || 'all'
+
+  useEffect(() => {
+    document.title = 'Notes Studio · ExamPulse'
+  }, [])
+
+  useEffect(() => {
+    saveNotesStudioView(view)
+  }, [view])
+
+  useEffect(() => {
+    saveNotesStudioSort(sort)
+  }, [sort])
+
+  useEffect(() => {
+    setSelected(new Set())
+    setSelectMode(false)
+  }, [bucket, kindChip, tagFilter, notebookFilter])
+
+  const setBucket = (next: StudioBucket) => {
+    const p = new URLSearchParams(params)
+    if (next === 'all') p.delete('bucket')
+    else p.set('bucket', next)
+    if (next !== 'tags') p.delete('tag')
+    if (next !== 'notebooks') p.delete('notebook')
+    setParams(p, { replace: true })
+  }
+
+  const counts = useMemo(() => {
+    const active = notes.filter((n) => !n.trashedAt && !n.archived)
+    return {
+      all: active.length,
+      recent: active.length,
+      starred: active.filter((n) => n.starred).length,
+      revision: active.filter((n) => isRevisionDue(n)).length,
+      archived: notes.filter((n) => n.archived && !n.trashedAt).length,
+      trash: notes.filter((n) => !!n.trashedAt).length,
+      pinned: active.filter((n) => n.pinned).length,
+    }
+  }, [notes])
+
+  const tagUniverse = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const n of notes) {
+      if (n.trashedAt) continue
+      for (const t of n.tags ?? []) {
+        map.set(t, (map.get(t) ?? 0) + 1)
+      }
+      const kind = n.kind ?? 'blank'
+      if (kind !== 'blank') {
+        const label = NOTE_KIND_LABELS[kind] || kind
+        map.set(label, (map.get(label) ?? 0) + 1)
+      }
+    }
+    return [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  }, [notes])
+
+  const filterSpec = useMemo((): NotesFilter => {
+    const base: NotesFilter = {
+      q,
+      kind: kindChip === 'all' ? 'all' : kindChip,
+      topicId: 'all',
+      examId: 'all',
+      notebookId:
+        bucket === 'notebooks' && notebookFilter !== 'all'
+          ? notebookFilter
+          : 'all',
+    }
+    if (bucket === 'starred') base.bucket = 'starred'
+    else if (bucket === 'revision') base.bucket = 'revision'
+    else if (bucket === 'archived') base.bucket = 'archived'
+    else if (bucket === 'trash') base.bucket = 'trash'
+    else if (bucket === 'recent') base.bucket = 'recent'
+    else base.bucket = 'active'
+    return base
+  }, [q, kindChip, bucket, notebookFilter])
+
+  const listed = useMemo(() => {
+    let rows = filterNotes(notes, filterSpec)
+    if (bucket === 'tags' && tagFilter !== 'all') {
+      const kindHit = (Object.keys(NOTE_KIND_LABELS) as NoteKind[]).find(
+        (k) => NOTE_KIND_LABELS[k] === tagFilter || k === tagFilter,
+      )
+      if (kindHit) {
+        rows = rows.filter((n) => (n.kind ?? 'blank') === kindHit)
+      } else {
+        rows = rows.filter((n) => (n.tags ?? []).includes(tagFilter))
+      }
+    }
+    rows = sortNotes(
+      rows,
+      sort === 'alpha' ? 'alpha' : sort === 'created' ? 'created' : 'edited',
+    )
+    if (bucket === 'recent') rows = rows.slice(0, 40)
+    return rows
+  }, [notes, filterSpec, bucket, tagFilter, sort])
+
+  const pinnedNotes = useMemo(
+    () =>
+      sortNotes(
+        notes.filter((n) => n.pinned && !n.trashedAt && !n.archived),
+        'edited',
+      ).slice(0, 8),
     [notes],
   )
 
-  const continueNote = useMemo(() => {
-    const viewed = [...active].sort((a, b) =>
-      (b.lastViewedAt || b.updatedAt).localeCompare(
-        a.lastViewedAt || a.updatedAt,
-      ),
-    )
-    return viewed[0] ?? null
-  }, [active])
-
-  const recentEdited = useMemo(
-    () => sortNotes(active, 'edited').slice(0, 5),
-    [active],
-  )
   const revisionDue = useMemo(
-    () => active.filter((n) => isRevisionDue(n)).slice(0, 5),
-    [active],
+    () =>
+      notes
+        .filter((n) => !n.trashedAt && !n.archived && isRevisionDue(n))
+        .slice(0, 6),
+    [notes],
   )
-  const highlights = useMemo(
-    () => collectHighlights(active, openNoteHref).slice(0, 5),
-    [active],
-  )
-  const searchHits = useMemo(() => {
-    if (!q.trim()) return []
-    return filterNotes(notes, {
-      q,
-      bucket: 'active',
-      kind: 'all',
-      topicId: 'all',
-      examId: 'all',
-    }).slice(0, 12)
-  }, [notes, q])
 
-  const greeting = greetingForHour()
+  const greeting = (() => {
+    const h = new Date().getHours()
+    if (h < 12) return 'Good morning'
+    if (h < 17) return 'Good afternoon'
+    return 'Good evening'
+  })()
   const name =
     user?.displayName?.split(' ')[0] ||
     user?.email?.split('@')[0] ||
     'Scholar'
-
-  const revisionPct = Math.min(
-    100,
-    revisionDue.length === 0 ? 100 : Math.round((1 / (1 + revisionDue.length)) * 100),
-  )
-  const continuePct = continueNote
-    ? Math.min(92, 28 + (continueNote.recallHistory?.length ?? 0) * 14)
-    : 0
 
   const create = async (k: NoteKind, body?: string) => {
     try {
@@ -158,439 +266,686 @@ export function NotesPage() {
     }
   }
 
-  const quickCapture = () => void create('blank')
+  const toggleSelect = (id: string) => {
+    setSelectMode(true)
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
-  const pinNotebookToDesk = (nbId: string, title: string, color: string) => {
-    const item: StudyDeskItem = {
-      id: `nb-${nbId}`,
-      type: 'notebook',
-      label: title,
-      href: `/notes/workspace`,
-      color,
-      blurb: 'Notebook',
+  const selectedIds = [...selected]
+
+  const runBulk = async (
+    action: 'archive' | 'trash' | 'restore' | 'star' | 'unstar',
+  ) => {
+    if (!selectedIds.length) return
+    try {
+      for (const id of selectedIds) {
+        if (action === 'archive') await archiveNote(id, true)
+        else if (action === 'trash') await trashNote(id)
+        else if (action === 'restore') await restoreNote(id)
+        else if (action === 'star') await toggleStar(id)
+        else if (action === 'unstar') {
+          const n = notes.find((x) => x.id === id)
+          if (n?.starred) await toggleStar(id)
+        }
+      }
+      showToast(
+        action === 'trash'
+          ? 'Moved to trash'
+          : action === 'restore'
+            ? 'Restored'
+            : action === 'archive'
+              ? 'Archived'
+              : 'Updated',
+      )
+      setSelected(new Set())
+      setSelectMode(false)
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Bulk action failed')
     }
-    setDesk((prev) => {
-      if (prev.some((p) => p.id === item.id)) return prev
-      const next = [...prev, item].slice(0, 12)
-      saveStudyDesk(next)
-      return next
-    })
-    showToast('Pinned to Study Desk')
   }
 
-  const removeDeskItem = (id: string) => {
-    setDesk((prev) => {
-      const next = prev.filter((p) => p.id !== id)
-      saveStudyDesk(next)
-      return next
-    })
-  }
+  const railItems: Array<{ id: StudioBucket; label: string; count?: number }> =
+    [
+      { id: 'all', label: 'All Notes', count: counts.all },
+      { id: 'recent', label: 'Recent', count: counts.recent },
+      { id: 'starred', label: 'Starred', count: counts.starred },
+      { id: 'revision', label: 'Needs Revision', count: counts.revision },
+      { id: 'archived', label: 'Archived', count: counts.archived },
+      { id: 'notebooks', label: 'Notebooks' },
+      { id: 'tags', label: 'Tags' },
+      { id: 'trash', label: 'Trash', count: counts.trash },
+    ]
 
   return (
-    <div className="np-home np-home--clean">
-      <header className="np-top">
-        <div className="np-search-wrap">
+    <div className="ns-root">
+      <aside className="ns-rail" aria-label="Notes library">
+        <p className="ns-rail-kicker">Library</p>
+        <ul className="ns-rail-list">
+          {railItems.map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                className={`ns-rail-btn${bucket === item.id ? ' on' : ''}`}
+                onClick={() => setBucket(item.id)}
+              >
+                <span>{item.label}</span>
+                {typeof item.count === 'number' ? (
+                  <em>{item.count}</em>
+                ) : null}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="ns-rail-foot">
+          <Link to="/notes/highlights" className="ns-text-link">
+            Highlights
+          </Link>
+          <Link to="/notes/workspace" className="ns-text-link">
+            Open editor
+          </Link>
+        </div>
+      </aside>
+
+      <div className="ns-main">
+        <header className="ns-top">
+          <div className="ns-top-copy">
+            <p className="ns-eyebrow">
+              {greeting}, {name}
+            </p>
+            <h1>My Notes</h1>
+          </div>
+          <div className="ns-top-actions">
+            <div className="ns-pulse" aria-label="Study pulse">
+              <span>{progressStats.pct}%</span>
+              <span>{progressStats.streak}d</span>
+              <span>{progressStats.starredCount || 0}★</span>
+            </div>
+            <div className="ns-view-toggle" role="group" aria-label="View">
+              {(
+                [
+                  ['list', 'List'],
+                  ['grid', 'Grid'],
+                  ['compact', 'Compact'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={view === id ? 'on' : ''}
+                  onClick={() => setView(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="btn primary ns-new"
+              onClick={() => void create('blank')}
+            >
+              + New Note
+            </button>
+          </div>
+        </header>
+
+        <div className="ns-toolbar">
           <input
-            className="np-search"
+            className="ns-search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search notes, topics, or ask anything…"
+            placeholder="Search notes…"
             aria-label="Search notes"
           />
-          <kbd className="np-kbd">⌘K</kbd>
-        </div>
-        <div className="np-top-meta" aria-label="Study pulse">
-          <span className="np-chip">{progressStats.pct}%</span>
-          <span className="np-chip np-chip--amber">{progressStats.streak}d</span>
-          <span className="np-chip np-chip--soft">{progressStats.starredCount || 0}★</span>
-        </div>
-      </header>
-
-      <div className="np-greeting-row">
-        <div>
-          <h1>
-            {greeting}, {name}
-          </h1>
-        </div>
-        <button type="button" className="btn primary np-capture" onClick={quickCapture}>
-          Quick Capture
-        </button>
-      </div>
-
-      <nav className="np-quick" aria-label="Quick actions">
-        <Link to="/notes/workspace" className="np-quick-item">
-          <i className="np-qi np-qi-notes" aria-hidden />
-          Notes
-        </Link>
-        <Link to="/practice" className="np-quick-item">
-          <i className="np-qi np-qi-practice" aria-hidden />
-          Practice
-        </Link>
-        <Link to="/pdf" className="np-quick-item">
-          <i className="np-qi np-qi-pdf" aria-hidden />
-          PDF
-        </Link>
-        <Link to="/youtube" className="np-quick-item">
-          <i className="np-qi np-qi-yt" aria-hidden />
-          YouTube
-        </Link>
-      </nav>
-
-      <div className="np-more-row">
-        <button
-          type="button"
-          className="np-text-btn"
-          onClick={() => setGalleryOpen((v) => !v)}
-        >
-          {galleryOpen ? 'Hide templates' : 'Templates'}
-        </button>
-        <Link to="/notes/canvas" className="np-text-btn">
-          Mind maps
-        </Link>
-        <Link to="/notes/highlights" className="np-text-btn">
-          Highlights
-        </Link>
-        <button
-          type="button"
-          className="np-text-btn"
-          onClick={() => setNbOpen((v) => !v)}
-        >
-          Notebooks
-        </button>
-        <button type="button" className="np-text-btn" onClick={() => exportNotesJson()}>
-          Export
-        </button>
-        <button
-          type="button"
-          className="np-text-btn"
-          onClick={() => fileRef.current?.click()}
-        >
-          Import
-        </button>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="application/json,.json"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0]
-            e.target.value = ''
-            if (!file) return
-            const reader = new FileReader()
-            reader.onload = () => {
-              try {
-                const data = JSON.parse(String(reader.result || ''))
-                void importNotesJson(data).then((n) =>
-                  showToast(`Imported ${n} notes`),
-                )
-              } catch {
-                showToast('Could not read that file')
-              }
-            }
-            reader.readAsText(file)
-          }}
-        />
-      </div>
-
-      {galleryOpen && (
-        <section className="np-gallery" aria-label="Template gallery">
-          {TEMPLATE_GALLERY.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className="np-gallery-card"
-              onClick={() =>
-                void create(
-                  t.kind,
-                  t.id === 'cornell' ? CORNELL_TEMPLATE_BODY : undefined,
-                )
-              }
+          <button
+            type="button"
+            className="ns-sheet-btn"
+            onClick={() => setFilterSheet(true)}
+          >
+            Filters
+          </button>
+          <div className="ns-chips" role="tablist" aria-label="Note type">
+            {(
+              [
+                ['all', 'All'],
+                ['concept', 'Concepts'],
+                ['formula', 'Formulas'],
+                ['revision', 'Revision'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={kindChip === id ? 'on' : ''}
+                onClick={() => setKindChip(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <label className="ns-sort">
+            <span className="sr-only">Sort</span>
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as NotesStudioSort)}
             >
-              <strong>{t.label}</strong>
-              <span>{t.blurb}</span>
-            </button>
-          ))}
-        </section>
-      )}
+              <option value="edited">Last edited</option>
+              <option value="created">Created</option>
+              <option value="alpha">Title</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className={`ns-text-btn${selectMode ? ' on' : ''}`}
+            onClick={() => {
+              setSelectMode((v) => !v)
+              if (selectMode) setSelected(new Set())
+            }}
+          >
+            {selectMode ? 'Cancel' : 'Select'}
+          </button>
+        </div>
 
-      {q.trim() ? (
-        <section className="np-surface" aria-label="Search results">
-          <header className="np-surface-head">
-            <h2>Search</h2>
-            <span>{searchHits.length}</span>
+        <div className="ns-more-row">
+          <button
+            type="button"
+            className="ns-text-btn"
+            onClick={() => setTemplatesOpen((v) => !v)}
+          >
+            {templatesOpen ? 'Hide templates' : 'Templates'}
+          </button>
+          <button
+            type="button"
+            className="ns-text-btn"
+            onClick={() => exportNotesJson()}
+          >
+            Export
+          </button>
+          <button
+            type="button"
+            className="ns-text-btn"
+            onClick={() => fileRef.current?.click()}
+          >
+            Import
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (!file) return
+              const reader = new FileReader()
+              reader.onload = () => {
+                try {
+                  const data = JSON.parse(String(reader.result || ''))
+                  void importNotesJson(data).then((n) =>
+                    showToast(`Imported ${n} notes`),
+                  )
+                } catch {
+                  showToast('Could not read that file')
+                }
+              }
+              reader.readAsText(file)
+            }}
+          />
+        </div>
+
+        {templatesOpen && (
+          <section className="ns-templates" aria-label="Templates">
+            {TEMPLATE_GALLERY.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className="ns-template"
+                onClick={() =>
+                  void create(
+                    t.kind,
+                    t.id === 'cornell' ? CORNELL_TEMPLATE_BODY : undefined,
+                  )
+                }
+              >
+                <strong>{t.label}</strong>
+                <span>{t.blurb}</span>
+              </button>
+            ))}
+          </section>
+        )}
+
+        {bucket === 'notebooks' && (
+          <section className="ns-panel" aria-label="Notebooks">
+            <header className="ns-panel-head">
+              <h2>Notebooks</h2>
+              <button
+                type="button"
+                className="ns-text-btn"
+                onClick={() =>
+                  void addNotebook().then(() => showToast('Notebook added'))
+                }
+              >
+                + New
+              </button>
+            </header>
+            {!nbReady ? (
+              <p className="ns-empty">Loading…</p>
+            ) : notebooks.length === 0 ? (
+              <p className="ns-empty">No notebooks yet. Create one to group notes.</p>
+            ) : (
+              <ul className="ns-nb-grid">
+                <li>
+                  <button
+                    type="button"
+                    className={`ns-nb-card${notebookFilter === 'all' ? ' on' : ''}`}
+                    onClick={() => {
+                      const p = new URLSearchParams(params)
+                      p.set('bucket', 'notebooks')
+                      p.delete('notebook')
+                      setParams(p, { replace: true })
+                    }}
+                  >
+                    <strong>All notebooks</strong>
+                    <span>{counts.all} notes</span>
+                  </button>
+                </li>
+                {notebooks.map((nb) => {
+                  const count = notes.filter(
+                    (n) =>
+                      n.notebookId === nb.id && !n.trashedAt && !n.archived,
+                  ).length
+                  return (
+                    <li key={nb.id}>
+                      <button
+                        type="button"
+                        className={`ns-nb-card${notebookFilter === nb.id ? ' on' : ''}`}
+                        style={
+                          {
+                            ['--ns-nb' as string]: notebookColor(nb.color),
+                          } as CSSProperties
+                        }
+                        onClick={() => {
+                          const p = new URLSearchParams(params)
+                          p.set('bucket', 'notebooks')
+                          p.set('notebook', nb.id)
+                          setParams(p, { replace: true })
+                        }}
+                      >
+                        <strong>{nb.title}</strong>
+                        <span>{count} notes</span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {bucket === 'tags' && (
+          <section className="ns-panel" aria-label="Tags">
+            <header className="ns-panel-head">
+              <h2>Tags</h2>
+            </header>
+            {tagUniverse.length === 0 ? (
+              <p className="ns-empty">
+                Tags appear from note labels and kinds. Full tag editing lands in
+                Phase 3.
+              </p>
+            ) : (
+              <div className="ns-tag-cloud">
+                <button
+                  type="button"
+                  className={tagFilter === 'all' ? 'on' : ''}
+                  onClick={() => {
+                    const p = new URLSearchParams(params)
+                    p.set('bucket', 'tags')
+                    p.delete('tag')
+                    setParams(p, { replace: true })
+                  }}
+                >
+                  All
+                </button>
+                {tagUniverse.map(([tag, count]) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    className={tagFilter === tag ? 'on' : ''}
+                    onClick={() => {
+                      const p = new URLSearchParams(params)
+                      p.set('bucket', 'tags')
+                      p.set('tag', tag)
+                      setParams(p, { replace: true })
+                    }}
+                  >
+                    {tag} <em>{count}</em>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {bucket === 'all' && !q.trim() && pinnedNotes.length > 0 && (
+          <section className="ns-panel" aria-label="Pinned">
+            <header className="ns-panel-head">
+              <h2>Pinned</h2>
+            </header>
+            <ul className={`ns-notes ns-notes--${view}`}>
+              {pinnedNotes.map((n) => (
+                <NoteCard
+                  key={`pin-${n.id}`}
+                  note={n}
+                  view={view}
+                  selected={selected.has(n.id)}
+                  selectMode={selectMode}
+                  onToggleSelect={() => toggleSelect(n.id)}
+                  onStar={() => void toggleStar(n.id)}
+                  onPin={() => void togglePin(n.id)}
+                  onDuplicate={() =>
+                    void duplicateNote(n.id).then((copy) => {
+                      showToast('Duplicated')
+                      navigate(openNoteHref(copy))
+                    })
+                  }
+                />
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {bucket === 'all' && !q.trim() && revisionDue.length > 0 && (
+          <section className="ns-panel ns-panel--rev" aria-label="Revision due">
+            <header className="ns-panel-head">
+              <h2>Revision due</h2>
+              <button
+                type="button"
+                className="ns-text-btn"
+                onClick={() => setBucket('revision')}
+              >
+                See all
+              </button>
+            </header>
+            <ul className="ns-rev-list">
+              {revisionDue.map((n) => (
+                <li key={n.id}>
+                  <span className="ns-rev-dot" aria-hidden />
+                  <div>
+                    <Link to={openNoteHref(n)}>{noteTitle(n)}</Link>
+                    <p>Due {n.revision?.due}</p>
+                  </div>
+                  <Link to={openNoteHref(n)} className="ns-revise">
+                    Revise
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <section className="ns-panel" aria-label="Notes">
+          <header className="ns-panel-head">
+            <h2>
+              {bucket === 'all'
+                ? 'Recent notes'
+                : railItems.find((r) => r.id === bucket)?.label || 'Notes'}
+            </h2>
+            <span className="ns-count">{listed.length}</span>
           </header>
-          {searchHits.length === 0 ? (
-            <p className="np-empty">No notes match that search.</p>
+          {!ready ? (
+            <p className="ns-empty">Loading notes…</p>
+          ) : listed.length === 0 ? (
+            <div className="ns-empty-block">
+              <p className="ns-empty">No notes here yet.</p>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => void create('blank')}
+              >
+                Create your first note
+              </button>
+            </div>
           ) : (
-            <ul className="np-list">
-              {searchHits.map((n) => (
-                <NoteRow key={n.id} note={n} />
+            <ul className={`ns-notes ns-notes--${view}`}>
+              {listed.map((n) => (
+                <NoteCard
+                  key={n.id}
+                  note={n}
+                  view={view}
+                  selected={selected.has(n.id)}
+                  selectMode={selectMode || selected.size > 0}
+                  onToggleSelect={() => toggleSelect(n.id)}
+                  onStar={() => void toggleStar(n.id)}
+                  onPin={() => void togglePin(n.id)}
+                  onDuplicate={() =>
+                    void duplicateNote(n.id).then((copy) => {
+                      showToast('Duplicated')
+                      navigate(openNoteHref(copy))
+                    })
+                  }
+                  onRestore={
+                    bucket === 'trash'
+                      ? () => void restoreNote(n.id).then(() => showToast('Restored'))
+                      : undefined
+                  }
+                />
               ))}
             </ul>
           )}
         </section>
-      ) : (
-        <>
-          <section className="np-hero-grid" aria-label="Continue studying">
-            <div className="np-continue">
-              <div className="np-continue-copy">
-                {continueNote ? (
-                  <>
-                    <p className="np-eyebrow">Continue studying</p>
-                    <h2>{noteTitle(continueNote)}</h2>
-                    <p className="np-continue-meta">
-                      {NOTE_KIND_LABELS[continueNote.kind ?? 'blank']} ·{' '}
-                      {relativeTime(continueNote.updatedAt)}
-                    </p>
-                    <div className="np-continue-bar" aria-hidden>
-                      <i style={{ width: `${continuePct}%` }} />
-                    </div>
-                    <p className="np-continue-pct">{continuePct}% ready</p>
-                    <Link to={openNoteHref(continueNote)} className="btn primary">
-                      Resume →
-                    </Link>
-                  </>
-                ) : (
-                  <>
-                    <p className="np-eyebrow">Start fresh</p>
-                    <h2>Your first study note</h2>
-                    <p className="np-continue-meta">
-                      Capture a concept, formula, or mistake log.
-                    </p>
-                    <button
-                      type="button"
-                      className="btn primary"
-                      onClick={quickCapture}
-                    >
-                      Create note
-                    </button>
-                  </>
-                )}
-              </div>
-              <div className="np-continue-art" aria-hidden>
-                <div className="np-art-shape" />
-                <div className="np-art-shape np-art-shape--2" />
-              </div>
-            </div>
 
-            <div className="np-goal">
-              <p className="np-eyebrow">Today&apos;s goal</p>
-              <ProgressRing
-                pct={revisionPct}
-                size={88}
-                stroke={7}
-                label="Revision"
-              />
-              <strong className="np-goal-label">
-                {revisionDue.length === 0
-                  ? 'Queue clear'
-                  : `${revisionDue.length} due`}
-              </strong>
-              <span className="np-goal-sub">
-                {progressStats.minutesToday}m studied today
-              </span>
-            </div>
-          </section>
-
-          <section className="np-desk np-desk--bare" aria-label="Study Desk">
-            <header className="np-surface-head">
-              <h2>Your Study Desk</h2>
+        {bucket === 'all' && notebooks.length > 0 && (
+          <section className="ns-panel" aria-label="Collections">
+            <header className="ns-panel-head">
+              <h2>Collections</h2>
               <button
                 type="button"
-                className="np-text-btn"
-                onClick={() => setDeskEdit((v) => !v)}
+                className="ns-text-btn"
+                onClick={() => setBucket('notebooks')}
               >
-                {deskEdit ? 'Done' : 'Customize'}
+                Manage
               </button>
             </header>
-            <div className="np-desk-row">
-              {desk.map((item) => (
-                <div key={item.id} className="np-desk-tile-wrap">
-                  <Link
-                    to={item.href}
-                    className="np-desk-tile"
-                    style={
-                      {
-                        ['--desk-accent' as string]: item.color || '#0d6b5c',
-                      } as CSSProperties
+            <div className="ns-collections">
+              {notebooks.slice(0, 6).map((nb) => (
+                <button
+                  key={nb.id}
+                  type="button"
+                  className="ns-collection"
+                  style={
+                    {
+                      ['--ns-nb' as string]: notebookColor(nb.color),
+                    } as CSSProperties
+                  }
+                  onClick={() => {
+                    const p = new URLSearchParams(params)
+                    p.set('bucket', 'notebooks')
+                    p.set('notebook', nb.id)
+                    setParams(p, { replace: true })
+                  }}
+                >
+                  <strong>{nb.title}</strong>
+                  <span>
+                    {
+                      notes.filter(
+                        (n) =>
+                          n.notebookId === nb.id &&
+                          !n.trashedAt &&
+                          !n.archived,
+                      ).length
                     }
-                  >
-                    <span className="np-desk-ico" aria-hidden>
-                      {deskIcon(item.type)}
-                    </span>
-                    <strong>{item.label}</strong>
-                    {item.blurb ? <span>{item.blurb}</span> : null}
-                  </Link>
-                  {deskEdit && (
-                    <button
-                      type="button"
-                      className="np-desk-x"
-                      onClick={() => removeDeskItem(item.id)}
-                      title="Remove"
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
+                  </span>
+                </button>
               ))}
+            </div>
+          </section>
+        )}
+      </div>
+
+      {selectedIds.length > 0 && (
+        <div className="ns-bulk" role="toolbar" aria-label="Bulk actions">
+          <span>{selectedIds.length} selected</span>
+          {bucket === 'trash' ? (
+            <button type="button" onClick={() => void runBulk('restore')}>
+              Restore
+            </button>
+          ) : (
+            <>
+              <button type="button" onClick={() => void runBulk('star')}>
+                Star
+              </button>
+              <button type="button" onClick={() => void runBulk('archive')}>
+                Archive
+              </button>
+              <button type="button" onClick={() => void runBulk('trash')}>
+                Trash
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="ns-text-btn"
+            onClick={() => {
+              setSelected(new Set())
+              setSelectMode(false)
+            }}
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
+      <button
+        type="button"
+        className="ns-fab"
+        aria-label="New note"
+        onClick={() => void create('blank')}
+      >
+        +
+      </button>
+
+      {filterSheet && (
+        <div className="ns-sheet" role="dialog" aria-label="Filters">
+          <button
+            type="button"
+            className="ns-sheet-backdrop"
+            aria-label="Close"
+            onClick={() => setFilterSheet(false)}
+          />
+          <div className="ns-sheet-panel">
+            <header>
+              <strong>Library</strong>
               <button
                 type="button"
-                className="np-desk-add"
-                onClick={() =>
-                  void addNotebook('New notebook').then((nb) => {
-                    pinNotebookToDesk(nb.id, nb.title, notebookColor(nb.color))
-                    showToast('Notebook created')
-                  })
-                }
+                className="ns-text-btn"
+                onClick={() => setFilterSheet(false)}
               >
-                <span aria-hidden>+</span>
-                Add
+                Done
               </button>
-            </div>
-          </section>
-
-          {nbOpen && (
-            <section className="np-surface" aria-label="Notebooks">
-              <header className="np-surface-head">
-                <h2>Notebooks</h2>
-                <button
-                  type="button"
-                  className="np-text-btn"
-                  onClick={() =>
-                    void addNotebook().then(() => showToast('Notebook added'))
-                  }
-                >
-                  New
-                </button>
-              </header>
-              {!nbReady ? (
-                <p className="np-empty">Loading…</p>
-              ) : notebooks.length === 0 ? (
-                <p className="np-empty">No notebooks yet.</p>
-              ) : (
-                <div className="np-nb-strip">
-                  {notebooks.map((nb) => (
-                    <button
-                      key={nb.id}
-                      type="button"
-                      className="np-nb-pill"
-                      style={
-                        {
-                          ['--nb-color' as string]: notebookColor(nb.color),
-                        } as CSSProperties
-                      }
-                      onClick={() =>
-                        pinNotebookToDesk(
-                          nb.id,
-                          nb.title,
-                          notebookColor(nb.color),
-                        )
-                      }
-                    >
-                      <strong>{nb.title}</strong>
-                      <span>
-                        {active.filter((n) => n.notebookId === nb.id).length}{' '}
-                        notes
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-
-          <section
-            className={`np-columns${showRevisionFocus ? ' focus-rev' : ''}`}
-            aria-label="Recent activity"
-          >
-            <div className="np-surface">
-              <header className="np-surface-head">
-                <h2>Recent Notes</h2>
-              </header>
-              {!ready ? (
-                <p className="np-empty">Loading…</p>
-              ) : recentEdited.length === 0 ? (
-                <p className="np-empty">Nothing here yet.</p>
-              ) : (
-                <ul className="np-list">
-                  {recentEdited.map((n) => (
-                    <NoteRow key={n.id} note={n} />
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <div className="np-surface" id="revision-queue">
-              <header className="np-surface-head">
-                <h2>Due for Revision</h2>
-              </header>
-              {revisionDue.length === 0 ? (
-                <p className="np-empty">You&apos;re clear for now.</p>
-              ) : (
-                <ul className="np-list">
-                  {revisionDue.map((n) => (
-                    <li key={n.id} className="np-row">
-                      <div className="np-row-main">
-                        <span className="np-dot" aria-hidden />
-                        <div>
-                          <Link to={openNoteHref(n)} className="np-title">
-                            {noteTitle(n)}
-                          </Link>
-                          <p className="np-meta">Due {n.revision?.due}</p>
-                        </div>
-                      </div>
-                      <Link to={openNoteHref(n)} className="np-revise-btn">
-                        Revise
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <div className="np-surface">
-              <header className="np-surface-head">
-                <h2>Recent Highlights</h2>
-                <Link to="/notes/highlights" className="np-text-btn">
-                  All
-                </Link>
-              </header>
-              {highlights.length === 0 ? (
-                <p className="np-empty">Mark text with ==cloze== while writing.</p>
-              ) : (
-                <ul className="np-highlights">
-                  {highlights.map((h) => (
-                    <li key={h.id} className={`np-hl np-hl-${h.category}`}>
-                      <Link to={h.href}>{h.text}</Link>
-                      <span>{h.noteTitle}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </section>
-        </>
+            </header>
+            <ul>
+              {railItems.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    className={bucket === item.id ? 'on' : ''}
+                    onClick={() => {
+                      setBucket(item.id)
+                      setFilterSheet(false)
+                    }}
+                  >
+                    {item.label}
+                    {typeof item.count === 'number' ? (
+                      <em>{item.count}</em>
+                    ) : null}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
       )}
     </div>
   )
 }
 
-function NoteRow({ note }: { note: VideoNoteEntry }) {
+function NoteCard({
+  note,
+  view,
+  selected,
+  selectMode,
+  onToggleSelect,
+  onStar,
+  onPin,
+  onDuplicate,
+  onRestore,
+}: {
+  note: VideoNoteEntry
+  view: NotesStudioView
+  selected: boolean
+  selectMode: boolean
+  onToggleSelect: () => void
+  onStar: () => void
+  onPin: () => void
+  onDuplicate: () => void
+  onRestore?: () => void
+}) {
+  const topics = (note.topicIds ?? [])
+    .map((id) => TOPIC_BY_ID[id]?.title || id)
+    .slice(0, 2)
+
   return (
-    <li className="np-row">
-      <div className="np-row-main">
-        <span className="np-dot np-dot--soft" aria-hidden />
-        <div>
-          <Link to={openNoteHref(note)} className="np-title">
-            {noteTitle(note)}
-          </Link>
-          <p className="np-meta">
-            {NOTE_KIND_LABELS[note.kind ?? 'blank']}
-            {note.starred ? ' · ★' : ''}
-            {' · '}
-            {relativeTime(note.updatedAt)}
-          </p>
+    <li
+      className={`ns-card${selected ? ' selected' : ''}${note.pinned ? ' pinned' : ''}`}
+    >
+      {selectMode && (
+        <label className="ns-check">
+          <input
+            type="checkbox"
+            checked={selected}
+            onChange={onToggleSelect}
+          />
+          <span className="sr-only">Select {noteTitle(note)}</span>
+        </label>
+      )}
+      <Link to={openNoteHref(note)} className="ns-card-body">
+        <div className="ns-card-top">
+          <strong>{noteTitle(note)}</strong>
+          {note.starred ? (
+            <span className="ns-star" aria-label="Starred">
+              ★
+            </span>
+          ) : null}
         </div>
+        {view !== 'compact' && (
+          <p className="ns-card-preview">{notePreview(note)}</p>
+        )}
+        <p className="ns-card-meta">
+          {NOTE_KIND_LABELS[note.kind ?? 'blank']}
+          {topics.length ? ` · ${topics.join(', ')}` : ''}
+          {' · '}
+          {relativeTime(note.updatedAt)}
+        </p>
+      </Link>
+      <div className="ns-card-actions">
+        <button type="button" title="Star" onClick={onStar}>
+          {note.starred ? '★' : '☆'}
+        </button>
+        <button type="button" title="Pin" onClick={onPin}>
+          {note.pinned ? 'Unpin' : 'Pin'}
+        </button>
+        <button type="button" title="Duplicate" onClick={onDuplicate}>
+          Dup
+        </button>
+        {onRestore ? (
+          <button type="button" title="Restore" onClick={onRestore}>
+            Restore
+          </button>
+        ) : null}
       </div>
     </li>
   )

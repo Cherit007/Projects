@@ -94,6 +94,10 @@ export type VideoNoteEntry = {
   schemaVersion?: number
   kind?: NoteKind
   starred?: boolean
+  /** Pin to top of Notes Studio dashboard */
+  pinned?: boolean
+  /** Free-form labels (Phase 1+; empty on older notes) */
+  tags?: string[]
   archived?: boolean
   trashedAt?: string | null
   lastViewedAt?: string
@@ -123,6 +127,10 @@ export function normalizeVideoNote(raw: VideoNoteEntry): VideoNoteEntry {
     schemaVersion: raw.schemaVersion ?? 1,
     kind: raw.kind ?? 'blank',
     starred: !!raw.starred,
+    pinned: !!raw.pinned,
+    tags: Array.isArray(raw.tags)
+      ? raw.tags.map((t) => String(t).trim()).filter(Boolean)
+      : [],
     archived: !!raw.archived,
     trashedAt: raw.trashedAt ?? null,
     linkedNoteIds: Array.isArray(raw.linkedNoteIds)

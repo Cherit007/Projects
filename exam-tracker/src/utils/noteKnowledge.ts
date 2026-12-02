@@ -24,12 +24,15 @@ export type NotesFilter = {
   bucket?:
     | 'active'
     | 'starred'
+    | 'pinned'
     | 'revision'
     | 'unmapped'
     | 'archived'
     | 'trash'
     | 'recent'
     | 'viewed'
+  tag?: string | 'all'
+  notebookId?: string | 'all' | 'none'
 }
 
 export function notePlainText(note: VideoNoteEntry): string {
@@ -41,7 +44,7 @@ export function notePlainText(note: VideoNoteEntry): string {
 }
 
 export function noteSearchHaystack(note: VideoNoteEntry): string {
-  return `${noteTitle(note)}\n${notePlainText(note)}\n${(note.topicIds ?? []).join(' ')}`.toLowerCase()
+  return `${noteTitle(note)}\n${notePlainText(note)}\n${(note.topicIds ?? []).join(' ')}\n${(note.tags ?? []).join(' ')}`.toLowerCase()
 }
 
 export function isRevisionDue(note: VideoNoteEntry, on = todayIso()): boolean {
@@ -68,6 +71,8 @@ export function filterNotes(
       if (!archived) return false
     } else if (bucket === 'starred') {
       if (trashed || archived || !n.starred) return false
+    } else if (bucket === 'pinned') {
+      if (trashed || archived || !n.pinned) return false
     } else if (bucket === 'revision') {
       if (trashed || archived || !isRevisionDue(n)) return false
     } else if (bucket === 'unmapped') {
@@ -78,6 +83,17 @@ export function filterNotes(
 
     if (filter.kind && filter.kind !== 'all' && (n.kind ?? 'blank') !== filter.kind) {
       return false
+    }
+    if (filter.notebookId && filter.notebookId !== 'all') {
+      if (filter.notebookId === 'none') {
+        if (n.notebookId) return false
+      } else if (n.notebookId !== filter.notebookId) {
+        return false
+      }
+    }
+    if (filter.tag && filter.tag !== 'all') {
+      const tags = n.tags ?? []
+      if (!tags.includes(filter.tag)) return false
     }
     if (filter.topicId && filter.topicId !== 'all') {
       if (filter.topicId === 'unmapped') {

@@ -149,6 +149,8 @@ export function useVideoNotes() {
           | 'fontPreset'
           | 'kind'
           | 'starred'
+          | 'pinned'
+          | 'tags'
           | 'archived'
           | 'trashedAt'
           | 'lastViewedAt'
@@ -243,6 +245,15 @@ export function useVideoNotes() {
       const n = notes.find((x) => x.id === id)
       if (!n) return
       return updateNote(id, { starred: !n.starred })
+    },
+    [notes, updateNote],
+  )
+
+  const togglePin = useCallback(
+    async (id: string) => {
+      const n = notes.find((x) => x.id === id)
+      if (!n) return
+      return updateNote(id, { pinned: !n.pinned })
     },
     [notes, updateNote],
   )
@@ -432,6 +443,7 @@ export function useVideoNotes() {
     restoreNote,
     archiveNote,
     toggleStar,
+    togglePin,
     markViewed,
     duplicateNote,
     scheduleNoteRevision,
