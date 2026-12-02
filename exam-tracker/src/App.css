@@ -4748,17 +4748,32 @@ html.yt-split-watching .bottom-nav {
   margin: 0;
 }
 
-.yt-theater--split.yt-theater--resizable {
+.yt-theater--split.yt-theater--resizable.yt-theater--side {
   grid-template-columns:
     minmax(0, var(--pane-0, 58.333%))
     12px
     minmax(16rem, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 0;
   column-gap: 0;
 }
 
-.yt-theater--split.yt-theater--resizable:not(.is-resizing) {
+.yt-theater--split.yt-theater--resizable.yt-theater--stack {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows:
+    minmax(12rem, var(--pane-0, 48%))
+    12px
+    minmax(14rem, 1fr);
+  gap: 0;
+  row-gap: 0;
+}
+
+.yt-theater--split.yt-theater--resizable.yt-theater--side:not(.is-resizing) {
   transition: grid-template-columns 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.yt-theater--split.yt-theater--resizable.yt-theater--stack:not(.is-resizing) {
+  transition: grid-template-rows 200ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .yt-theater--split.yt-theater--resizable > .yt-split-watch {
@@ -4767,6 +4782,62 @@ html.yt-split-watching .bottom-nav {
 
 .yt-theater--split.yt-theater--resizable > .yt-split-pad {
   margin-left: 0;
+}
+
+.yt-theater--split.yt-theater--stack > .yt-split-watch {
+  height: 100%;
+  min-height: 0;
+  padding: 0.55rem 0.85rem 0.65rem;
+}
+
+.yt-theater--split.yt-theater--stack > .yt-split-pad {
+  border-left: 0;
+  border-top: 1px solid #c0c9c2;
+  height: 100%;
+  min-height: 0;
+}
+
+.yt-theater--stack.is-resizing,
+.yt-theater--stack.is-resizing * {
+  cursor: row-resize !important;
+}
+
+.yt-layout-toggle {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid #c0c9c2;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.yt-layout-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  border: 0;
+  background: transparent;
+  color: #1a1c1a;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 650;
+  padding: 0.28rem 0.62rem;
+  cursor: pointer;
+}
+
+.yt-layout-toggle button + button {
+  border-left: 1px solid #c0c9c2;
+}
+
+.yt-layout-toggle button.on {
+  background: #d1e4d8;
+  color: #162a20;
+}
+
+.yt-layout-toggle .material-symbols-outlined {
+  font-size: 1rem;
+  font-family: 'Material Symbols Outlined', sans-serif;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
 }
 
 .yt-split-watch {
@@ -4898,18 +4969,25 @@ html.yt-split-watching .bottom-nav {
     overflow: visible;
   }
 
-  .yt-theater--split {
+  .yt-theater--split,
+  .yt-theater--split.yt-theater--resizable.yt-theater--side {
     grid-template-columns: 1fr;
+    grid-template-rows: auto auto;
     height: auto;
     overflow: visible;
   }
 
-  .yt-theater--split.yt-theater--resizable {
+  .yt-theater--split.yt-theater--resizable.yt-theater--side {
     grid-template-columns: 1fr !important;
   }
 
-  .yt-theater--split > .pane-resize {
+  .yt-theater--split.yt-theater--side > .pane-resize {
     display: none !important;
+  }
+
+  .yt-theater--split.yt-theater--stack {
+    height: auto;
+    min-height: 70dvh;
   }
 
   .yt-split-watch {
@@ -4917,7 +4995,7 @@ html.yt-split-watching .bottom-nav {
     max-height: none;
   }
 
-  .yt-split-pad {
+  .yt-theater--split.yt-theater--side .yt-split-pad {
     height: min(70dvh, 36rem);
     border-left: 0;
     border-top: 1px solid #c0c9c2;
@@ -14332,6 +14410,14 @@ html.np-mode-revise mark.an-ed-mark {
   -webkit-appearance: none;
 }
 
+.pane-resize--row {
+  width: 100%;
+  min-width: 0;
+  height: 12px;
+  min-height: 12px;
+  cursor: row-resize;
+}
+
 .pane-resize::before {
   content: '';
   position: absolute;
@@ -14348,12 +14434,28 @@ html.np-mode-revise mark.an-ed-mark {
     box-shadow 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 
+.pane-resize--row::before {
+  top: 50%;
+  bottom: auto;
+  left: 0;
+  right: 0;
+  width: auto;
+  height: 2px;
+  transform: translateY(-50%) scaleY(0.5);
+}
+
 .pane-resize:hover::before,
 .pane-resize:focus-visible::before,
 .pane-resize.is-active::before {
   background: color-mix(in srgb, #1f4d3a 55%, transparent);
   transform: translateX(-50%) scaleX(1);
   box-shadow: 0 0 0 3px color-mix(in srgb, #1f4d3a 12%, transparent);
+}
+
+.pane-resize--row:hover::before,
+.pane-resize--row:focus-visible::before,
+.pane-resize--row.is-active::before {
+  transform: translateY(-50%) scaleY(1);
 }
 
 .pane-resize:focus-visible {

@@ -131,6 +131,16 @@ export function VideosPage() {
       return true
     }
   })
+  /** Side-by-side columns vs video-above-notes stack */
+  const [splitLayout, setSplitLayout] = useState<'side' | 'stack'>(() => {
+    try {
+      return localStorage.getItem('exampulse-yt-split-layout') === 'stack'
+        ? 'stack'
+        : 'side'
+    } catch {
+      return 'side'
+    }
+  })
   const [autoPause, setAutoPause] = useState(() => {
     try {
       return localStorage.getItem('exampulse-yt-auto-pause') !== '0'
@@ -147,7 +157,16 @@ export function VideosPage() {
     defaults: [58.333],
     mins: [38, 26],
     maxs: [74],
+    axis: 'x',
   })
+  const splitRows = useResizableColumns({
+    storageKey: 'exampulse-yt-split-rows-v1',
+    defaults: [48],
+    mins: [28, 32],
+    maxs: [68],
+    axis: 'y',
+  })
+  const splitResize = splitLayout === 'stack' ? splitRows : splitCols
   const titleTouched = useRef(false)
   const activeRef = useRef<VideoEntry | null>(null)
   const watchRef = useRef<HTMLElement | null>(null)
@@ -191,6 +210,16 @@ export function VideosPage() {
     if (on && activeId) {
       setForceEmbedId(activeId)
     }
+  }
+
+  const setSplitLayoutMode = (mode: 'side' | 'stack') => {
+    setSplitLayout(mode)
+    try {
+      localStorage.setItem('exampulse-yt-split-layout', mode)
+    } catch {
+      /* ignore */
+    }
+    if (!splitNotes) toggleSplitNotes(true)
   }
 
   const toggleAutoPause = (on: boolean) => {
@@ -913,6 +942,12 @@ export function VideosPage() {
     <div
       className={`videos-page yt-library yt-studio${active ? ' is-watching' : ''}${
         active && splitNotes ? ' yt-split-on' : ''
+      }${
+        active && splitNotes
+          ? splitLayout === 'stack'
+            ? ' yt-split-stack'
+            : ' yt-split-side'
+          : ''
       }`}
     >
       <header className="section-head yt-page-head">
@@ -950,13 +985,45 @@ export function VideosPage() {
             className={`yt-split-toggle${splitNotes ? ' on' : ''}`}
             aria-pressed={splitNotes}
             onClick={() => toggleSplitNotes(!splitNotes)}
-            title="Watch with live note pad beside the player"
+            title="Watch with live note pad beside or under the player"
           >
             <span className="material-symbols-outlined" aria-hidden>
               vertical_split
             </span>
             Split Notes
           </button>
+          {splitNotes && (
+            <div
+              className="yt-layout-toggle"
+              role="group"
+              aria-label="Video and notes layout"
+            >
+              <button
+                type="button"
+                className={splitLayout === 'side' ? 'on' : ''}
+                aria-pressed={splitLayout === 'side'}
+                title="Side by side"
+                onClick={() => setSplitLayoutMode('side')}
+              >
+                <span className="material-symbols-outlined" aria-hidden>
+                  view_column
+                </span>
+                Side
+              </button>
+              <button
+                type="button"
+                className={splitLayout === 'stack' ? 'on' : ''}
+                aria-pressed={splitLayout === 'stack'}
+                title="Video above notes"
+                onClick={() => setSplitLayoutMode('stack')}
+              >
+                <span className="material-symbols-outlined" aria-hidden>
+                  view_agenda
+                </span>
+                Stack
+              </button>
+            </div>
+          )}
           <Link
             className="yt-ghost-btn"
             to={`/youtube/notes?section=${encodeURIComponent(
@@ -1415,13 +1482,15 @@ export function VideosPage() {
           ref={(node) => {
             watchRef.current = node
             if (splitNotes) {
-              splitCols.containerRef.current = node
+              splitResize.containerRef.current = node
             }
           }}
-          className={`yt-theater${splitNotes ? ' yt-theater--split yt-theater--resizable' : ''}${
-            splitNotes && splitCols.isResizing ? ' is-resizing' : ''
-          }`}
-          style={splitNotes ? splitCols.style : undefined}
+          className={`yt-theater${
+            splitNotes
+              ? ` yt-theater--split yt-theater--resizable yt-theater--${splitLayout}`
+              : ''
+          }${splitNotes && splitResize.isResizing ? ' is-resizing' : ''}`}
+          style={splitNotes ? splitResize.style : undefined}
           aria-label="Now watching"
           tabIndex={-1}
         >
@@ -1825,10 +1894,15 @@ export function VideosPage() {
           {splitNotes ? (
             <PaneResizeHandle
               index={0}
-              active={splitCols.activeHandle === 0}
-              label="Resize player and notes"
-              onResizeStart={splitCols.startResize}
-              onReset={splitCols.reset}
+              active={splitResize.activeHandle === 0}
+              orientation={splitLayout === 'stack' ? 'row' : 'column'}
+              label={
+                splitLayout === 'stack'
+                  ? 'Resize video and notes height'
+                  : 'Resize player and notes'
+              }
+              onResizeStart={splitResize.startResize}
+              onReset={splitResize.reset}
             />
           ) : null}
 
@@ -1850,6 +1924,36 @@ export function VideosPage() {
                   </strong>
                 </div>
                 <div className="yt-split-pad-actions">
+                  <div
+                    className="yt-layout-toggle"
+                    role="group"
+                    aria-label="Video and notes layout"
+                  >
+                    <button
+                      type="button"
+                      className={splitLayout === 'side' ? 'on' : ''}
+                      aria-pressed={splitLayout === 'side'}
+                      title="Side by side"
+                      onClick={() => setSplitLayoutMode('side')}
+                    >
+                      <span className="material-symbols-outlined" aria-hidden>
+                        view_column
+                      </span>
+                      Side
+                    </button>
+                    <button
+                      type="button"
+                      className={splitLayout === 'stack' ? 'on' : ''}
+                      aria-pressed={splitLayout === 'stack'}
+                      title="Video above notes"
+                      onClick={() => setSplitLayoutMode('stack')}
+                    >
+                      <span className="material-symbols-outlined" aria-hidden>
+                        view_agenda
+                      </span>
+                      Stack
+                    </button>
+                  </div>
                   <label className="yt-auto-pause">
                     <input
                       type="checkbox"

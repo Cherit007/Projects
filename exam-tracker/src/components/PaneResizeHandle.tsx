@@ -5,18 +5,21 @@ type Props = {
   index: number
   active?: boolean
   label?: string
-  onResizeStart: (index: number, clientX: number) => void
-  /** Double-click restores default column sizes */
+  /** `column` = side-by-side (col-resize); `row` = stacked (row-resize) */
+  orientation?: 'column' | 'row'
+  onResizeStart: (index: number, clientPos: number) => void
+  /** Double-click restores default sizes */
   onReset?: () => void
 }
 
 /**
- * Invisible column drag handle — wide hit target, faint line on hover/drag.
+ * Invisible pane drag handle — wide hit target, faint line on hover/drag.
  */
 export function PaneResizeHandle({
   index,
   active = false,
   label = 'Resize columns',
+  orientation = 'column',
   onResizeStart,
   onReset,
 }: Props) {
@@ -24,13 +27,15 @@ export function PaneResizeHandle({
     if (e.button !== 0) return
     e.preventDefault()
     e.stopPropagation()
-    onResizeStart(index, e.clientX)
+    onResizeStart(index, orientation === 'row' ? e.clientY : e.clientX)
   }
 
   return (
     <button
       type="button"
-      className={`pane-resize${active ? ' is-active' : ''}`}
+      className={`pane-resize${orientation === 'row' ? ' pane-resize--row' : ''}${
+        active ? ' is-active' : ''
+      }`}
       aria-label={label}
       title={`${label} · double-click to reset`}
       onPointerDown={begin}
