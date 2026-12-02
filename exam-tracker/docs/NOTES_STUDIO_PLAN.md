@@ -5,13 +5,13 @@
 | Area | Finding |
 |------|---------|
 | Editor | `VideoNotesPad` + markdown text/image blocks (not TipTap). Slash menu, floating format, paste images, versions, cloze → qbank. |
-| Storage | IndexedDB notes / notebooks / versions / canvas. Offline-first. Firebase syncs **meta index only**. |
-| Organisation | `notebookId`, `starred`, `archived`, `trashedAt`, `linkedNoteIds`, `topicIds`, SM-2 `revision`. Tags field missing. `pinned` missing. |
-| Surfaces | `/notes` home, `/notes/workspace` pad, `/notes/canvas` mind map, `/notes/highlights`. |
-| Integrations | YouTube capture strong; PDF sticky notes **not** bridged into `VideoNoteEntry`; practice via cloze + highlights. |
+| Storage | IndexedDB notes / notebooks / versions. Offline-first. Firebase syncs **meta index only**. |
+| Organisation | `notebookId`, `starred`, `pinned`, `tags[]`, `archived`, `trashedAt`, `linkedNoteIds`, `topicIds`, SM-2 `revision`. |
+| Surfaces | `/notes` Studio dashboard, `/notes/workspace` pad. Mind maps / highlights / flashcard convert removed. |
+| Integrations | YouTube capture strong; PDF sticky notes **not** bridged into `VideoNoteEntry`. |
 | App chrome | Horizontal topbar + mobile bottom nav (not mock left rail). |
 
-**Constraint:** Do not rebuild from scratch. Preserve IDB/LS/Firebase. Do **not** expand canvas/whiteboard (leave existing route). Prefer TipTap only in Phase 2 if compatible.
+**Constraint:** Do not rebuild from scratch. Preserve IDB/LS/Firebase. No mind-map / highlights / flashcard surfaces. Prefer TipTap only in Phase 2 if compatible.
 
 ## Design system (Phase 1)
 
@@ -40,13 +40,15 @@ Scoped under `.ns-root` so the rest of ExamPulse can keep teal:
 ### Phase 3 — Knowledge graph
 - Nested notebooks, tags CRUD, backlinks UI, `[[wiki]]` links
 
-### Phase 4 — Highlights + capture
-- Highlight manager depth, PDF/YouTube source refs, quick capture inbox
+### Phase 4 — Capture + sources
+- PDF/YouTube source refs, quick capture inbox
 
 ### Phase 5 — Recall + history
-- Flashcard/cloze/SRS deepen, export PDF, merge/split, find-replace
+- SRS deepen, export PDF, merge/split, find-replace
 
-## Non-goals (now)
+## Non-goals
+- Mind maps / knowledge canvas
+- Highlights manager / convert-to-flashcards
 - Infinite canvas / drawing whiteboard
 - Replacing Firebase or wiping local data
 - Purple theme on non-Notes pages

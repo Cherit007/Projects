@@ -35,7 +35,7 @@ const PANELS: Array<{
   { id: 'notes', label: 'Notes', blurb: 'Concepts and formulas' },
   { id: 'videos', label: 'Videos', blurb: 'Linked lectures' },
   { id: 'pdfs', label: 'PDFs', blurb: 'Study material' },
-  { id: 'revision', label: 'Revision', blurb: 'Recall and flashcards' },
+  { id: 'revision', label: 'Revision', blurb: 'Recall and review' },
   { id: 'practice', label: 'Practice', blurb: 'Topic-wise questions' },
   { id: 'analytics', label: 'Analytics', blurb: 'Accuracy and weak areas' },
 ]

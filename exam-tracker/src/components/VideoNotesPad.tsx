@@ -7,9 +7,7 @@ import {
   type ClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
-import { Link } from 'react-router-dom'
 import { TOPICS } from '../data/topics'
-import { useQuestionBank } from '../hooks/useQuestionBank'
 import {
   NOTE_FONT_PRESETS,
   autoFormatMarkdown,
@@ -39,12 +37,6 @@ import {
   type NotePaperTheme,
   type SlashCommand,
 } from '../utils/notePadUi'
-import {
-  clozeToBankInput,
-  defaultTopicIdForSection,
-  extractClozesFromBlocks,
-  extractClozesFromNote,
-} from '../utils/noteStudy'
 import {
   extractKeyTermsFromNotes,
   extractNoteStamps,
@@ -188,7 +180,6 @@ export function VideoNotesPad({
   onUpdate,
   onRemove,
 }: Props) {
-  const { addQuestions } = useQuestionBank()
   const [blocks, setBlocks] = useState<VideoNoteBlock[]>(() => emptyDraftBlocks())
   const [editingId, setEditingId] = useState<string | null>(null)
   const [timeDraft, setTimeDraft] = useState('')
@@ -887,16 +878,6 @@ export function VideoNotesPad({
     })
   }
 
-  const resolvedTopicIds = useMemo(() => {
-    if (topicIds.length) return topicIds
-    return [defaultTopicIdForSection(section)]
-  }, [topicIds, section])
-
-  const clozeCount = useMemo(
-    () => extractClozesFromBlocks(blocks).length,
-    [blocks],
-  )
-
   const studyTerms = useMemo(
     () => extractKeyTermsFromNotes(videoNotes).slice(0, 24),
     [videoNotes],
@@ -1065,37 +1046,6 @@ export function VideoNotesPad({
     }
   }, [hydrated])
 
-  const pushClozesToPractice = async (from?: VideoNoteEntry | 'draft') => {
-    const sourceBlocks =
-      from === 'draft' || !from ? blocks : noteBlocks(from)
-    const clozes =
-      from === 'draft' || !from
-        ? extractClozesFromBlocks(sourceBlocks)
-        : extractClozesFromNote(from)
-    if (!clozes.length) {
-      flash('Highlight answers with ==like this== first', 2200)
-      return
-    }
-    const topicId = resolvedTopicIds[0] ?? defaultTopicIdForSection(section)
-    const pool = clozes.map((c) => c.answer)
-    try {
-      setBusy(true)
-      const inputs = clozes.map((c) =>
-        clozeToBankInput(c, {
-          topicId,
-          distractorPool: pool,
-          sourceNoteId: typeof from === 'object' ? from.id : editingId ?? undefined,
-        }),
-      )
-      const added = await addQuestions(inputs)
-      flash(`Added ${added.length} cloze card${added.length === 1 ? '' : 's'}`)
-    } catch (e) {
-      flash(e instanceof Error ? e.message : 'Could not add cards', 2400)
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const bumpType = (delta: number) => {
     setTypeScale((s) => {
       const next = Math.min(
@@ -1237,15 +1187,6 @@ export function VideoNotesPad({
       handle.setMarkdown(handle.getMarkdown(), { caretEnd: true })
       return
     }
-    if (cmd.id === 'flashcard') {
-      document.execCommand(
-        'insertText',
-        false,
-        '\nPrompt — ==answer==\n',
-      )
-      handle.setMarkdown(handle.getMarkdown(), { caretEnd: true })
-      return
-    }
     if (cmd.id === 'image') {
       fileRef.current?.click()
       return
@@ -1274,44 +1215,6 @@ export function VideoNotesPad({
       setTimeDraft(stamp)
     })
     setSelBubble(null)
-  }
-
-  const pushSelectionCard = async () => {
-    const id = selBubble?.blockId || activeTextId
-    if (!id) return
-    const el = editorRefs.current.get(id)?.el()
-    const selected = el ? selectedPlainIn(el) : ''
-    if (!selected) {
-      flash('Select text first', 1600)
-      return
-    }
-    const topicId = resolvedTopicIds[0] ?? defaultTopicIdForSection(section)
-    const answer =
-      selected.length <= 64 ? selected : `${selected.slice(0, 61)}…`
-    try {
-      setBusy(true)
-      await addQuestions([
-        clozeToBankInput(
-          {
-            id: newNoteId('sel'),
-            stem: 'From your notes — recall: _____',
-            answer,
-            sourceLine: selected,
-          },
-          {
-            topicId,
-            distractorPool: extractClozesFromBlocks(blocks).map((c) => c.answer),
-            sourceNoteId: editingId ?? undefined,
-          },
-        ),
-      ])
-      flash('Card → Practice')
-    } catch (e) {
-      flash(e instanceof Error ? e.message : 'Could not add card', 2200)
-    } finally {
-      setBusy(false)
-      setSelBubble(null)
-    }
   }
 
   const onEditorKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -2087,27 +1990,6 @@ export function VideoNotesPad({
                   label="Link to syllabus (for practice + filters)"
                 />
               )}
-              <div className="an-pad-meta-actions">
-                <button
-                  type="button"
-                  className="an-pad-cloze-btn"
-                  disabled={busy || clozeCount === 0}
-                  onClick={() => void pushClozesToPractice('draft')}
-                  title="Wrap answers in ==like this== then send to Practice"
-                >
-                  {clozeCount
-                    ? `Add ${clozeCount} cloze → Practice`
-                    : 'Cloze → Practice'}
-                </button>
-                {clozeCount > 0 && (
-                  <Link
-                    className="an-pad-practice-link"
-                    to={`/practice?topic=${encodeURIComponent(resolvedTopicIds[0] ?? '')}`}
-                  >
-                    Open practice
-                  </Link>
-                )}
-              </div>
               <p className="an-pad-tip-line an-pad-hide-focus">
                 Aa opens font & paper · ⌂ reader · →/_ on screenshots
               </p>
@@ -2188,16 +2070,7 @@ export function VideoNotesPad({
                 setSelBubble(null)
               }}
             >
-              Cloze
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault()
-                void pushSelectionCard()
-              }}
-            >
-              Card
+              Mark
             </button>
             <button
               type="button"
@@ -2602,7 +2475,6 @@ export function VideoNotesPad({
                     </div>
                   )}
                   {filteredVideoNotes.map((n) => {
-                    const nClozes = extractClozesFromNote(n).length
                     const tags = n.topicIds?.length
                       ? n.topicIds
                       : defaultTopicIds
@@ -2641,16 +2513,6 @@ export function VideoNotesPad({
                               >
                                 ▶ {formatNoteClock(n.timestampSec)}
                               </a>
-                            )}
-                            {nClozes > 0 && (
-                              <button
-                                type="button"
-                                className="an-pad-cloze-mini"
-                                disabled={busy}
-                                onClick={() => void pushClozesToPractice(n)}
-                              >
-                                +{nClozes} practice
-                              </button>
                             )}
                           </div>
                           {tags && tags.length > 0 && (

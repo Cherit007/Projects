@@ -202,13 +202,10 @@ export function NotesWorkspacePage() {
             <p className="np-rail-label">Collections</p>
             <ul className="np-nb-rail-list">
               <li>
-                <Link to="/notes/canvas">Mind maps</Link>
-              </li>
-              <li>
-                <Link to="/notes/highlights">Highlights</Link>
-              </li>
-              <li>
                 <Link to="/notes?bucket=revision">Revision list</Link>
+              </li>
+              <li>
+                <Link to="/notes?bucket=starred">Starred</Link>
               </li>
             </ul>
           </>
@@ -461,9 +458,6 @@ export function NotesWorkspacePage() {
               >
                 Suggest mnemonic
               </button>
-              <Link to="/notes/canvas" className="ghost">
-                Open mind map canvas
-              </Link>
             </div>
           )}
           {current?.recallHistory && current.recallHistory.length > 0 && (

@@ -342,9 +342,6 @@ export function NotesPage() {
           ))}
         </ul>
         <div className="ns-rail-foot">
-          <Link to="/notes/highlights" className="ns-text-link">
-            Highlights
-          </Link>
           <Link to="/notes/workspace" className="ns-text-link">
             Open editor
           </Link>

@@ -6,8 +6,6 @@ export type StudyDeskItemType =
   | 'topic'
   | 'pdf'
   | 'revision'
-  | 'canvas'
-  | 'highlights'
   | 'custom'
 
 export type StudyDeskItem = {
@@ -21,6 +19,8 @@ export type StudyDeskItem = {
 
 const KEY = 'exampulse-study-desk-v1'
 
+const REMOVED_DESK_HREFS = new Set(['/notes/highlights', '/notes/canvas'])
+
 export const DEFAULT_STUDY_DESK: StudyDeskItem[] = [
   {
     id: 'desk-revision',
@@ -28,34 +28,36 @@ export const DEFAULT_STUDY_DESK: StudyDeskItem[] = [
     label: 'Revision list',
     href: '/notes?bucket=revision',
     color: '#c47a2c',
-    blurb: 'Due cards',
+    blurb: 'Due for review',
   },
   {
-    id: 'desk-highlights',
-    type: 'highlights',
-    label: 'Highlights',
-    href: '/notes/highlights',
-    color: '#2a6f97',
-    blurb: 'Marks & cues',
-  },
-  {
-    id: 'desk-canvas',
-    type: 'canvas',
-    label: 'Mind maps',
-    href: '/notes/canvas',
-    color: '#0d6b5c',
-    blurb: 'Knowledge canvas',
+    id: 'desk-notes',
+    type: 'note',
+    label: 'Open editor',
+    href: '/notes/workspace',
+    color: '#6d5efc',
+    blurb: 'Continue writing',
   },
 ]
+
+function sanitizeDesk(items: StudyDeskItem[]): StudyDeskItem[] {
+  return items
+    .filter((item) => {
+      if (REMOVED_DESK_HREFS.has(item.href)) return false
+      const t = String(item.type)
+      return t !== 'canvas' && t !== 'highlights'
+    })
+    .slice(0, 12)
+}
 
 export function loadStudyDesk(): StudyDeskItem[] {
   try {
     const raw = localStorage.getItem(KEY)
     if (!raw) return [...DEFAULT_STUDY_DESK]
     const parsed = JSON.parse(raw) as StudyDeskItem[]
-    return Array.isArray(parsed) && parsed.length
-      ? parsed.slice(0, 12)
-      : [...DEFAULT_STUDY_DESK]
+    if (!Array.isArray(parsed) || !parsed.length) return [...DEFAULT_STUDY_DESK]
+    const cleaned = sanitizeDesk(parsed)
+    return cleaned.length ? cleaned : [...DEFAULT_STUDY_DESK]
   } catch {
     return [...DEFAULT_STUDY_DESK]
   }
