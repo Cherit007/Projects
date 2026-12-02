@@ -94,11 +94,16 @@ export function Layout() {
     location.pathname.startsWith('/notes/workspace') ||
     (location.pathname.includes('/youtube/capture') &&
       new URLSearchParams(location.search).get('pad') === '1')
+  const notesStudio = location.pathname === '/notes'
 
   useEffect(() => {
     document.documentElement.classList.toggle('notes-pad-active', notesPad)
-    return () => document.documentElement.classList.remove('notes-pad-active')
-  }, [notesPad])
+    document.documentElement.classList.toggle('notes-studio-active', notesStudio)
+    return () => {
+      document.documentElement.classList.remove('notes-pad-active')
+      document.documentElement.classList.remove('notes-studio-active')
+    }
+  }, [notesPad, notesStudio])
 
   const moreActive = MORE.some(
     (item) =>
@@ -147,7 +152,7 @@ export function Layout() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${notesStudio ? ' notes-studio-shell' : ''}`}>
       <ScrollToTop />
       <div className="bg-atmosphere" aria-hidden />
       <header className="topbar">
@@ -164,7 +169,10 @@ export function Layout() {
             </span>
           </Link>
 
-          <nav className="nav-rail nav-desktop" aria-label="Primary">
+          <nav
+            className={`nav-rail nav-desktop${notesStudio ? ' nav-rail--segmented' : ''}`}
+            aria-label="Primary"
+          >
             <div className="nav-rail-links">
               {PRIMARY.map((item) => (
                 <AppNavLink key={item.to} to={item.to} end={item.end}>
@@ -203,14 +211,20 @@ export function Layout() {
               </span>
             </div>
             <AuthBar />
-            <button
-              type="button"
-              className="ghost topbar-reset"
-              onClick={resetAll}
-              title="Reset all local progress"
-            >
-              Reset
-            </button>
+            {notesStudio ? (
+              <span className="ns-sync-pill" title="Cloud sync">
+                Synced
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="ghost topbar-reset"
+                onClick={resetAll}
+                title="Reset all local progress"
+              >
+                Reset
+              </button>
+            )}
           </div>
         </div>
       </header>

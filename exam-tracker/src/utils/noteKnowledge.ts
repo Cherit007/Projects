@@ -217,7 +217,7 @@ export function noteTopicLabels(note: VideoNoteEntry): string[] {
 
 export function openNoteHref(note: VideoNoteEntry): string {
   if (!note.videoId || note.videoId === '_standalone' || note.videoId === '_note') {
-    return `/notes/workspace?note=${encodeURIComponent(note.id)}`
+    return `/notes?note=${encodeURIComponent(note.id)}`
   }
   return `/youtube/capture?v=${encodeURIComponent(note.videoId)}&pad=1&note=${encodeURIComponent(note.id)}`
 }
