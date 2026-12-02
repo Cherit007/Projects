@@ -8,6 +8,8 @@ import type {
 } from '../utils/pdfStudy'
 import {
   getPdfBlob,
+  getPdfBookmarks,
+  getPdfInk,
   getPdfNotes,
   listPdfDocs,
   putPdfDoc,
@@ -143,6 +145,36 @@ export async function deletePdfFromCloud(
     }
   }
   if (fr) await deleteObject(fr).catch(() => undefined)
+}
+
+/** Push every local PDF that is missing or older on cloud (file + marks). */
+export async function pushLocalPdfsToCloud(uid: string): Promise<number> {
+  const local = await listPdfDocs()
+  let n = 0
+  for (const meta of local) {
+    const strokes = await getPdfInk(meta.id)
+    const bookmarks = await getPdfBookmarks(meta.id)
+    const notes = await getPdfNotes(meta.id)
+    const result = await ensurePdfCloudBackup(
+      uid,
+      meta.id,
+      strokes,
+      bookmarks,
+      notes,
+    )
+    if (result === 'ok') n += 1
+  }
+  return n
+}
+
+/** Pull newer cloud PDFs then push local desk so both devices converge. */
+export async function reconcilePdfsCloud(uid: string): Promise<{
+  pulled: number
+  pushed: number
+}> {
+  const pulled = await syncPdfsFromCloud(uid)
+  const pushed = await pushLocalPdfsToCloud(uid)
+  return { pulled, pushed }
 }
 
 export async function ensurePdfCloudBackup(

@@ -45,7 +45,11 @@ Then re-run the **Deploy ExamPulse to GitHub Pages** workflow (or push a change 
 
 ## How sync works
 
-- Logged out: data stays in browser `localStorage` only.
-- Sign in: local + cloud merge (union of ticks/stars; logs merged by id), then cloud becomes the sync target.
-- Every change debounces up to Firestore `users/{yourUid}`.
+- Logged out: data stays on-device only (`localStorage` + IndexedDB).
+- Sign in: merges then pushes:
+  - **Progress + YouTube library / watch % / queues** → `users/{uid}.app`
+  - **PDF files + ink/bookmarks/stickies** → `users/{uid}/pdfDocs/*` + Storage
+  - **Notes text + YouTube/PDF `sourceRefs` / `libraryVideoId`** → `users/{uid}/notes/{noteId}` (screenshots stay local)
+- Note edits debounce-push while signed in. Prep Lab → **Sync notes + PDFs now** forces a full reconcile.
+- Re-publish `firestore.rules` (includes `notes` + `meta`) and `storage.rules` after pulling this update.
 - Sign out: last state remains on this device; other devices keep their last cloud pull until you sign in again.

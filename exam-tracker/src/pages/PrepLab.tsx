@@ -28,7 +28,8 @@ import {
   isFullBackup,
   restoreNotesFromBackup,
 } from '../utils/notesBackup'
-import { pushNotesMetaToCloud } from '../utils/notesCloudSync'
+import { reconcileNotesCloud } from '../utils/notesCloudSync'
+import { reconcilePdfsCloud } from '../lib/pdfCloud'
 import { useVideoNotes } from '../hooks/useVideoNotes'
 import { showToast } from '../utils/toastBus'
 
@@ -43,7 +44,7 @@ function parseOptionalPct(raw: string): number | undefined {
 }
 
 export function PrepLab() {
-  const { notes, refresh: refreshNotes } = useVideoNotes()
+  const { refresh: refreshNotes } = useVideoNotes()
   const {
     studyLog,
     mockScores,
@@ -637,12 +638,12 @@ export function PrepLab() {
                   Signed in as <strong>{user.email ?? user.displayName}</strong>
                   {syncing
                     ? ' · syncing…'
-                    : ' · ticks, mocks, errors & revision sync to this Google account.'}
+                    : ' · progress, YouTube library/watch %, PDFs, and note↔video/PDF links sync to this Google account.'}
                 </p>
               ) : (
                 <p>
-                  Sign in with Google so mocks, errors, and revision follow you across
-                  devices.
+                  Sign in with Google so YouTube progress, PDFs, notes linkage, mocks,
+                  and revision follow you across devices.
                 </p>
               )}
               <div className="backup-actions">
@@ -728,18 +729,23 @@ export function PrepLab() {
                 type="button"
                 className="ghost"
                 onClick={() => {
-                  void pushNotesMetaToCloud(notes)
-                    .then((n) =>
-                      showToast(`Synced ${n} note titles to cloud (text only)`),
-                    )
-                    .catch((e) =>
+                  void (async () => {
+                    try {
+                      const notesRes = await reconcileNotesCloud()
+                      const pdfRes = await reconcilePdfsCloud(user.uid)
+                      await refreshNotes()
+                      showToast(
+                        `Cloud sync · notes ${notesRes.pushed} · PDFs ↑${pdfRes.pushed}/↓${pdfRes.pulled}`,
+                      )
+                    } catch (e) {
                       showToast(
                         e instanceof Error ? e.message : 'Cloud sync failed',
-                      ),
-                    )
+                      )
+                    }
+                  })()
                 }}
               >
-                Sync note index to cloud
+                Sync notes + PDFs now
               </button>
             )}
             <label className="import-btn ghost">
@@ -772,8 +778,9 @@ export function PrepLab() {
             </label>
           </div>
           <p className="muted-line">
-            Full backup includes IndexedDB notes (with images). Cloud sync
-            stores titles/previews only — screenshots stay local.{' '}
+            Full backup includes IndexedDB notes (with images). Cloud sync keeps
+            YouTube library/progress, PDF files+marks, and note text with
+            YouTube/PDF links — screenshots stay on-device.{' '}
             <Link to="/focus">Open focus mode</Link> for single-exam deep work.
           </p>
         </section>

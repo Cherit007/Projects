@@ -31,6 +31,7 @@ import {
 import { canonicalizeVideoSection } from '../utils/videoLibrary'
 import { duplicateNoteContent } from '../utils/noteKnowledge'
 import { mergeNoteBlocks } from '../utils/noteExtras'
+import { scheduleNotesCloudSave } from '../utils/notesCloudSync'
 
 export function useVideoNotes() {
   const [notes, setNotes] = useState<VideoNoteEntry[]>([])
@@ -113,6 +114,7 @@ export function useVideoNotes() {
       })
       await putVideoNote(note)
       setNotes((prev) => [note, ...prev])
+      scheduleNotesCloudSave(note)
       return note
     },
     [],
@@ -214,6 +216,7 @@ export function useVideoNotes() {
       }
       await putVideoNote(next)
       setNotes((prev) => prev.map((n) => (n.id === id ? next : n)))
+      scheduleNotesCloudSave(next)
       return next
     },
     [notes],
@@ -403,6 +406,7 @@ export function useVideoNotes() {
         } as VideoNoteEntry),
       )
       await putVideoNotesBulk(normalized)
+      scheduleNotesCloudSave()
       await refresh()
       return normalized.length
     },
