@@ -94,16 +94,19 @@ export function Layout() {
     location.pathname.startsWith('/notes/workspace') ||
     (location.pathname.includes('/youtube/capture') &&
       new URLSearchParams(location.search).get('pad') === '1')
-  const notesStudio = location.pathname === '/notes'
+  const studioShell =
+    location.pathname === '/notes' ||
+    location.pathname === '/youtube' ||
+    location.pathname === '/youtube/notes'
 
   useEffect(() => {
     document.documentElement.classList.toggle('notes-pad-active', notesPad)
-    document.documentElement.classList.toggle('notes-studio-active', notesStudio)
+    document.documentElement.classList.toggle('notes-studio-active', studioShell)
     return () => {
       document.documentElement.classList.remove('notes-pad-active')
       document.documentElement.classList.remove('notes-studio-active')
     }
-  }, [notesPad, notesStudio])
+  }, [notesPad, studioShell])
 
   const moreActive = MORE.some(
     (item) =>
@@ -152,7 +155,7 @@ export function Layout() {
   }
 
   return (
-    <div className={`app-shell${notesStudio ? ' notes-studio-shell' : ''}`}>
+    <div className={`app-shell${studioShell ? ' notes-studio-shell' : ''}`}>
       <ScrollToTop />
       <div className="bg-atmosphere" aria-hidden />
       <header className="topbar">
@@ -170,7 +173,7 @@ export function Layout() {
           </Link>
 
           <nav
-            className={`nav-rail nav-desktop${notesStudio ? ' nav-rail--segmented' : ''}`}
+            className={`nav-rail nav-desktop${studioShell ? ' nav-rail--segmented' : ''}`}
             aria-label="Primary"
           >
             <div className="nav-rail-links">
@@ -211,7 +214,7 @@ export function Layout() {
               </span>
             </div>
             <AuthBar />
-            {notesStudio ? (
+            {studioShell ? (
               <span className="ns-sync-pill" title="Cloud sync">
                 Synced
               </span>

@@ -10,6 +10,7 @@ type YTPlayer = {
   setPlaybackRate?: (rate: number) => void
   seekTo: (seconds: number, allowSeekAhead: boolean) => void
   playVideo: () => void
+  pauseVideo?: () => void
 }
 
 type YTNamespace = {
@@ -91,6 +92,8 @@ type Props = {
   playbackRate?: number
   /** Bump this object to seek+play at seconds (timestamp notes) */
   seekRequest?: { seconds: number; nonce: number } | null
+  /** Bump nonce to pause (e.g. auto-pause when typing notes) */
+  pauseRequest?: { nonce: number } | null
   onEnded?: () => void
   onPlaybackRateChange?: (rate: number) => void
   onProgress: (info: {
@@ -112,6 +115,7 @@ export function YouTubeProgressPlayer({
   knownDurationSec = null,
   playbackRate = 1,
   seekRequest = null,
+  pauseRequest = null,
   onEnded,
   onPlaybackRateChange,
   onProgress,
@@ -331,6 +335,15 @@ export function YouTubeProgressPlayer({
       /* ignore */
     }
   }, [seekRequest])
+
+  useEffect(() => {
+    if (!pauseRequest) return
+    try {
+      playerRef.current?.pauseVideo?.()
+    } catch {
+      /* ignore */
+    }
+  }, [pauseRequest])
 
   return (
     <div className="yt-player-wrap">

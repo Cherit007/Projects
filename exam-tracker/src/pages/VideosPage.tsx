@@ -4,6 +4,7 @@ import { ExternalProgressLog } from '../components/ExternalProgressLog'
 import { TopicPicker } from '../components/TopicPicker'
 import { VideoNotebook } from '../components/VideoNotebook'
 import { VideoNotes } from '../components/VideoNotes'
+import { VideoNotesPad } from '../components/VideoNotesPad'
 import { YouTubeProgressPlayer } from '../components/YouTubeProgressPlayer'
 import { TOPICS } from '../data/topics'
 import { useProgress } from '../hooks/useProgress'
@@ -53,9 +54,11 @@ export function VideosPage() {
     reorderVideoQueue,
   } = useProgress()
   const {
+    ready: notesReady,
     notesForVideo,
     notesForSection,
     addNote,
+    updateNote,
     removeNote,
   } = useVideoNotes()
 
@@ -118,6 +121,25 @@ export function VideosPage() {
   const [forceEmbedId, setForceEmbedId] = useState<string | null>(null)
   const [logNudge, setLogNudge] = useState(false)
   const [notesTabBlocked, setNotesTabBlocked] = useState<string | null>(null)
+  /** In-page player | live note pad (ExamPulse mock). Default on. */
+  const [splitNotes, setSplitNotes] = useState(() => {
+    try {
+      return localStorage.getItem('exampulse-yt-split-notes') !== '0'
+    } catch {
+      return true
+    }
+  })
+  const [autoPause, setAutoPause] = useState(() => {
+    try {
+      return localStorage.getItem('exampulse-yt-auto-pause') !== '0'
+    } catch {
+      return true
+    }
+  })
+  const [pauseRequest, setPauseRequest] = useState<{ nonce: number } | null>(
+    null,
+  )
+  const pauseNonce = useRef(0)
   const titleTouched = useRef(false)
   const activeRef = useRef<VideoEntry | null>(null)
   const watchRef = useRef<HTMLElement | null>(null)
@@ -151,6 +173,33 @@ export function VideosPage() {
     }
   }
 
+  const toggleSplitNotes = (on: boolean) => {
+    setSplitNotes(on)
+    try {
+      localStorage.setItem('exampulse-yt-split-notes', on ? '1' : '0')
+    } catch {
+      /* ignore */
+    }
+    if (on && activeId) {
+      setForceEmbedId(activeId)
+    }
+  }
+
+  const toggleAutoPause = (on: boolean) => {
+    setAutoPause(on)
+    try {
+      localStorage.setItem('exampulse-yt-auto-pause', on ? '1' : '0')
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const requestPause = () => {
+    if (!autoPause) return
+    pauseNonce.current += 1
+    setPauseRequest({ nonce: pauseNonce.current })
+  }
+
   /** Open floating Notes pad already linked to this YouTube id. */
   const openLinkedNotesTab = (entry: VideoEntry, startSec?: number) => {
     if (!entry.videoId) return null
@@ -175,7 +224,8 @@ export function VideosPage() {
     setLiveWatchedSec(null)
     setLiveDurationSec(null)
     const entry = videoLibrary.find((v) => v.id === id)
-    if (opts?.forceEmbed) {
+    // Split Notes needs the in-app player beside the pad
+    if (opts?.forceEmbed || splitNotes) {
       setForceEmbedId(id)
       setActiveId(id)
       externalOpenedAt.current = null
@@ -844,18 +894,14 @@ export function VideosPage() {
     : []
 
   return (
-    <div className={`videos-page yt-library${active ? ' is-watching' : ''}`}>
+    <div
+      className={`videos-page yt-library yt-studio${active ? ' is-watching' : ''}${
+        active && splitNotes ? ' yt-split-on' : ''
+      }`}
+    >
       <header className="section-head yt-page-head">
-        <div>
+        <div className="yt-page-head-main">
           <h1>YouTube library</h1>
-          {!active && (
-            <p className="lede">
-              Add videos or playlists. With “Open on YouTube” on, Watch opens
-              YouTube plus a linked Notes tab so you can jot while you watch.
-            </p>
-          )}
-        </div>
-        <div className="yt-header-actions">
           {totals.n > 0 && (
             <div className="yt-stat-chips" aria-label="Library summary">
               <span>
@@ -864,12 +910,14 @@ export function VideosPage() {
               <span>
                 <strong>{totals.avg}%</strong> avg
               </span>
-              <span>
-                <strong>{totals.done}</strong> done
-              </span>
               {totals.inProgress > 0 && (
                 <span>
                   <strong>{totals.inProgress}</strong> in progress
+                </span>
+              )}
+              {totals.done > 0 && (
+                <span>
+                  <strong>{totals.done}</strong> done
                 </span>
               )}
               {rewatch.length > 0 && (
@@ -879,11 +927,22 @@ export function VideosPage() {
               )}
             </div>
           )}
-          <Link className="ghost" to="/youtube/capture">
-            Capture note
-          </Link>
+        </div>
+        <div className="yt-header-actions">
+          <button
+            type="button"
+            className={`yt-split-toggle${splitNotes ? ' on' : ''}`}
+            aria-pressed={splitNotes}
+            onClick={() => toggleSplitNotes(!splitNotes)}
+            title="Watch with live note pad beside the player"
+          >
+            <span className="material-symbols-outlined" aria-hidden>
+              vertical_split
+            </span>
+            Split Notes
+          </button>
           <Link
-            className="ghost"
+            className="yt-ghost-btn"
             to={`/youtube/notes?section=${encodeURIComponent(
               filter !== 'All' ? filter : 'GK Static',
             )}`}
@@ -892,7 +951,7 @@ export function VideosPage() {
           </Link>
           <button
             type="button"
-            className="btn primary"
+            className="btn primary yt-add-btn"
             onClick={() => setComposerOpen((o) => !o)}
           >
             {composerOpen ? 'Close' : 'Add'}
@@ -1338,10 +1397,11 @@ export function VideosPage() {
       {active && active.videoId && (
         <section
           ref={watchRef}
-          className="yt-theater"
+          className={`yt-theater${splitNotes ? ' yt-theater--split' : ''}`}
           aria-label="Now watching"
           tabIndex={-1}
         >
+          <div className={splitNotes ? 'yt-split-watch' : undefined}>
           <div className="yt-theater-main">
             <div className="yt-stage">
               {showEmbed ? (
@@ -1356,6 +1416,7 @@ export function VideosPage() {
                   knownDurationSec={active.durationSec}
                   playbackRate={activeRate}
                   seekRequest={seekRequest}
+                  pauseRequest={pauseRequest}
                   onEnded={onPlayerEnded}
                   onPlaybackRateChange={(rate) =>
                     setVideoSpeed(active.id, rate)
@@ -1716,6 +1777,93 @@ export function VideosPage() {
               )}
             </div>
           </aside>
+          </div>
+
+          {splitNotes && active.videoId ? (
+            <aside
+              className="yt-split-pad"
+              aria-label="Live note pad"
+              onFocusCapture={requestPause}
+            >
+              <div className="yt-split-pad-bar">
+                <div className="yt-split-pad-title">
+                  <span className="material-symbols-outlined" aria-hidden>
+                    edit_note
+                  </span>
+                  <strong>
+                    {active.title.length > 42
+                      ? `${active.title.slice(0, 40)}…`
+                      : active.title}
+                  </strong>
+                </div>
+                <div className="yt-split-pad-actions">
+                  <label className="yt-auto-pause">
+                    <input
+                      type="checkbox"
+                      checked={autoPause}
+                      onChange={(e) => toggleAutoPause(e.target.checked)}
+                    />
+                    <span>Auto-pause</span>
+                  </label>
+                  <button
+                    type="button"
+                    className="yt-ghost-btn"
+                    onClick={() => {
+                      const win = openLinkedNotesTab(active)
+                      if (!win && active.videoId) {
+                        window.location.assign(
+                          videoCaptureHref({
+                            videoId: active.videoId,
+                            section: canonicalizeVideoSection(active.section),
+                            pad: true,
+                          }),
+                        )
+                      }
+                    }}
+                  >
+                    Pop out
+                  </button>
+                </div>
+              </div>
+              <div className="yt-split-pad-body">
+                <VideoNotesPad
+                  videoId={active.videoId}
+                  section={canonicalizeVideoSection(active.section)}
+                  folderTitle={active.title}
+                  notes={activeNotebookNotes}
+                  ready={notesReady}
+                  libraryVideoId={active.id}
+                  defaultTopicIds={active.topicIds}
+                  onEnsureLibrary={async () => ({ id: active.id })}
+                  onAdd={(input) =>
+                    addNote({
+                      ...input,
+                      videoId: active.videoId!,
+                      libraryVideoId: active.id,
+                      section:
+                        input.section ||
+                        canonicalizeVideoSection(active.section),
+                    })
+                  }
+                  onUpdate={updateNote}
+                  onRemove={removeNote}
+                />
+              </div>
+              <div className="yt-split-pad-foot">
+                <Link
+                  className="yt-ghost-btn"
+                  to={`/youtube/notes?section=${encodeURIComponent(
+                    canonicalizeVideoSection(active.section),
+                  )}`}
+                >
+                  Section notes
+                </Link>
+                <Link className="yt-ghost-btn" to="/practice">
+                  Send to Practice Drill
+                </Link>
+              </div>
+            </aside>
+          ) : null}
         </section>
       )}
 

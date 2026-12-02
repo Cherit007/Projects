@@ -4583,6 +4583,245 @@ strong {
   animation: yt-rise 0.35s ease both;
 }
 
+/* ExamPulse mock — library head + 7/5 split watch */
+.yt-studio.yt-library {
+  margin: 0;
+  padding: 0 1.25rem 2rem;
+  max-width: 1440px;
+  margin-inline: auto;
+}
+
+.yt-studio .yt-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem 1.25rem;
+  padding: 1rem 0;
+  margin: 0 0 1rem;
+  border-bottom: 1px solid #c0c9c2;
+}
+
+.yt-studio .yt-page-head-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+
+.yt-studio .yt-page-head h1 {
+  margin: 0;
+  font-family: 'Gelasio', 'Fraunces', serif;
+  font-size: clamp(1.6rem, 2.4vw, 2.15rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #1a1c1a;
+}
+
+.yt-studio .yt-stat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.yt-studio .yt-stat-chips span {
+  border-radius: 999px;
+  border: 1px solid #c0c9c2;
+  background: #f3f4f0;
+  padding: 0.28rem 0.65rem;
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: #1a1c1a;
+}
+
+.yt-studio .yt-stat-chips strong {
+  font-weight: 750;
+}
+
+.yt-studio .yt-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.yt-split-toggle,
+.yt-ghost-btn,
+.yt-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px !important;
+  font-size: 0.82rem !important;
+  font-weight: 650 !important;
+  padding: 0.4rem 0.9rem !important;
+}
+
+.yt-split-toggle {
+  border: 1px solid #c0c9c2;
+  background: #fff;
+  color: #1a1c1a;
+  cursor: pointer;
+}
+
+.yt-split-toggle.on {
+  background: #d1e4d8;
+  border-color: #1f4d3a;
+  color: #162a20;
+}
+
+.yt-split-toggle .material-symbols-outlined {
+  font-size: 1.05rem;
+  font-family: 'Material Symbols Outlined', sans-serif;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+.yt-ghost-btn {
+  border: 1px solid #c0c9c2 !important;
+  background: #fff !important;
+  color: #1a1c1a !important;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.yt-ghost-btn:hover {
+  background: #f3f4f0 !important;
+}
+
+.yt-add-btn {
+  background: #1f4d3a !important;
+  border: 0 !important;
+  color: #fff !important;
+}
+
+.yt-theater--split {
+  grid-template-columns: minmax(0, 7fr) minmax(18rem, 5fr);
+  gap: 1.15rem;
+  align-items: stretch;
+  background: #f3f4f0;
+  border-color: #c0c9c2;
+  box-shadow: none;
+  padding: 1rem;
+}
+
+.yt-split-watch {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.85rem;
+}
+
+.yt-theater--split .yt-theater-main {
+  gap: 0.65rem;
+}
+
+.yt-theater--split .yt-upnext {
+  max-height: none;
+  border-radius: 12px;
+  border: 1px solid #c0c9c2;
+  background: #fff;
+  padding: 0.75rem;
+}
+
+.yt-theater--split .yt-notebook {
+  display: none;
+}
+
+.yt-split-pad {
+  min-width: 0;
+  min-height: 28rem;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  border: 1px solid #c0c9c2;
+  background: #fff;
+  box-shadow: 0 4px 16px rgba(26, 28, 26, 0.06);
+  overflow: hidden;
+}
+
+.yt-split-pad-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid #c0c9c2;
+  background: #f9faf6;
+}
+
+.yt-split-pad-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.yt-split-pad-title .material-symbols-outlined {
+  color: #1f4d3a;
+  font-family: 'Material Symbols Outlined', sans-serif;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+.yt-split-pad-title strong {
+  font-size: 0.88rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yt-split-pad-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.yt-auto-pause {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  border: 1px solid #c0c9c2;
+  background: #f3f4f0;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: #1a1c1a;
+  cursor: pointer;
+}
+
+.yt-split-pad-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+}
+
+.yt-split-pad-body .an-pad {
+  min-height: 100%;
+}
+
+.yt-split-pad-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding: 0.55rem 0.75rem;
+  border-top: 1px solid #c0c9c2;
+  background: #f3f4f0;
+}
+
+@media (max-width: 1100px) {
+  .yt-theater--split {
+    grid-template-columns: 1fr;
+  }
+
+  .yt-split-pad {
+    min-height: 22rem;
+  }
+}
+
 @keyframes yt-rise {
   from {
     opacity: 0;
