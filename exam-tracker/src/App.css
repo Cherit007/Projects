@@ -9384,6 +9384,202 @@ html.yt-split-watching .topbar-inner {
   z-index: 5;
 }
 
+.an-pad-topic-bar {
+  flex-shrink: 0;
+  position: relative;
+  z-index: 8;
+  padding: 0.35rem 0.7rem 0.45rem;
+  border-bottom: 1px solid var(--an-line);
+  background: rgba(249, 250, 246, 0.96);
+}
+
+.an-topic-pills {
+  position: relative;
+}
+
+.an-topic-pills-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.an-topic-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  max-width: 100%;
+  border: 1px solid color-mix(in srgb, var(--an-accent, #0a7c66) 28%, #c0c9c2);
+  background: color-mix(in srgb, var(--an-accent, #0a7c66) 10%, #fff);
+  color: var(--an-accent, #0a7c66);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.22rem 0.5rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.an-topic-pill span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.an-topic-pill-x {
+  opacity: 0.7;
+  font-weight: 800;
+}
+
+.an-topic-pill-empty {
+  border-style: dashed;
+  background: #fff;
+  color: var(--an-muted, #8e8e93);
+  font-weight: 650;
+}
+
+.an-topic-pill-add {
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--an-line);
+  background: #fff;
+  color: var(--an-ink);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+}
+
+.an-topic-pill-add.on,
+.an-topic-pill-add:hover {
+  border-color: var(--an-accent, #0a7c66);
+  color: var(--an-accent, #0a7c66);
+  background: color-mix(in srgb, var(--an-accent, #0a7c66) 8%, #fff);
+}
+
+.an-topic-pop {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  right: 0;
+  max-width: 22rem;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.55rem;
+  border-radius: 12px;
+  border: 1px solid var(--an-line);
+  background: #fff;
+  box-shadow:
+    0 4px 12px rgba(30, 30, 40, 0.08),
+    0 16px 40px rgba(30, 30, 40, 0.12);
+}
+
+.an-topic-pop-search {
+  width: 100%;
+  border: 1px solid var(--an-line);
+  border-radius: 8px;
+  padding: 0.4rem 0.55rem;
+  font: inherit;
+  font-size: 0.82rem;
+  background: #f6f6f8;
+  color: var(--an-ink);
+}
+
+.an-topic-pop-hint {
+  margin: 0;
+  font-size: 0.68rem;
+  font-weight: 650;
+  color: var(--an-muted, #8e8e93);
+}
+
+.an-topic-pop-list {
+  display: grid;
+  gap: 0.2rem;
+  max-height: 14rem;
+  overflow: auto;
+}
+
+.an-topic-pop-opt {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  padding: 0.42rem 0.5rem;
+  font: inherit;
+  cursor: pointer;
+  color: var(--an-ink);
+}
+
+.an-topic-pop-opt:hover {
+  background: rgba(10, 124, 102, 0.08);
+}
+
+.an-topic-pop-opt.on {
+  background: rgba(10, 124, 102, 0.14);
+}
+
+.an-topic-pop-opt.suggested:not(.on) {
+  box-shadow: inset 2px 0 0 var(--an-accent, #0a7c66);
+}
+
+.an-topic-pop-opt:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.an-topic-pop-area {
+  flex-shrink: 0;
+  font-size: 0.68rem;
+  font-weight: 750;
+  color: var(--an-accent, #0a7c66);
+}
+
+.an-topic-pop-arrow {
+  color: var(--an-muted, #8e8e93);
+  font-size: 0.72rem;
+}
+
+.an-topic-pop-opt strong {
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.an-topic-pop-empty {
+  margin: 0.4rem 0.2rem;
+  font-size: 0.78rem;
+  color: var(--an-muted, #8e8e93);
+}
+
+.an-pad.an-paper-night .an-pad-topic-bar {
+  background: rgba(28, 28, 30, 0.92);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.an-pad.an-paper-night .an-topic-pill {
+  background: rgba(10, 124, 102, 0.22);
+  border-color: rgba(10, 124, 102, 0.4);
+}
+
+.an-pad.an-paper-night .an-topic-pop {
+  background: #1c1c1e;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.an-pad.an-paper-night .an-topic-pop-search {
+  background: #2c2c2e;
+  color: #f2f2f7;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
 .an-pad-back {
   border: 0;
   background: none;
