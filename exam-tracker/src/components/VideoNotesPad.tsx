@@ -98,7 +98,8 @@ import {
 import { NotePadCoverMode } from './NotePadCoverMode'
 import { NoteHandCanvas } from './NoteHandCanvas'
 import { NoteShotInk } from './NoteShotInk'
-import { TopicPicker } from './TopicPicker'
+import { NoteTopicPills } from './NoteTopicPills'
+import { defaultTopicIdForSection } from '../utils/noteStudy'
 
 type SelBubble = {
   top: number
@@ -189,7 +190,13 @@ export function VideoNotesPad({
   const [blocks, setBlocks] = useState<VideoNoteBlock[]>(() => emptyDraftBlocks())
   const [editingId, setEditingId] = useState<string | null>(null)
   const [timeDraft, setTimeDraft] = useState('')
-  const [topicIds, setTopicIds] = useState<string[]>(() => defaultTopicIds ?? [])
+  const seedTopicIds = (): string[] => {
+    if (defaultTopicIds?.length) return [...defaultTopicIds]
+    if (standalone) return []
+    const inferred = defaultTopicIdForSection(section)
+    return inferred ? [inferred] : []
+  }
+  const [topicIds, setTopicIds] = useState<string[]>(() => seedTopicIds())
   const [fontPreset, setFontPreset] = useState<NoteFontPreset>(() => {
     try {
       const saved = localStorage.getItem('exampulse-note-font') as NoteFontPreset | null
@@ -207,7 +214,6 @@ export function VideoNotesPad({
   const [sheetOpen, setSheetOpen] = useState(false)
   const [sheetTab, setSheetTab] = useState<SheetTab>('list')
   const [tapeOn, setTapeOn] = useState(true)
-  const [topicsOpen, setTopicsOpen] = useState(false)
   const [hydrated, setHydrated] = useState(false)
   const [focusMode, setFocusMode] = useState(() => loadFocusMode())
   const [readerMode, setReaderMode] = useState(() => loadReaderMode())
@@ -352,7 +358,11 @@ export function VideoNotesPad({
       const fresh = emptyDraftBlocks()
       const time =
         timestampSec != null ? formatNoteClock(timestampSec) : ''
-      const topics = defaultTopicIds?.length ? [...defaultTopicIds] : []
+      const topics = defaultTopicIds?.length
+        ? [...defaultTopicIds]
+        : standalone
+          ? []
+          : [defaultTopicIdForSection(section)].filter(Boolean)
       setBlocks(fresh)
       setEditingId(null)
       setTopicIds(topics)
@@ -369,7 +379,7 @@ export function VideoNotesPad({
       )
       clearPadDraft(videoId)
     },
-    [timestampSec, videoId, defaultTopicIds, fontPreset],
+    [timestampSec, videoId, defaultTopicIds, fontPreset, section, standalone],
   )
 
   const loadNote = useCallback(
@@ -450,16 +460,21 @@ export function VideoNotesPad({
       return
     }
     const fresh = emptyDraftBlocks()
+    const topics = defaultTopicIds?.length
+      ? [...defaultTopicIds]
+      : standalone
+        ? []
+        : [defaultTopicIdForSection(section)].filter(Boolean)
     setBlocks(fresh)
     setEditingId(null)
-    setTopicIds(defaultTopicIds?.length ? [...defaultTopicIds] : [])
+    setTopicIds(topics)
     setActiveTextId(fresh[0]?.id ?? null)
     setFocusTextId(fresh[0]?.id ?? null)
     setTimeDraft(
       timestampSec != null ? formatNoteClock(timestampSec) : '',
     )
     setHydrated(true)
-  }, [videoId, timestampSec, defaultTopicIds, initialNoteId])
+  }, [videoId, timestampSec, defaultTopicIds, initialNoteId, section, standalone])
 
   // Deep-link: open the requested note once (do not re-load on every blocks change)
   useEffect(() => {
@@ -544,6 +559,36 @@ export function VideoNotesPad({
   const removeBlock = (id: string) => {
     setBlocks((prev) => compactNoteBlocks(prev.filter((b) => b.id !== id)))
   }
+
+  /** Header pills — persist immediately when the note already exists. */
+  const handleTopicChange = useCallback(
+    (ids: string[]) => {
+      const next = ids.slice(0, 4)
+      setTopicIds(next)
+      if (!editingId) return
+      void onUpdate(editingId, { topicIds: next.length ? next : [] })
+        .then((saved) => {
+          const savedTopics = saved.topicIds ?? next
+          setTopicIds(savedTopics)
+          setLastSavedSig((prev) => {
+            try {
+              const parsed = JSON.parse(prev) as {
+                blocks: VideoNoteBlock[]
+                topicIds: string[]
+                fontPreset: string
+                timeDraft: string
+              }
+              return JSON.stringify({ ...parsed, topicIds: savedTopics })
+            } catch {
+              return prev
+            }
+          })
+          flash('Topics linked')
+        })
+        .catch(() => flash('Could not link topics', 2000))
+    },
+    [editingId, flash, onUpdate],
+  )
 
   const resolvePasteTarget = (): {
     textBlockId: string | null
@@ -1793,6 +1838,17 @@ export function VideoNotesPad({
         </div>
       </header>
 
+      {!readerMode && (
+        <div className="an-pad-topic-bar an-pad-hide-reader">
+          <NoteTopicPills
+            value={topicIds}
+            onChange={handleTopicChange}
+            max={4}
+            suggestedIds={defaultTopicIds ?? []}
+          />
+        </div>
+      )}
+
       {findOpen && !readerMode && (
         <div className="an-pad-find-bar" role="search">
           <input
@@ -2148,34 +2204,9 @@ export function VideoNotesPad({
             )}
 
             <div className="an-pad-meta an-pad-hide-reader">
-              <button
-                type="button"
-                className="an-pad-meta-toggle"
-                onClick={() => setTopicsOpen((v) => !v)}
-              >
-                {topicsOpen ? 'Hide topics' : 'Syllabus topics'}
-                {topicIds.length > 0 ? ` · ${topicIds.length}` : ''}
-              </button>
-              {topicIds.length > 0 && !topicsOpen && (
-                <div className="an-pad-topic-chips">
-                  {topicIds.map((id) => (
-                    <span key={id} className="an-pad-chip">
-                      {TOPICS.find((t) => t.id === id)?.title ?? id}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {topicsOpen && (
-                <TopicPicker
-                  compact
-                  max={4}
-                  value={topicIds}
-                  onChange={setTopicIds}
-                  label="Link to syllabus (for practice + filters)"
-                />
-              )}
               <p className="an-pad-tip-line an-pad-hide-focus">
-                Aa opens font & paper · ⌂ reader · →/_ on screenshots
+                Header pills link this note into Topics progress · Aa font &
+                paper · ⌂ reader
               </p>
             </div>
           </div>
