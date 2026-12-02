@@ -28,8 +28,7 @@ import {
   isFullBackup,
   restoreNotesFromBackup,
 } from '../utils/notesBackup'
-import { reconcileNotesCloud } from '../utils/notesCloudSync'
-import { reconcilePdfsCloud } from '../lib/pdfCloud'
+import { reconcileAllCloud } from '../lib/cloudReconcile'
 import { useVideoNotes } from '../hooks/useVideoNotes'
 import { showToast } from '../utils/toastBus'
 
@@ -638,12 +637,12 @@ export function PrepLab() {
                   Signed in as <strong>{user.email ?? user.displayName}</strong>
                   {syncing
                     ? ' · syncing…'
-                    : ' · progress, YouTube library/watch %, PDFs, and note↔video/PDF links sync to this Google account.'}
+                    : ' · progress, YouTube, PDFs, notes/links, notebooks, and practice bank sync to this Google account.'}
                 </p>
               ) : (
                 <p>
-                  Sign in with Google so YouTube progress, PDFs, notes linkage, mocks,
-                  and revision follow you across devices.
+                  Sign in with Google so YouTube progress, PDFs, notes, notebooks,
+                  practice, mocks, and revision follow you across devices.
                 </p>
               )}
               <div className="backup-actions">
@@ -731,11 +730,10 @@ export function PrepLab() {
                 onClick={() => {
                   void (async () => {
                     try {
-                      const notesRes = await reconcileNotesCloud()
-                      const pdfRes = await reconcilePdfsCloud(user.uid)
+                      const r = await reconcileAllCloud(user.uid)
                       await refreshNotes()
                       showToast(
-                        `Cloud sync · notes ${notesRes.pushed} · PDFs ↑${pdfRes.pushed}/↓${pdfRes.pulled}`,
+                        `Cloud sync · notes ${r.notes.pushed} · PDFs ${r.pdfs.pushed} · notebooks ${r.notebooks.pushed} · qbank ${r.qbank.pushedQ}`,
                       )
                     } catch (e) {
                       showToast(
@@ -745,7 +743,7 @@ export function PrepLab() {
                   })()
                 }}
               >
-                Sync notes + PDFs now
+                Sync all cloud data now
               </button>
             )}
             <label className="import-btn ghost">
@@ -778,9 +776,9 @@ export function PrepLab() {
             </label>
           </div>
           <p className="muted-line">
-            Full backup includes IndexedDB notes (with images). Cloud sync keeps
-            YouTube library/progress, PDF files+marks, and note text with
-            YouTube/PDF links — screenshots stay on-device.{' '}
+            Full backup includes IndexedDB notes (with images). Cloud sync covers
+            progress, YouTube, PDFs, notes/links, notebooks, and practice
+            questions (images in Storage). Pad screenshot ink stays on-device.{' '}
             <Link to="/focus">Open focus mode</Link> for single-exam deep work.
           </p>
         </section>

@@ -21,14 +21,13 @@ import {
   pullCloudState,
   setCloudUser,
 } from '../lib/cloudSync'
-import { reconcilePdfsCloud } from '../lib/pdfCloud'
+import { reconcileAllCloud } from '../lib/cloudReconcile'
 import { getFirebaseAuth, isFirebaseConfigured } from '../lib/firebase'
 import {
   exportProgressSnapshot,
   replaceProgressState,
   type AppState,
 } from '../hooks/useProgress'
-import { reconcileNotesCloud } from '../utils/notesCloudSync'
 
 type AuthContextValue = {
   configured: boolean
@@ -76,17 +75,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             email: next.email,
             displayName: next.displayName,
           })
-          // YouTube library + watch progress live in `app` above.
-          // Also reconcile PDF desk and note↔YouTube/PDF linkage.
+          // Progress + YouTube library live in `app` above.
+          // Reconcile PDFs, notes/links, notebooks, and practice bank.
           try {
-            await reconcilePdfsCloud(next.uid)
+            await reconcileAllCloud(next.uid)
           } catch (e) {
-            console.warn('PDF cloud reconcile failed', e)
-          }
-          try {
-            await reconcileNotesCloud()
-          } catch (e) {
-            console.warn('Notes cloud reconcile failed', e)
+            console.warn('Cloud collections reconcile failed', e)
           }
         } catch (e) {
           console.warn(e)

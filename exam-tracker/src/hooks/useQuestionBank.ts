@@ -21,6 +21,7 @@ import {
   putQuestion,
   putQuestions,
 } from '../utils/questionBankDb'
+import { scheduleQbankCloudSave } from '../utils/qbankCloudSync'
 
 type AddInput = {
   topicId: string
@@ -92,6 +93,7 @@ export function useQuestionBank() {
     }
     await putQuestion(q)
     setQuestions((prev) => [q, ...prev])
+    scheduleQbankCloudSave()
     return q
   }, [])
 
@@ -115,12 +117,14 @@ export function useQuestionBank() {
     }))
     await putQuestions(created)
     setQuestions((prev) => [...created, ...prev])
+    scheduleQbankCloudSave()
     return created
   }, [])
 
   const removeQuestion = useCallback(async (id: string) => {
     await deleteQuestion(id)
     setQuestions((prev) => prev.filter((q) => q.id !== id))
+    scheduleQbankCloudSave()
   }, [])
 
   const startAttempt = useCallback(
@@ -154,6 +158,7 @@ export function useQuestionBank() {
       }
       await putAttempt(attempt)
       setAttempts((prev) => [attempt, ...prev])
+      scheduleQbankCloudSave()
       return attempt
     },
     [questions],
@@ -168,6 +173,7 @@ export function useQuestionBank() {
       next[i] = attempt
       return next
     })
+    scheduleQbankCloudSave()
   }, [])
 
   const loadAttemptBundle = useCallback(async (attemptId: string) => {

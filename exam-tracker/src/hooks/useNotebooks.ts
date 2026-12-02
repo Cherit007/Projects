@@ -9,6 +9,7 @@ import {
   listNotebooks,
   putNotebook,
 } from '../utils/notebooksDb'
+import { scheduleNotebooksCloudSave } from '../utils/notebooksCloudSync'
 
 export function useNotebooks() {
   const [notebooks, setNotebooks] = useState<Notebook[]>([])
@@ -37,6 +38,7 @@ export function useNotebooks() {
     const nb = createNotebook({ title, pinned: false })
     await putNotebook(nb)
     setNotebooks((prev) => [nb, ...prev])
+    scheduleNotebooksCloudSave(nb)
     return nb
   }, [])
 
@@ -51,12 +53,14 @@ export function useNotebooks() {
     }
     await putNotebook(next)
     setNotebooks((prev) => prev.map((n) => (n.id === id ? next : n)))
+    scheduleNotebooksCloudSave(next)
     return next
   }, [notebooks])
 
   const removeNotebook = useCallback(async (id: string) => {
     await deleteNotebook(id)
     setNotebooks((prev) => prev.filter((n) => n.id !== id))
+    scheduleNotebooksCloudSave()
   }, [])
 
   return {
