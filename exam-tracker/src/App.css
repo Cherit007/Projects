@@ -14294,11 +14294,6 @@ html.np-mode-revise mark.an-ed-mark {
   gap: 0.55rem;
 }
 
-.ns-collections {
-  display: flex;
-  flex-wrap: wrap;
-}
-
 .ns-nb-card,
 .ns-collection {
   width: 100%;
