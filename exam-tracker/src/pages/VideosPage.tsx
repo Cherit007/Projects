@@ -937,6 +937,9 @@ export function VideosPage() {
   const activeNotebookNotes = active?.videoId
     ? notesForVideo(active.videoId)
     : []
+  const activeSectionNotes = active
+    ? notesForSection(canonicalizeVideoSection(active.section))
+    : []
 
   return (
     <div
@@ -2002,6 +2005,7 @@ export function VideosPage() {
                   section={canonicalizeVideoSection(active.section)}
                   folderTitle={active.title}
                   notes={activeNotebookNotes}
+                  continueNotes={activeSectionNotes}
                   ready={notesReady}
                   libraryVideoId={active.id}
                   defaultTopicIds={active.topicIds}

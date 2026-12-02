@@ -20,8 +20,14 @@ export function VideoNotesCapturePage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const { videoLibrary, addVideo, updateVideo } = useProgress()
-  const { ready, notesForVideo, addNote, updateNote, removeNote } =
-    useVideoNotes()
+  const {
+    ready,
+    notesForVideo,
+    notesForSection,
+    addNote,
+    updateNote,
+    removeNote,
+  } = useVideoNotes()
 
   const pad = params.get('pad') === '1'
   const initialNoteId = params.get('note')
@@ -100,6 +106,7 @@ export function VideoNotesCapturePage() {
   }, [videoLibrary, section])
 
   const videoNotes = videoId ? notesForVideo(videoId) : []
+  const sectionNotes = notesForSection(canonicalizeVideoSection(section))
   const folderTitle =
     libraryHit?.title || (videoId ? 'New note' : 'Notes')
 
@@ -145,6 +152,7 @@ export function VideoNotesCapturePage() {
         folderTitle={folderTitle}
         timestampSec={timestampSec}
         notes={videoNotes}
+        continueNotes={sectionNotes}
         ready={ready}
         libraryVideoId={libraryHit?.id}
         defaultTopicIds={libraryHit?.topicIds}
