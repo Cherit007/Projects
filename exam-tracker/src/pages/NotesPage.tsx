@@ -1,18 +1,27 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { VideoNotesPad } from '../components/VideoNotesPad'
 import { useAuth } from '../auth/AuthContext'
 import { useNotebooks } from '../hooks/useNotebooks'
-import { useProgress } from '../hooks/useProgress'
 import { useVideoNotes } from '../hooks/useVideoNotes'
-import { TOPIC_BY_ID } from '../data/topics'
 import {
   filterNotes,
   isRevisionDue,
-  openNoteHref,
+  relatedNotes,
   sortNotes,
   type NotesFilter,
 } from '../utils/noteKnowledge'
+import {
+  extractKeyPoints,
+  extractSummaryBlurb,
+} from '../utils/noteSidePanels'
 import { notebookColor } from '../utils/notebooks'
+import {
+  buildRevisionSheet,
+  buildSummaryStub,
+  localIntelligenceHints,
+  selectionToCloze,
+} from '../utils/notePipeline'
 import {
   CORNELL_TEMPLATE_BODY,
   NOTE_KIND_LABELS,
@@ -28,6 +37,7 @@ import {
 } from '../utils/notesStudioPrefs'
 import {
   emptyTextBlock,
+  isStandaloneNote,
   noteBlocks,
   noteTitle,
   STANDALONE_NOTE_VIDEO_ID,
@@ -38,15 +48,40 @@ import { showToast } from '../utils/toastBus'
 
 type StudioBucket =
   | 'all'
-  | 'recent'
+  | 'quick'
   | 'starred'
   | 'revision'
-  | 'archived'
+  | 'locked'
   | 'trash'
   | 'notebooks'
   | 'tags'
 
-type KindChip = 'all' | 'concept' | 'formula' | 'revision'
+type ListFilter = 'all' | 'ink' | 'templates'
+type DocMode = 'edit' | 'read' | 'revise'
+
+const TABS_KEY = 'exampulse-notes-tabs-v1'
+const MAX_TABS = 8
+
+type NoteTab = { id: string; title: string }
+
+function loadTabs(): NoteTab[] {
+  try {
+    const raw = localStorage.getItem(TABS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as NoteTab[]
+    return Array.isArray(parsed) ? parsed.slice(0, MAX_TABS) : []
+  } catch {
+    return []
+  }
+}
+
+function saveTabs(tabs: NoteTab[]) {
+  try {
+    localStorage.setItem(TABS_KEY, JSON.stringify(tabs.slice(0, MAX_TABS)))
+  } catch {
+    /* ignore */
+  }
+}
 
 function relativeTime(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime()
@@ -72,59 +107,98 @@ function notePreview(note: VideoNoteEntry): string {
   return 'Empty note'
 }
 
+function wordCount(note: VideoNoteEntry): number {
+  let n = 0
+  for (const b of noteBlocks(note)) {
+    if (b.type !== 'text') continue
+    const words = b.text.trim().match(/\S+/g)
+    if (words) n += words.length
+  }
+  return n
+}
+
 function bucketFromParam(raw: string | null): StudioBucket {
   if (
-    raw === 'recent' ||
+    raw === 'quick' ||
     raw === 'starred' ||
     raw === 'revision' ||
-    raw === 'archived' ||
+    raw === 'locked' ||
     raw === 'trash' ||
     raw === 'notebooks' ||
-    raw === 'tags'
+    raw === 'tags' ||
+    raw === 'recent' ||
+    raw === 'archived'
   ) {
-    return raw
+    if (raw === 'recent') return 'all'
+    if (raw === 'archived') return 'all'
+    return raw as StudioBucket
   }
   return 'all'
 }
 
+function Icon({ name }: { name: string }) {
+  return (
+    <span className="material-symbols-outlined ns-icon" aria-hidden>
+      {name}
+    </span>
+  )
+}
+
 export function NotesPage() {
-  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const { user } = useAuth()
-  const { stats: progressStats } = useProgress()
   const {
     ready,
     notes,
+    notesForVideo,
     createFromTemplate,
     addNote,
+    updateNote,
+    removeNote,
     exportNotesJson,
     importNotesJson,
     toggleStar,
     togglePin,
-    archiveNote,
     trashNote,
     restoreNote,
     duplicateNote,
+    markViewed,
+    reviewNoteRevision,
+    scheduleNoteRevision,
   } = useVideoNotes()
   const { ready: nbReady, notebooks, addNotebook } = useNotebooks()
   const fileRef = useRef<HTMLInputElement>(null)
 
   const [q, setQ] = useState('')
-  const [kindChip, setKindChip] = useState<KindChip>('all')
   const [view, setView] = useState<NotesStudioView>(() => loadNotesStudioView())
   const [sort, setSort] = useState<NotesStudioSort>(() => loadNotesStudioSort())
-  const [selected, setSelected] = useState<Set<string>>(() => new Set())
+  const [listFilter, setListFilter] = useState<ListFilter>('all')
   const [templatesOpen, setTemplatesOpen] = useState(false)
-  const [filterSheet, setFilterSheet] = useState(false)
-  const [selectMode, setSelectMode] = useState(false)
+  const [mobilePane, setMobilePane] = useState<'library' | 'list' | 'editor'>(
+    'list',
+  )
+  const [mode, setMode] = useState<DocMode>('edit')
+  const [insightsOpen, setInsightsOpen] = useState(true)
+  const [tabs, setTabs] = useState<NoteTab[]>(() => loadTabs())
 
   const bucket = bucketFromParam(params.get('bucket'))
   const tagFilter = params.get('tag') || 'all'
   const notebookFilter = params.get('notebook') || 'all'
+  const noteId = params.get('note')
+
+  const current = noteId ? notes.find((n) => n.id === noteId) ?? null : null
+  const padVideoId = current
+    ? isStandaloneNote(current)
+      ? STANDALONE_NOTE_VIDEO_ID
+      : current.videoId
+    : STANDALONE_NOTE_VIDEO_ID
+  const padNotes = notesForVideo(padVideoId)
 
   useEffect(() => {
-    document.title = 'Notes Studio · ExamPulse'
-  }, [])
+    document.title = current
+      ? `${noteTitle(current)} · Notes Studio`
+      : 'Notes Studio · ExamPulse'
+  }, [current])
 
   useEffect(() => {
     saveNotesStudioView(view)
@@ -135,9 +209,34 @@ export function NotesPage() {
   }, [sort])
 
   useEffect(() => {
-    setSelected(new Set())
-    setSelectMode(false)
-  }, [bucket, kindChip, tagFilter, notebookFilter])
+    if (!noteId) return
+    setMobilePane('editor')
+    void markViewed(noteId)
+    // Only when the open note changes — markViewed updates notes and would loop if listed as a dep.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional
+  }, [noteId])
+
+  useEffect(() => {
+    if (!current) return
+    const id = current.id
+    const title = noteTitle(current)
+    setTabs((prev) => {
+      if (prev[0]?.id === id && prev[0]?.title === title) return prev
+      const without = prev.filter((t) => t.id !== id)
+      const next = [{ id, title }, ...without].slice(0, MAX_TABS)
+      saveTabs(next)
+      return next
+    })
+  }, [current?.id, current?.updatedAt, current?.titleOverride, current?.body])
+
+  useEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle('np-mode-read', mode === 'read')
+    root.classList.toggle('np-mode-revise', mode === 'revise')
+    return () => {
+      root.classList.remove('np-mode-read', 'np-mode-revise')
+    }
+  }, [mode])
 
   const setBucket = (next: StudioBucket) => {
     const p = new URLSearchParams(params)
@@ -146,18 +245,43 @@ export function NotesPage() {
     if (next !== 'tags') p.delete('tag')
     if (next !== 'notebooks') p.delete('notebook')
     setParams(p, { replace: true })
+    setMobilePane('list')
+  }
+
+  const openNote = (note: VideoNoteEntry) => {
+    const p = new URLSearchParams(params)
+    p.set('note', note.id)
+    setParams(p, { replace: true })
+    setMobilePane('editor')
+  }
+
+  const closeTab = (id: string) => {
+    setTabs((prev) => {
+      const next = prev.filter((t) => t.id !== id)
+      saveTabs(next)
+      if (noteId === id) {
+        const fallback = next[0]
+        const p = new URLSearchParams(params)
+        if (fallback) p.set('note', fallback.id)
+        else p.delete('note')
+        setParams(p, { replace: true })
+      }
+      return next
+    })
   }
 
   const counts = useMemo(() => {
     const active = notes.filter((n) => !n.trashedAt && !n.archived)
+    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000
     return {
       all: active.length,
-      recent: active.length,
+      quick: active.filter(
+        (n) => new Date(n.updatedAt).getTime() >= weekAgo && wordCount(n) < 80,
+      ).length,
       starred: active.filter((n) => n.starred).length,
       revision: active.filter((n) => isRevisionDue(n)).length,
-      archived: notes.filter((n) => n.archived && !n.trashedAt).length,
+      locked: active.filter((n) => n.kind === 'formula').length,
       trash: notes.filter((n) => !!n.trashedAt).length,
-      pinned: active.filter((n) => n.pinned).length,
     }
   }, [notes])
 
@@ -168,19 +292,16 @@ export function NotesPage() {
       for (const t of n.tags ?? []) {
         map.set(t, (map.get(t) ?? 0) + 1)
       }
-      const kind = n.kind ?? 'blank'
-      if (kind !== 'blank') {
-        const label = NOTE_KIND_LABELS[kind] || kind
-        map.set(label, (map.get(label) ?? 0) + 1)
-      }
     }
-    return [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    return [...map.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 12)
   }, [notes])
 
   const filterSpec = useMemo((): NotesFilter => {
     const base: NotesFilter = {
       q,
-      kind: kindChip === 'all' ? 'all' : kindChip,
+      kind: 'all',
       topicId: 'all',
       examId: 'all',
       notebookId:
@@ -190,264 +311,273 @@ export function NotesPage() {
     }
     if (bucket === 'starred') base.bucket = 'starred'
     else if (bucket === 'revision') base.bucket = 'revision'
-    else if (bucket === 'archived') base.bucket = 'archived'
     else if (bucket === 'trash') base.bucket = 'trash'
-    else if (bucket === 'recent') base.bucket = 'recent'
     else base.bucket = 'active'
     return base
-  }, [q, kindChip, bucket, notebookFilter])
+  }, [q, bucket, notebookFilter])
 
   const listed = useMemo(() => {
     let rows = filterNotes(notes, filterSpec)
-    if (bucket === 'tags' && tagFilter !== 'all') {
-      const kindHit = (Object.keys(NOTE_KIND_LABELS) as NoteKind[]).find(
-        (k) => NOTE_KIND_LABELS[k] === tagFilter || k === tagFilter,
+    if (bucket === 'quick') {
+      const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000
+      rows = rows.filter(
+        (n) =>
+          new Date(n.updatedAt).getTime() >= weekAgo && wordCount(n) < 80,
       )
-      if (kindHit) {
-        rows = rows.filter((n) => (n.kind ?? 'blank') === kindHit)
-      } else {
-        rows = rows.filter((n) => (n.tags ?? []).includes(tagFilter))
-      }
+    }
+    if (bucket === 'locked') {
+      rows = rows.filter((n) => n.kind === 'formula')
+    }
+    if (bucket === 'tags' && tagFilter !== 'all') {
+      rows = rows.filter((n) => (n.tags ?? []).includes(tagFilter))
+    }
+    if (listFilter === 'ink') {
+      rows = rows.filter((n) =>
+        noteBlocks(n).some((b) => b.type === 'image'),
+      )
+    }
+    if (listFilter === 'templates') {
+      rows = rows.filter((n) => (n.kind ?? 'blank') !== 'blank')
     }
     rows = sortNotes(
       rows,
       sort === 'alpha' ? 'alpha' : sort === 'created' ? 'created' : 'edited',
     )
-    if (bucket === 'recent') rows = rows.slice(0, 40)
     return rows
-  }, [notes, filterSpec, bucket, tagFilter, sort])
+  }, [notes, filterSpec, bucket, tagFilter, sort, listFilter])
 
-  const pinnedNotes = useMemo(
-    () =>
-      sortNotes(
-        notes.filter((n) => n.pinned && !n.trashedAt && !n.archived),
-        'edited',
-      ).slice(0, 8),
-    [notes],
+  const pinnedInList = useMemo(
+    () => listed.filter((n) => n.pinned),
+    [listed],
+  )
+  const unpinnedInList = useMemo(
+    () => listed.filter((n) => !n.pinned),
+    [listed],
   )
 
-  const revisionDue = useMemo(
-    () =>
-      notes
-        .filter((n) => !n.trashedAt && !n.archived && isRevisionDue(n))
-        .slice(0, 6),
-    [notes],
-  )
-
-  const greeting = (() => {
-    const h = new Date().getHours()
-    if (h < 12) return 'Good morning'
-    if (h < 17) return 'Good afternoon'
-    return 'Good evening'
+  const listTitle = (() => {
+    if (bucket === 'notebooks' && notebookFilter !== 'all') {
+      return notebooks.find((n) => n.id === notebookFilter)?.title || 'Notebook'
+    }
+    if (bucket === 'starred') return 'Starred'
+    if (bucket === 'revision') return 'SM-2 Due'
+    if (bucket === 'quick') return 'Quick Notes'
+    if (bucket === 'trash') return 'Trash'
+    if (bucket === 'tags' && tagFilter !== 'all') return `#${tagFilter}`
+    if (bucket === 'locked') return 'Locked'
+    return 'All Notes'
   })()
-  const name =
-    user?.displayName?.split(' ')[0] ||
-    user?.email?.split('@')[0] ||
-    'Scholar'
+
+  const related = useMemo(
+    () => (current ? relatedNotes(current, notes) : []),
+    [current, notes],
+  )
+  const hints = useMemo(
+    () => (current ? localIntelligenceHints(current) : []),
+    [current],
+  )
+  const keyPoints = useMemo(
+    () => (current ? extractKeyPoints(current) : []),
+    [current],
+  )
+  const summaryBlurb = useMemo(
+    () => (current ? extractSummaryBlurb(current) : ''),
+    [current],
+  )
 
   const create = async (k: NoteKind, body?: string) => {
     try {
+      const notebookId =
+        notebookFilter !== 'all' ? notebookFilter : undefined
       if (body) {
         const note = await addNote({
           videoId: STANDALONE_NOTE_VIDEO_ID,
           section: 'Notes',
           blocks: [emptyTextBlock(body)],
           kind: k,
+          notebookId,
         })
         showToast('Note created')
-        navigate(openNoteHref(note))
+        openNote(note)
         return
       }
-      const note = await createFromTemplate(k)
+      const note = await createFromTemplate(k, { notebookId })
       showToast('Note created')
-      navigate(openNoteHref(note))
+      openNote(note)
     } catch (e) {
       showToast(e instanceof Error ? e.message : 'Could not create note')
     }
   }
 
-  const toggleSelect = (id: string) => {
-    setSelectMode(true)
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-
-  const selectedIds = [...selected]
-
-  const runBulk = async (
-    action: 'archive' | 'trash' | 'restore' | 'star' | 'unstar',
-  ) => {
-    if (!selectedIds.length) return
+  const shareNote = async () => {
+    if (!current) return
+    const url = `${window.location.origin}/notes?note=${encodeURIComponent(current.id)}`
     try {
-      for (const id of selectedIds) {
-        if (action === 'archive') await archiveNote(id, true)
-        else if (action === 'trash') await trashNote(id)
-        else if (action === 'restore') await restoreNote(id)
-        else if (action === 'star') await toggleStar(id)
-        else if (action === 'unstar') {
-          const n = notes.find((x) => x.id === id)
-          if (n?.starred) await toggleStar(id)
-        }
-      }
-      showToast(
-        action === 'trash'
-          ? 'Moved to trash'
-          : action === 'restore'
-            ? 'Restored'
-            : action === 'archive'
-              ? 'Archived'
-              : 'Updated',
-      )
-      setSelected(new Set())
-      setSelectMode(false)
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Bulk action failed')
+      await navigator.clipboard.writeText(url)
+      showToast('Link copied')
+    } catch {
+      showToast(url)
     }
   }
 
-  const railItems: Array<{ id: StudioBucket; label: string; count?: number }> =
-    [
-      { id: 'all', label: 'All Notes', count: counts.all },
-      { id: 'recent', label: 'Recent', count: counts.recent },
-      { id: 'starred', label: 'Starred', count: counts.starred },
-      { id: 'revision', label: 'Needs Revision', count: counts.revision },
-      { id: 'archived', label: 'Archived', count: counts.archived },
-      { id: 'notebooks', label: 'Notebooks' },
-      { id: 'tags', label: 'Tags' },
-      { id: 'trash', label: 'Trash', count: counts.trash },
-    ]
+  const notesInNotebook = (nbId: string) =>
+    notes.filter((n) => n.notebookId === nbId && !n.trashedAt && !n.archived)
+
+  const name =
+    user?.displayName?.split(' ')[0] ||
+    user?.email?.split('@')[0] ||
+    'Scholar'
+
+  const smartFolders: Array<{
+    id: StudioBucket
+    label: string
+    icon: string
+    count: number
+    warn?: boolean
+  }> = [
+    { id: 'all', label: 'All Notes', icon: 'folder_open', count: counts.all },
+    { id: 'quick', label: 'Quick Notes', icon: 'bolt', count: counts.quick },
+    {
+      id: 'revision',
+      label: 'SM-2 Due',
+      icon: 'psychology',
+      count: counts.revision,
+      warn: true,
+    },
+    { id: 'starred', label: 'Starred', icon: 'star', count: counts.starred },
+    { id: 'locked', label: 'Locked', icon: 'lock', count: counts.locked },
+    { id: 'trash', label: 'Trash', icon: 'delete', count: counts.trash },
+  ]
 
   return (
-    <div className="ns-root">
-      <aside className="ns-rail" aria-label="Notes library">
-        <p className="ns-rail-kicker">Library</p>
-        <ul className="ns-rail-list">
-          {railItems.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                className={`ns-rail-btn${bucket === item.id ? ' on' : ''}`}
-                onClick={() => setBucket(item.id)}
-              >
-                <span>{item.label}</span>
-                {typeof item.count === 'number' ? (
-                  <em>{item.count}</em>
-                ) : null}
-              </button>
-            </li>
-          ))}
-        </ul>
-        <div className="ns-rail-foot">
-          <Link to="/notes/workspace" className="ns-text-link">
-            Open editor
-          </Link>
+    <div
+      className={`ns-root ns-studio${insightsOpen ? '' : ' ns-studio--insights-off'}${
+        noteId ? ' has-note' : ''
+      } mobile-${mobilePane}`}
+    >
+      {/* PANE 1 — Library */}
+      <aside className="ns-library" aria-label="Library views">
+        <div className="ns-library-head">
+          <h1>Notes</h1>
+          <button
+            type="button"
+            className="ns-new-btn"
+            onClick={() => void create('blank')}
+          >
+            <Icon name="edit_square" />
+            New
+          </button>
         </div>
-      </aside>
 
-      <div className="ns-main">
-        <header className="ns-top">
-          <div className="ns-top-copy">
-            <p className="ns-eyebrow">
-              {greeting}, {name}
-            </p>
-            <h1>My Notes</h1>
-          </div>
-          <div className="ns-top-actions">
-            <div className="ns-pulse" aria-label="Study pulse">
-              <span>{progressStats.pct}%</span>
-              <span>{progressStats.streak}d</span>
-              <span>{progressStats.starredCount || 0}★</span>
-            </div>
-            <div className="ns-view-toggle" role="group" aria-label="View">
-              {(
-                [
-                  ['list', 'List'],
-                  ['grid', 'Grid'],
-                  ['compact', 'Compact'],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={view === id ? 'on' : ''}
-                  onClick={() => setView(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              className="btn primary ns-new"
-              onClick={() => void create('blank')}
-            >
-              + New Note
-            </button>
-          </div>
-        </header>
-
-        <div className="ns-toolbar">
+        <div className="ns-search-wrap">
+          <Icon name="search" />
           <input
-            className="ns-search"
+            type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search notes…"
-            aria-label="Search notes"
+            placeholder="Search or ⌘K…"
+            aria-label="Search notes and tags"
           />
-          <button
-            type="button"
-            className="ns-sheet-btn"
-            onClick={() => setFilterSheet(true)}
-          >
-            Filters
-          </button>
-          <div className="ns-chips" role="tablist" aria-label="Note type">
-            {(
-              [
-                ['all', 'All'],
-                ['concept', 'Concepts'],
-                ['formula', 'Formulas'],
-                ['revision', 'Revision'],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                className={kindChip === id ? 'on' : ''}
-                onClick={() => setKindChip(id)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <label className="ns-sort">
-            <span className="sr-only">Sort</span>
-            <select
-              value={sort}
-              onChange={(e) => setSort(e.target.value as NotesStudioSort)}
-            >
-              <option value="edited">Last edited</option>
-              <option value="created">Created</option>
-              <option value="alpha">Title</option>
-            </select>
-          </label>
-          <button
-            type="button"
-            className={`ns-text-btn${selectMode ? ' on' : ''}`}
-            onClick={() => {
-              setSelectMode((v) => !v)
-              if (selectMode) setSelected(new Set())
-            }}
-          >
-            {selectMode ? 'Cancel' : 'Select'}
-          </button>
         </div>
 
-        <div className="ns-more-row">
+        <section className="ns-section" aria-label="Smart folders">
+          <span className="ns-section-label">Smart folders</span>
+          {smartFolders.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`ns-folder-btn${bucket === item.id && notebookFilter === 'all' && tagFilter === 'all' ? ' on' : ''}`}
+              onClick={() => setBucket(item.id)}
+            >
+              <span className="ns-folder-btn-left">
+                <Icon name={item.icon} />
+                <span>{item.label}</span>
+              </span>
+              <em className={item.warn && item.count > 0 ? 'ns-due-pill' : ''}>
+                {item.count}
+              </em>
+            </button>
+          ))}
+        </section>
+
+        <section className="ns-section" aria-label="Notebooks">
+          <div className="ns-section-row">
+            <span className="ns-section-label">Notebooks</span>
+            <button
+              type="button"
+              className="ns-icon-btn"
+              aria-label="New notebook"
+              onClick={() =>
+                void addNotebook().then(() => showToast('Notebook added'))
+              }
+            >
+              <Icon name="add" />
+            </button>
+          </div>
+          {!nbReady ? (
+            <p className="ns-muted">Loading…</p>
+          ) : notebooks.length === 0 ? (
+            <p className="ns-muted">No notebooks yet</p>
+          ) : (
+            notebooks.map((nb) => {
+              const count = notesInNotebook(nb.id).length
+              const on =
+                bucket === 'notebooks' && notebookFilter === nb.id
+              return (
+                <button
+                  key={nb.id}
+                  type="button"
+                  className={`ns-folder-btn${on ? ' on' : ''}`}
+                  style={{ borderLeftColor: notebookColor(nb.color) }}
+                  onClick={() => {
+                    const p = new URLSearchParams(params)
+                    p.set('bucket', 'notebooks')
+                    p.set('notebook', nb.id)
+                    p.delete('tag')
+                    setParams(p, { replace: true })
+                    setMobilePane('list')
+                  }}
+                >
+                  <span className="ns-folder-btn-left">
+                    <Icon name="menu_book" />
+                    <span>{nb.title}</span>
+                  </span>
+                  <em>{count}</em>
+                </button>
+              )
+            })
+          )}
+        </section>
+
+        <section className="ns-section" aria-label="Tags">
+          <span className="ns-section-label">Tags</span>
+          <div className="ns-tag-row">
+            {tagUniverse.length === 0 ? (
+              <p className="ns-muted">Tags appear as you label notes</p>
+            ) : (
+              tagUniverse.map(([tag, count]) => (
+                <button
+                  key={tag}
+                  type="button"
+                  className={`ns-tag-chip${bucket === 'tags' && tagFilter === tag ? ' on' : ''}`}
+                  onClick={() => {
+                    const p = new URLSearchParams(params)
+                    p.set('bucket', 'tags')
+                    p.set('tag', tag)
+                    p.delete('notebook')
+                    setParams(p, { replace: true })
+                    setMobilePane('list')
+                  }}
+                >
+                  #{tag}
+                  <em>{count}</em>
+                </button>
+              ))
+            )}
+          </div>
+        </section>
+
+        <div className="ns-library-foot">
           <button
             type="button"
             className="ns-text-btn"
@@ -492,15 +622,18 @@ export function NotesPage() {
               reader.readAsText(file)
             }}
           />
+          <Link to="/notes/workspace" className="ns-text-btn">
+            Fullscreen pad
+          </Link>
         </div>
 
         {templatesOpen && (
-          <section className="ns-templates" aria-label="Templates">
+          <div className="ns-template-list">
             {TEMPLATE_GALLERY.map((t) => (
               <button
                 key={t.id}
                 type="button"
-                className="ns-template"
+                className="ns-template-item"
                 onClick={() =>
                   void create(
                     t.kind,
@@ -512,309 +645,480 @@ export function NotesPage() {
                 <span>{t.blurb}</span>
               </button>
             ))}
-          </section>
+          </div>
         )}
+      </aside>
 
-        {bucket === 'notebooks' && (
-          <section className="ns-panel" aria-label="Notebooks">
-            <header className="ns-panel-head">
-              <h2>Notebooks</h2>
-              <button
-                type="button"
-                className="ns-text-btn"
-                onClick={() =>
-                  void addNotebook().then(() => showToast('Notebook added'))
-                }
-              >
-                + New
-              </button>
-            </header>
-            {!nbReady ? (
-              <p className="ns-empty">Loading…</p>
-            ) : notebooks.length === 0 ? (
-              <p className="ns-empty">No notebooks yet. Create one to group notes.</p>
-            ) : (
-              <ul className="ns-nb-grid">
-                <li>
-                  <button
-                    type="button"
-                    className={`ns-nb-card${notebookFilter === 'all' ? ' on' : ''}`}
-                    onClick={() => {
-                      const p = new URLSearchParams(params)
-                      p.set('bucket', 'notebooks')
-                      p.delete('notebook')
-                      setParams(p, { replace: true })
-                    }}
-                  >
-                    <strong>All notebooks</strong>
-                    <span>{counts.all} notes</span>
-                  </button>
-                </li>
-                {notebooks.map((nb) => {
-                  const count = notes.filter(
-                    (n) =>
-                      n.notebookId === nb.id && !n.trashedAt && !n.archived,
-                  ).length
-                  return (
-                    <li key={nb.id}>
-                      <button
-                        type="button"
-                        className={`ns-nb-card${notebookFilter === nb.id ? ' on' : ''}`}
-                        style={
-                          {
-                            ['--ns-nb' as string]: notebookColor(nb.color),
-                          } as CSSProperties
-                        }
-                        onClick={() => {
-                          const p = new URLSearchParams(params)
-                          p.set('bucket', 'notebooks')
-                          p.set('notebook', nb.id)
-                          setParams(p, { replace: true })
-                        }}
-                      >
-                        <strong>{nb.title}</strong>
-                        <span>{count} notes</span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </section>
-        )}
-
-        {bucket === 'tags' && (
-          <section className="ns-panel" aria-label="Tags">
-            <header className="ns-panel-head">
-              <h2>Tags</h2>
-            </header>
-            {tagUniverse.length === 0 ? (
-              <p className="ns-empty">
-                Tags appear from note labels and kinds. Full tag editing lands in
-                Phase 3.
-              </p>
-            ) : (
-              <div className="ns-tag-cloud">
+      {/* PANE 2 — Note list */}
+      <section className="ns-list" aria-label="Note list">
+        <div className="ns-list-head">
+          <div className="ns-list-title-row">
+            <button
+              type="button"
+              className="ns-mobile-back ns-icon-btn"
+              aria-label="Library"
+              onClick={() => setMobilePane('library')}
+            >
+              <Icon name="menu" />
+            </button>
+            <h2>{listTitle}</h2>
+            <div className="ns-view-toggle" role="group" aria-label="View">
+              {(
+                [
+                  ['list', 'view_list', 'List view'],
+                  ['grid', 'grid_view', 'Gallery grid view'],
+                  ['compact', 'density_small', 'Compact view'],
+                ] as const
+              ).map(([id, icon, label]) => (
                 <button
+                  key={id}
                   type="button"
-                  className={tagFilter === 'all' ? 'on' : ''}
-                  onClick={() => {
-                    const p = new URLSearchParams(params)
-                    p.set('bucket', 'tags')
-                    p.delete('tag')
-                    setParams(p, { replace: true })
-                  }}
+                  className={view === id ? 'on' : ''}
+                  aria-label={label}
+                  onClick={() => setView(id)}
                 >
-                  All
+                  <Icon name={icon} />
                 </button>
-                {tagUniverse.map(([tag, count]) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    className={tagFilter === tag ? 'on' : ''}
-                    onClick={() => {
-                      const p = new URLSearchParams(params)
-                      p.set('bucket', 'tags')
-                      p.set('tag', tag)
-                      setParams(p, { replace: true })
-                    }}
-                  >
-                    {tag} <em>{count}</em>
-                  </button>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
-
-        {bucket === 'all' && !q.trim() && pinnedNotes.length > 0 && (
-          <section className="ns-panel" aria-label="Pinned">
-            <header className="ns-panel-head">
-              <h2>Pinned</h2>
-            </header>
-            <ul className={`ns-notes ns-notes--${view}`}>
-              {pinnedNotes.map((n) => (
-                <NoteCard
-                  key={`pin-${n.id}`}
-                  note={n}
-                  view={view}
-                  selected={selected.has(n.id)}
-                  selectMode={selectMode}
-                  onToggleSelect={() => toggleSelect(n.id)}
-                  onStar={() => void toggleStar(n.id)}
-                  onPin={() => void togglePin(n.id)}
-                  onDuplicate={() =>
-                    void duplicateNote(n.id).then((copy) => {
-                      showToast('Duplicated')
-                      navigate(openNoteHref(copy))
-                    })
-                  }
-                />
               ))}
-            </ul>
-          </section>
-        )}
-
-        {bucket === 'all' && !q.trim() && revisionDue.length > 0 && (
-          <section className="ns-panel ns-panel--rev" aria-label="Revision due">
-            <header className="ns-panel-head">
-              <h2>Revision due</h2>
-              <button
-                type="button"
-                className="ns-text-btn"
-                onClick={() => setBucket('revision')}
+            </div>
+          </div>
+          <div className="ns-list-filters">
+            <div className="ns-chip-row">
+              {(
+                [
+                  ['all', 'All'],
+                  ['ink', 'With Ink'],
+                  ['templates', 'Templates'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={listFilter === id ? 'on' : ''}
+                  onClick={() => setListFilter(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <label className="ns-sort">
+              <Icon name="sort" />
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value as NotesStudioSort)}
+                aria-label="Sort notes"
               >
-                See all
-              </button>
-            </header>
-            <ul className="ns-rev-list">
-              {revisionDue.map((n) => (
-                <li key={n.id}>
-                  <span className="ns-rev-dot" aria-hidden />
-                  <div>
-                    <Link to={openNoteHref(n)}>{noteTitle(n)}</Link>
-                    <p>Due {n.revision?.due}</p>
-                  </div>
-                  <Link to={openNoteHref(n)} className="ns-revise">
-                    Revise
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+                <option value="edited">Edited</option>
+                <option value="created">Created</option>
+                <option value="alpha">Title</option>
+              </select>
+            </label>
+          </div>
+        </div>
 
-        <section className="ns-panel" aria-label="Notes">
-          <header className="ns-panel-head">
-            <h2>
-              {bucket === 'all'
-                ? 'Recent notes'
-                : railItems.find((r) => r.id === bucket)?.label || 'Notes'}
-            </h2>
-            <span className="ns-count">{listed.length}</span>
-          </header>
+        <div className={`ns-list-scroll ns-notes--${view}`}>
           {!ready ? (
-            <p className="ns-empty">Loading notes…</p>
+            <p className="ns-muted ns-pad">Loading notes…</p>
           ) : listed.length === 0 ? (
             <div className="ns-empty-block">
-              <p className="ns-empty">No notes here yet.</p>
+              <p>No notes here yet, {name}.</p>
               <button
                 type="button"
-                className="btn primary"
+                className="ns-new-btn"
                 onClick={() => void create('blank')}
               >
                 Create your first note
               </button>
             </div>
           ) : (
-            <ul className={`ns-notes ns-notes--${view}`}>
-              {listed.map((n) => (
-                <NoteCard
+            <>
+              {pinnedInList.length > 0 && (
+                <>
+                  <span className="ns-section-label ns-list-group">Pinned</span>
+                  {pinnedInList.map((n) => (
+                    <NoteListCard
+                      key={`pin-${n.id}`}
+                      note={n}
+                      active={noteId === n.id}
+                      view={view}
+                      onOpen={() => openNote(n)}
+                      onStar={() => void toggleStar(n.id)}
+                      onPin={() => void togglePin(n.id)}
+                      onTrash={
+                        bucket === 'trash'
+                          ? () =>
+                              void restoreNote(n.id).then(() =>
+                                showToast('Restored'),
+                              )
+                          : () =>
+                              void trashNote(n.id).then(() =>
+                                showToast('Moved to trash'),
+                              )
+                      }
+                      onDuplicate={() =>
+                        void duplicateNote(n.id).then((copy) => {
+                          showToast('Duplicated')
+                          openNote(copy)
+                        })
+                      }
+                      trashMode={bucket === 'trash'}
+                    />
+                  ))}
+                </>
+              )}
+              <span className="ns-section-label ns-list-group">
+                {pinnedInList.length ? 'Today & this week' : 'Notes'}
+              </span>
+              {unpinnedInList.map((n) => (
+                <NoteListCard
                   key={n.id}
                   note={n}
+                  active={noteId === n.id}
                   view={view}
-                  selected={selected.has(n.id)}
-                  selectMode={selectMode || selected.size > 0}
-                  onToggleSelect={() => toggleSelect(n.id)}
+                  onOpen={() => openNote(n)}
                   onStar={() => void toggleStar(n.id)}
                   onPin={() => void togglePin(n.id)}
+                  onTrash={
+                    bucket === 'trash'
+                      ? () =>
+                          void restoreNote(n.id).then(() =>
+                            showToast('Restored'),
+                          )
+                      : () =>
+                          void trashNote(n.id).then(() =>
+                            showToast('Moved to trash'),
+                          )
+                  }
                   onDuplicate={() =>
                     void duplicateNote(n.id).then((copy) => {
                       showToast('Duplicated')
-                      navigate(openNoteHref(copy))
+                      openNote(copy)
                     })
                   }
-                  onRestore={
-                    bucket === 'trash'
-                      ? () => void restoreNote(n.id).then(() => showToast('Restored'))
-                      : undefined
-                  }
+                  trashMode={bucket === 'trash'}
                 />
               ))}
-            </ul>
-          )}
-        </section>
-
-        {bucket === 'all' && notebooks.length > 0 && (
-          <section className="ns-panel" aria-label="Collections">
-            <header className="ns-panel-head">
-              <h2>Collections</h2>
-              <button
-                type="button"
-                className="ns-text-btn"
-                onClick={() => setBucket('notebooks')}
-              >
-                Manage
-              </button>
-            </header>
-            <div className="ns-collections">
-              {notebooks.slice(0, 6).map((nb) => (
-                <button
-                  key={nb.id}
-                  type="button"
-                  className="ns-collection"
-                  style={
-                    {
-                      ['--ns-nb' as string]: notebookColor(nb.color),
-                    } as CSSProperties
-                  }
-                  onClick={() => {
-                    const p = new URLSearchParams(params)
-                    p.set('bucket', 'notebooks')
-                    p.set('notebook', nb.id)
-                    setParams(p, { replace: true })
-                  }}
-                >
-                  <strong>{nb.title}</strong>
-                  <span>
-                    {
-                      notes.filter(
-                        (n) =>
-                          n.notebookId === nb.id &&
-                          !n.trashedAt &&
-                          !n.archived,
-                      ).length
-                    }
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-      </div>
-
-      {selectedIds.length > 0 && (
-        <div className="ns-bulk" role="toolbar" aria-label="Bulk actions">
-          <span>{selectedIds.length} selected</span>
-          {bucket === 'trash' ? (
-            <button type="button" onClick={() => void runBulk('restore')}>
-              Restore
-            </button>
-          ) : (
-            <>
-              <button type="button" onClick={() => void runBulk('star')}>
-                Star
-              </button>
-              <button type="button" onClick={() => void runBulk('archive')}>
-                Archive
-              </button>
-              <button type="button" onClick={() => void runBulk('trash')}>
-                Trash
-              </button>
             </>
           )}
-          <button
-            type="button"
-            className="ns-text-btn"
-            onClick={() => {
-              setSelected(new Set())
-              setSelectMode(false)
-            }}
-          >
-            Clear
-          </button>
         </div>
-      )}
+      </section>
+
+      {/* PANE 3 — Editor + Insights */}
+      <section className="ns-editor" aria-label="Note editor workspace">
+        <div className="ns-editor-bar">
+          <div className="ns-tabs-row">
+            <button
+              type="button"
+              className="ns-mobile-back ns-icon-btn"
+              aria-label="Back to list"
+              onClick={() => setMobilePane('list')}
+            >
+              <Icon name="arrow_back" />
+            </button>
+            {tabs.length === 0 ? (
+              <span className="ns-muted">No open tabs</span>
+            ) : (
+              tabs.map((t) => (
+                <div
+                  key={t.id}
+                  className={`ns-tab${noteId === t.id ? ' on' : ''}`}
+                >
+                  <button
+                    type="button"
+                    className="ns-tab-open"
+                    onClick={() => {
+                      const p = new URLSearchParams(params)
+                      p.set('note', t.id)
+                      setParams(p, { replace: true })
+                    }}
+                  >
+                    {t.title}
+                  </button>
+                  <button
+                    type="button"
+                    className="ns-tab-x"
+                    aria-label={`Close ${t.title}`}
+                    onClick={() => closeTab(t.id)}
+                  >
+                    <Icon name="close" />
+                  </button>
+                </div>
+              ))
+            )}
+            <button
+              type="button"
+              className="ns-icon-btn"
+              aria-label="New note tab"
+              onClick={() => void create('blank')}
+            >
+              <Icon name="add" />
+            </button>
+          </div>
+
+          <div className="ns-mode-toggle" role="tablist" aria-label="Editor modes">
+            {(
+              [
+                ['edit', 'Edit'],
+                ['read', 'Read'],
+                ['revise', 'Revise'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={mode === id}
+                className={mode === id ? 'on' : ''}
+                onClick={() => setMode(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="ns-editor-actions">
+            <button
+              type="button"
+              className={`ns-insights-toggle${insightsOpen ? ' on' : ''}`}
+              onClick={() => setInsightsOpen((v) => !v)}
+            >
+              <Icon name="auto_awesome" />
+              Insights
+            </button>
+            <button
+              type="button"
+              className="ns-icon-btn bordered"
+              aria-label="Share note"
+              disabled={!current}
+              onClick={() => void shareNote()}
+            >
+              <Icon name="ios_share" />
+            </button>
+            <button
+              type="button"
+              className="ns-icon-btn bordered"
+              aria-label="Note history"
+              disabled={!current}
+              onClick={() =>
+                current
+                  ? showToast(
+                      `Created ${current.createdAt.slice(0, 10)} · Edited ${current.updatedAt.slice(0, 10)}`,
+                    )
+                  : undefined
+              }
+            >
+              <Icon name="history" />
+            </button>
+          </div>
+        </div>
+
+        {mode === 'revise' && current && (
+          <div className="ns-revise-banner">
+            <span>Revision mode — grade yourself when ready.</span>
+            <button
+              type="button"
+              onClick={() => {
+                void (async () => {
+                  if (!noteId) return
+                  if (!current.revision) await scheduleNoteRevision(noteId)
+                  showToast('Open Study → Quick / Progressive to revise')
+                })()
+              }}
+            >
+              Schedule SM-2
+            </button>
+          </div>
+        )}
+
+        <div className="ns-editor-body">
+          <div className="ns-paper-stage">
+            {!noteId || !current ? (
+              <div className="ns-editor-empty">
+                <Icon name="edit_note" />
+                <h3>Pick a note to write</h3>
+                <p>
+                  Select from the list, or start a blank sheet. Your library,
+                  tags, and SM-2 queue stay on the left.
+                </p>
+                <button
+                  type="button"
+                  className="ns-new-btn"
+                  onClick={() => void create('blank')}
+                >
+                  <Icon name="edit_square" />
+                  New note
+                </button>
+              </div>
+            ) : (
+              <VideoNotesPad
+                videoId={padVideoId}
+                section={current.section || 'Notes'}
+                folderTitle="Study notes"
+                notes={padNotes}
+                ready={ready}
+                initialNoteId={noteId}
+                standalone={
+                  !current || isStandaloneNote(current) || padVideoId === STANDALONE_NOTE_VIDEO_ID
+                }
+                onEnsureLibrary={async () => ({ id: 'standalone-notes' })}
+                onAdd={(input) =>
+                  addNote({
+                    ...input,
+                    videoId: padVideoId,
+                    section: input.section || 'Notes',
+                  })
+                }
+                onUpdate={updateNote}
+                onRemove={removeNote}
+                onRecallGrade={(result) => {
+                  if (!noteId) return
+                  const qGrade =
+                    result === 'remembered' ? 1 : result === 'partial' ? 2 : 0
+                  void (async () => {
+                    const n = notes.find((x) => x.id === noteId)
+                    if (!n?.revision) await scheduleNoteRevision(noteId)
+                    await reviewNoteRevision(noteId, qGrade)
+                  })()
+                }}
+              />
+            )}
+          </div>
+
+          {insightsOpen && (
+            <aside className="ns-insights" aria-label="Study insights">
+              <div className="ns-insights-head">
+                <h3>Study Insights</h3>
+                {current?.revision ? (
+                  <span className="ns-pill">SM-2 Active</span>
+                ) : (
+                  <span className="ns-pill soft">Idle</span>
+                )}
+              </div>
+
+              <article className="ns-insight-card">
+                <h4>Key Points</h4>
+                {keyPoints.length === 0 ? (
+                  <p className="ns-muted">
+                    {summaryBlurb ||
+                      'Write a few lines — key points will appear here.'}
+                  </p>
+                ) : (
+                  <ul>
+                    {keyPoints.map((p) => (
+                      <li key={p}>{p}</li>
+                    ))}
+                  </ul>
+                )}
+              </article>
+
+              <article className="ns-insight-card">
+                <h4>Recall Queue</h4>
+                <p className="ns-muted">
+                  {current?.revision
+                    ? `Next due ${current.revision.due}`
+                    : 'Schedule this note into SM-2 when ready.'}
+                </p>
+                <div className="ns-insight-actions">
+                  <button
+                    type="button"
+                    className="ns-new-btn"
+                    disabled={!current}
+                    onClick={() => {
+                      if (!noteId) return
+                      void (async () => {
+                        if (!current?.revision) await scheduleNoteRevision(noteId)
+                        await reviewNoteRevision(noteId, 1)
+                        showToast('Marked revised (SM-2)')
+                      })()
+                    }}
+                  >
+                    <Icon name="task_alt" />
+                    Mark as Revised
+                  </button>
+                  <button
+                    type="button"
+                    className="ns-ghost-btn"
+                    disabled={!current}
+                    onClick={() => {
+                      if (!current) return
+                      void addNote({
+                        videoId: STANDALONE_NOTE_VIDEO_ID,
+                        section: 'Notes',
+                        kind: 'revision',
+                        blocks: [
+                          emptyTextBlock(
+                            buildRevisionSheet(
+                              selectionToCloze(noteTitle(current)),
+                            ),
+                          ),
+                        ],
+                      }).then((n) => {
+                        showToast('Revision sheet created')
+                        openNote(n)
+                      })
+                    }}
+                  >
+                    <Icon name="quiz" />
+                    Send to Practice Drill
+                  </button>
+                </div>
+              </article>
+
+              {(hints.length > 0 || related.length > 0) && (
+                <article className="ns-insight-card">
+                  <h4>Suggestions</h4>
+                  {hints.length > 0 ? (
+                    <ul>
+                      {hints.map((h) => (
+                        <li key={h}>{h}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {related.length > 0 && (
+                    <div className="ns-related">
+                      {related.slice(0, 4).map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          className="ns-text-btn"
+                          onClick={() => openNote(n)}
+                        >
+                          {noteTitle(n)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {current && (
+                    <button
+                      type="button"
+                      className="ns-ghost-btn"
+                      onClick={() =>
+                        void addNote({
+                          videoId: STANDALONE_NOTE_VIDEO_ID,
+                          section: 'Notes',
+                          kind: 'revision',
+                          titleOverride: `Summary · ${noteTitle(current)}`,
+                          linkedNoteIds: [current.id],
+                          blocks: [
+                            emptyTextBlock(
+                              buildSummaryStub(current, noteTitle(current)),
+                            ),
+                          ],
+                        }).then((n) => {
+                          showToast('Summary draft created')
+                          openNote(n)
+                        })
+                      }
+                    >
+                      Generate summary draft
+                    </button>
+                  )}
+                </article>
+              )}
+            </aside>
+          )}
+        </div>
+      </section>
 
       <button
         type="button"
@@ -822,113 +1126,82 @@ export function NotesPage() {
         aria-label="New note"
         onClick={() => void create('blank')}
       >
-        +
+        <Icon name="edit_square" />
       </button>
-
-      {filterSheet && (
-        <div className="ns-sheet" role="dialog" aria-label="Filters">
-          <button
-            type="button"
-            className="ns-sheet-backdrop"
-            aria-label="Close"
-            onClick={() => setFilterSheet(false)}
-          />
-          <div className="ns-sheet-panel">
-            <header>
-              <strong>Library</strong>
-              <button
-                type="button"
-                className="ns-text-btn"
-                onClick={() => setFilterSheet(false)}
-              >
-                Done
-              </button>
-            </header>
-            <ul>
-              {railItems.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    className={bucket === item.id ? 'on' : ''}
-                    onClick={() => {
-                      setBucket(item.id)
-                      setFilterSheet(false)
-                    }}
-                  >
-                    {item.label}
-                    {typeof item.count === 'number' ? (
-                      <em>{item.count}</em>
-                    ) : null}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      )}
     </div>
   )
 }
 
-function NoteCard({
+function NoteListCard({
   note,
+  active,
   view,
-  selected,
-  selectMode,
-  onToggleSelect,
+  onOpen,
   onStar,
   onPin,
+  onTrash,
   onDuplicate,
-  onRestore,
+  trashMode,
 }: {
   note: VideoNoteEntry
+  active: boolean
   view: NotesStudioView
-  selected: boolean
-  selectMode: boolean
-  onToggleSelect: () => void
+  onOpen: () => void
   onStar: () => void
   onPin: () => void
+  onTrash: () => void
   onDuplicate: () => void
-  onRestore?: () => void
+  trashMode: boolean
 }) {
-  const topics = (note.topicIds ?? [])
-    .map((id) => TOPIC_BY_ID[id]?.title || id)
-    .slice(0, 2)
+  const due = isRevisionDue(note)
+  const words = wordCount(note)
+  const isYt = !isStandaloneNote(note)
 
   return (
-    <li
-      className={`ns-card${selected ? ' selected' : ''}${note.pinned ? ' pinned' : ''}`}
+    <article
+      className={`ns-note-card${active ? ' on' : ''}${note.pinned ? ' pinned' : ''}${view === 'compact' ? ' compact' : ''}`}
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onOpen()
+        }
+      }}
     >
-      {selectMode && (
-        <label className="ns-check">
-          <input
-            type="checkbox"
-            checked={selected}
-            onChange={onToggleSelect}
-          />
-          <span className="sr-only">Select {noteTitle(note)}</span>
-        </label>
-      )}
-      <Link to={openNoteHref(note)} className="ns-card-body">
-        <div className="ns-card-top">
-          <strong>{noteTitle(note)}</strong>
-          {note.starred ? (
-            <span className="ns-star" aria-label="Starred">
-              ★
-            </span>
-          ) : null}
-        </div>
-        {view !== 'compact' && (
-          <p className="ns-card-preview">{notePreview(note)}</p>
+      <header>
+        <h3>{noteTitle(note)}</h3>
+        {note.pinned ? (
+          <Icon name="push_pin" />
+        ) : due ? (
+          <Icon name="psychology" />
+        ) : isYt ? (
+          <Icon name="smart_display" />
+        ) : note.starred ? (
+          <Icon name="star" />
+        ) : (
+          <Icon name="draw" />
         )}
-        <p className="ns-card-meta">
-          {NOTE_KIND_LABELS[note.kind ?? 'blank']}
-          {topics.length ? ` · ${topics.join(', ')}` : ''}
-          {' · '}
-          {relativeTime(note.updatedAt)}
-        </p>
-      </Link>
-      <div className="ns-card-actions">
+      </header>
+      {view !== 'compact' && <p>{notePreview(note)}</p>}
+      <footer>
+        <span>
+          {relativeTime(note.updatedAt)} · {words}w
+        </span>
+        <span className={`ns-badge${due ? ' due' : ''}`}>
+          {due
+            ? 'Recall due'
+            : isYt
+              ? 'Video Note'
+              : NOTE_KIND_LABELS[note.kind ?? 'blank']}
+        </span>
+      </footer>
+      <div
+        className="ns-note-card-actions"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
         <button type="button" title="Star" onClick={onStar}>
           {note.starred ? '★' : '☆'}
         </button>
@@ -938,12 +1211,10 @@ function NoteCard({
         <button type="button" title="Duplicate" onClick={onDuplicate}>
           Dup
         </button>
-        {onRestore ? (
-          <button type="button" title="Restore" onClick={onRestore}>
-            Restore
-          </button>
-        ) : null}
+        <button type="button" title={trashMode ? 'Restore' : 'Trash'} onClick={onTrash}>
+          {trashMode ? 'Restore' : 'Trash'}
+        </button>
       </div>
-    </li>
+    </article>
   )
 }

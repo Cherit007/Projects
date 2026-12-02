@@ -453,25 +453,28 @@ export function VideoNotesPad({
     setHydrated(true)
   }, [videoId, timestampSec, defaultTopicIds, initialNoteId])
 
-  // After notes load, open deep-linked / newest note
+  // Deep-link: open the requested note once (do not re-load on every blocks change)
   useEffect(() => {
-    if (!hydrated || !ready) return
-    if (initialNoteId) {
-      const hit = notes.find((n) => n.id === initialNoteId)
-      if (hit) loadNote(hit, { silent: true })
-      return
-    }
+    if (!hydrated || !ready || !initialNoteId) return
+    const hit = notes.find((n) => n.id === initialNoteId)
+    if (!hit) return
+    if (editingId === hit.id) return
+    loadNote(hit, { silent: true })
+  }, [hydrated, ready, initialNoteId, notes, editingId, loadNote])
+
+  // No deep-link: open newest note when the pad is still empty
+  useEffect(() => {
+    if (!hydrated || !ready || initialNoteId) return
     if (editingId || blocksHaveContent(blocks)) return
     if (videoNotes[0]) loadNote(videoNotes[0], { silent: true })
   }, [
     hydrated,
     ready,
+    initialNoteId,
     videoNotes,
     editingId,
     blocks,
     loadNote,
-    initialNoteId,
-    notes,
   ])
 
   // Persist working draft (incl. last caret)

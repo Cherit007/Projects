@@ -110,19 +110,26 @@ export function NotesWorkspacePage() {
 
   useEffect(() => {
     document.title = current ? `${noteTitle(current)} · Notes` : 'Notes'
-    if (noteId) void markViewed(noteId)
-  }, [noteId, markViewed, current])
+  }, [current])
+
+  useEffect(() => {
+    if (!noteId) return
+    void markViewed(noteId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- markViewed would loop via notes updates
+  }, [noteId])
 
   useEffect(() => {
     if (!current) return
+    const id = current.id
+    const title = noteTitle(current)
     setTabs((prev) => {
-      const title = noteTitle(current)
-      const without = prev.filter((t) => t.id !== current.id)
-      const next = [{ id: current.id, title }, ...without].slice(0, MAX_TABS)
+      if (prev[0]?.id === id && prev[0]?.title === title) return prev
+      const without = prev.filter((t) => t.id !== id)
+      const next = [{ id, title }, ...without].slice(0, MAX_TABS)
       saveTabs(next)
       return next
     })
-  }, [current])
+  }, [current?.id, current?.updatedAt, current?.titleOverride, current?.body])
 
   // Sync document mode → pad reader / recall
   useEffect(() => {

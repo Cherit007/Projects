@@ -121,9 +121,12 @@ export function useVideoNotes() {
   )
 
   const createFromTemplate = useCallback(
-    async (kind: NoteKind, opts?: { topicIds?: string[]; section?: string }) => {
+    async (
+      kind: NoteKind,
+      opts?: { topicIds?: string[]; section?: string; notebookId?: string },
+    ) => {
       const tpl = templateForKind(kind)
-      const body = tpl.body.trim()
+      const body = tpl.body.trim() || (kind === 'blank' ? '# Untitled\n\n' : '')
       const blocks = body ? [emptyTextBlock(body)] : emptyDraftBlocks()
       return addNote({
         videoId: STANDALONE_NOTE_VIDEO_ID,
@@ -131,6 +134,7 @@ export function useVideoNotes() {
         blocks,
         kind,
         topicIds: opts?.topicIds,
+        notebookId: opts?.notebookId,
       })
     },
     [addNote],
