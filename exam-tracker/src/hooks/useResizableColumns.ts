@@ -12,15 +12,17 @@ type Options = {
   /** localStorage key */
   storageKey: string
   /**
-   * Breakpoints as % from the left edge of the container.
+   * Breakpoints as % from the left/top edge of the container.
    * Length = number of resizable boundaries (panes - 1).
    * Example Notes defaults: [16, 40] → 16% | 24% | rest
    */
   defaults: ColumnBreaks
-  /** Min width % for each pane (including the last flex pane) */
+  /** Min size % for each pane (including the last flex pane) */
   mins: number[]
-  /** Soft max width % for each pane except last (optional) */
+  /** Soft max size % for each pane except last (optional) */
   maxs?: number[]
+  /** Drag axis — `x` for side-by-side columns, `y` for stacked rows */
+  axis?: 'x' | 'y'
 }
 
 function clamp(n: number, lo: number, hi: number) {
@@ -73,7 +75,7 @@ function sanitize(
 }
 
 /**
- * Draggable column boundaries as % of container width.
+ * Draggable pane boundaries as % of container width (`x`) or height (`y`).
  * Sets CSS vars `--pane-0` … on the container style.
  */
 export function useResizableColumns({
@@ -81,14 +83,17 @@ export function useResizableColumns({
   defaults,
   mins,
   maxs,
+  axis = 'x',
 }: Options) {
   const containerRef = useRef<HTMLElement | null>(null)
   const minsRef = useRef(mins)
   const maxsRef = useRef(maxs)
   const defaultsRef = useRef(defaults)
+  const axisRef = useRef(axis)
   minsRef.current = mins
   maxsRef.current = maxs
   defaultsRef.current = defaults
+  axisRef.current = axis
 
   const [breaks, setBreaks] = useState<ColumnBreaks>(() =>
     sanitize(loadBreaks(storageKey, defaults), mins, maxs),
@@ -99,9 +104,9 @@ export function useResizableColumns({
   const [activeHandle, setActiveHandle] = useState<number | null>(null)
   const dragRef = useRef<{
     index: number
-    startX: number
+    startPos: number
     startBreaks: ColumnBreaks
-    width: number
+    size: number
   } | null>(null)
 
   useEffect(() => {
@@ -115,12 +120,13 @@ export function useResizableColumns({
   const onPointerMove = useRef((e: PointerEvent | MouseEvent) => {
     const drag = dragRef.current
     if (!drag) return
-    const dx = e.clientX - drag.startX
-    const dPct = (dx / drag.width) * 100
+    const pos = axisRef.current === 'y' ? e.clientY : e.clientX
+    const delta = pos - drag.startPos
+    const dPct = (delta / drag.size) * 100
     const next = [...drag.startBreaks]
     const i = drag.index
     next[i] = drag.startBreaks[i]! + dPct
-    // Keep the following pane’s width when moving an earlier break
+    // Keep the following pane’s size when moving an earlier break
     if (i < drag.startBreaks.length - 1) {
       const followingWidth = drag.startBreaks[i + 1]! - drag.startBreaks[i]!
       next[i + 1] = next[i]! + followingWidth
@@ -141,20 +147,22 @@ export function useResizableColumns({
     document.removeEventListener('pointercancel', endDrag, true)
   }).current
 
-  const startResize = useCallback((index: number, clientX: number) => {
+  const startResize = useCallback((index: number, clientPos: number) => {
     const el = containerRef.current
     if (!el) return
-    const width = el.getBoundingClientRect().width
-    if (width < 80) return
+    const rect = el.getBoundingClientRect()
+    const size = axisRef.current === 'y' ? rect.height : rect.width
+    if (size < 80) return
     if (dragRef.current) return
     dragRef.current = {
       index,
-      startX: clientX,
+      startPos: clientPos,
       startBreaks: [...breaksRef.current],
-      width,
+      size,
     }
     setActiveHandle(index)
-    document.body.style.cursor = 'col-resize'
+    document.body.style.cursor =
+      axisRef.current === 'y' ? 'row-resize' : 'col-resize'
     document.body.style.userSelect = 'none'
     document.addEventListener('pointermove', onPointerMove, true)
     document.addEventListener('mousemove', onPointerMove as EventListener, true)

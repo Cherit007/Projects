@@ -5,8 +5,11 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
+  type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
+
+const NOTE_IMAGE_DRAG_MIME = 'application/x-exampulse-note-image'
 import { TOPICS } from '../data/topics'
 import {
   NOTE_FONT_PRESETS,
@@ -128,6 +131,8 @@ type Props = {
   initialNoteId?: string | null
   /** Hide YouTube-specific chrome when editing standalone notes. */
   standalone?: boolean
+  /** Nest inside Notes Studio / YouTube split (inherit pane height). */
+  embedded?: boolean
   /** Recall Studio grades → spaced revision on the open note. */
   onRecallGrade?: (
     result: 'remembered' | 'partial' | 'forgot',
@@ -174,6 +179,7 @@ export function VideoNotesPad({
   defaultTopicIds,
   initialNoteId = null,
   standalone = false,
+  embedded = false,
   onRecallGrade,
   onEnsureLibrary,
   onAdd,
@@ -243,6 +249,8 @@ export function VideoNotesPad({
   const [searchQuery, setSearchQuery] = useState('')
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [styleOpen, setStyleOpen] = useState(false)
+  const [dropActive, setDropActive] = useState(false)
+  const dragDepth = useRef(0)
   const fileRef = useRef<HTMLInputElement>(null)
   const editorRefs = useRef<Map<string, NoteRichEditorHandle>>(new Map())
   const paperRef = useRef<HTMLDivElement>(null)
@@ -692,6 +700,142 @@ export function VideoNotesPad({
     if (handle) handle.setMarkdown(next, { caretEnd: true })
     else setText(id, next)
     flash('Auto-formatted')
+  }
+
+  /** Put the caret under the pointer so drop/paste lands at the pointed cursor. */
+  const placeCaretAtPoint = (clientX: number, clientY: number) => {
+    const doc = document as Document & {
+      caretRangeFromPoint?: (x: number, y: number) => Range | null
+      caretPositionFromPoint?: (
+        x: number,
+        y: number,
+      ) => { offsetNode: Node; offset: number } | null
+    }
+    let range: Range | null = null
+    if (typeof doc.caretRangeFromPoint === 'function') {
+      range = doc.caretRangeFromPoint(clientX, clientY)
+    } else if (typeof doc.caretPositionFromPoint === 'function') {
+      const pos = doc.caretPositionFromPoint(clientX, clientY)
+      if (pos) {
+        range = document.createRange()
+        try {
+          range.setStart(pos.offsetNode, pos.offset)
+          range.collapse(true)
+        } catch {
+          range = null
+        }
+      }
+    }
+    if (!range) return
+    const node = range.startContainer
+    const el = (
+      node.nodeType === Node.ELEMENT_NODE
+        ? (node as Element)
+        : node.parentElement
+    ) as HTMLElement | null
+    const editable = el?.closest(
+      '[contenteditable="true"]',
+    ) as HTMLElement | null
+    if (!editable) return
+    for (const [id, handle] of editorRefs.current) {
+      if (handle.el() !== editable) continue
+      editable.focus()
+      const sel = window.getSelection()
+      sel?.removeAllRanges()
+      sel?.addRange(range)
+      setActiveTextId(id)
+      return
+    }
+  }
+
+  const relocateImageBlock = (
+    imageBlockId: string,
+    target?: {
+      textBlockId: string | null
+      caret: number | null
+      split: { before: string; after: string } | null
+    },
+  ) => {
+    const where = target ?? resolvePasteTarget()
+    // Truncate live editor before React state update (same as addFiles)
+    if (where.split && where.textBlockId && where.split.before.trim()) {
+      editorRefs.current
+        .get(where.textBlockId)
+        ?.setMarkdown(where.split.before)
+    }
+    setBlocks((prev) => {
+      const img = prev.find(
+        (b) => b.id === imageBlockId && b.type === 'image',
+      )
+      if (!img || img.type !== 'image') return prev
+      const without = prev.filter((b) => b.id !== imageBlockId)
+      const result = insertImageAfterText(
+        without,
+        where.textBlockId,
+        [img.image],
+        where.caret,
+        where.split,
+      )
+      setFocusTextId(result.focusTextId)
+      setActiveTextId(result.focusTextId)
+      return result.blocks
+    })
+    flash('Image moved')
+  }
+
+  const dragHasImages = (dt: DataTransfer | null) => {
+    if (!dt) return false
+    const types = Array.from(dt.types || [])
+    if (types.includes(NOTE_IMAGE_DRAG_MIME)) return true
+    if (types.includes('Files')) {
+      // During dragover, files list may be empty — still allow
+      return true
+    }
+    return false
+  }
+
+  const onDragEnter = (e: ReactDragEvent) => {
+    if (readerMode || !dragHasImages(e.dataTransfer)) return
+    e.preventDefault()
+    dragDepth.current += 1
+    setDropActive(true)
+  }
+
+  const onDragOver = (e: ReactDragEvent) => {
+    if (readerMode || !dragHasImages(e.dataTransfer)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = Array.from(e.dataTransfer.types || []).includes(
+      NOTE_IMAGE_DRAG_MIME,
+    )
+      ? 'move'
+      : 'copy'
+  }
+
+  const onDragLeave = (_e: ReactDragEvent) => {
+    if (readerMode) return
+    dragDepth.current = Math.max(0, dragDepth.current - 1)
+    if (dragDepth.current === 0) setDropActive(false)
+  }
+
+  const onDrop = (e: ReactDragEvent) => {
+    if (readerMode) return
+    if (!dragHasImages(e.dataTransfer)) return
+    e.preventDefault()
+    e.stopPropagation()
+    dragDepth.current = 0
+    setDropActive(false)
+    placeCaretAtPoint(e.clientX, e.clientY)
+    const moveId = e.dataTransfer.getData(NOTE_IMAGE_DRAG_MIME)
+    const where = resolvePasteTarget()
+    if (moveId) {
+      if (moveId === where.textBlockId) return
+      relocateImageBlock(moveId, where)
+      return
+    }
+    const files = e.dataTransfer.files
+    if (files?.length) {
+      void addFiles(files, where)
+    }
   }
 
   const onPaste = (e: ClipboardEvent) => {
@@ -1556,13 +1700,19 @@ export function VideoNotesPad({
     <div
       className={`an-pad an-font-${fontPreset} an-paper-${paperTheme}${
         focusMode ? ' an-pad-focus' : ''
-      }${readerMode ? ' an-pad-reader' : ''}`}
+      }${readerMode ? ' an-pad-reader' : ''}${
+        embedded ? ' an-pad-embedded' : ''
+      }${dropActive ? ' is-drop-target' : ''}`}
       style={{
         ['--an-type-scale' as string]: String(
           readerMode ? Math.max(typeScale, 1.15) : typeScale,
         ),
       }}
       onPaste={readerMode ? undefined : onPaste}
+      onDragEnter={readerMode ? undefined : onDragEnter}
+      onDragOver={readerMode ? undefined : onDragOver}
+      onDragLeave={readerMode ? undefined : onDragLeave}
+      onDrop={readerMode ? undefined : onDrop}
     >
       <header className="an-pad-top">
         <button
@@ -1948,6 +2098,37 @@ export function VideoNotesPad({
                     key={b.id}
                     className="an-pad-shot"
                     data-block-id={b.id}
+                    draggable={!readerMode}
+                    onDragStart={(e) => {
+                      if (readerMode) {
+                        e.preventDefault()
+                        return
+                      }
+                      const t = e.target as HTMLElement
+                      // Don't steal ink-tool clicks or active draw gestures
+                      if (
+                        t.closest(
+                          '.an-shot-ink-tools, .an-pad-shot-x, button, a',
+                        ) ||
+                        t.closest(
+                          '.an-shot-ink.tool-arrow, .an-shot-ink.tool-underline',
+                        )
+                      ) {
+                        e.preventDefault()
+                        return
+                      }
+                      e.dataTransfer.setData(NOTE_IMAGE_DRAG_MIME, b.id)
+                      e.dataTransfer.effectAllowed = 'move'
+                      try {
+                        e.dataTransfer.setData('text/plain', b.id)
+                      } catch {
+                        /* ignore */
+                      }
+                    }}
+                    onDragEnd={() => {
+                      dragDepth.current = 0
+                      setDropActive(false)
+                    }}
                   >
                     <NoteShotInk
                       image={b.image}

@@ -985,6 +985,7 @@ export function NotesPage() {
                 notes={padNotes}
                 ready={ready}
                 initialNoteId={noteId}
+                embedded
                 standalone={
                   !current || isStandaloneNote(current) || padVideoId === STANDALONE_NOTE_VIDEO_ID
                 }
