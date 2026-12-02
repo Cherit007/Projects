@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { PaneResizeHandle } from '../components/PaneResizeHandle'
 import { VideoNotesPad } from '../components/VideoNotesPad'
 import { useAuth } from '../auth/AuthContext'
 import { useNotebooks } from '../hooks/useNotebooks'
+import { useResizableColumns } from '../hooks/useResizableColumns'
 import { useVideoNotes } from '../hooks/useVideoNotes'
 import {
   filterNotes,
@@ -180,6 +182,12 @@ export function NotesPage() {
   const [mode, setMode] = useState<DocMode>('edit')
   const [insightsOpen, setInsightsOpen] = useState(true)
   const [tabs, setTabs] = useState<NoteTab[]>(() => loadTabs())
+  const cols = useResizableColumns({
+    storageKey: 'exampulse-ns-cols-v1',
+    defaults: [16, 40],
+    mins: [12, 16, 28],
+    maxs: [28, 42],
+  })
 
   const bucket = bucketFromParam(params.get('bucket'))
   const tagFilter = params.get('tag') || 'all'
@@ -451,9 +459,13 @@ export function NotesPage() {
 
   return (
     <div
-      className={`ns-root ns-studio${insightsOpen ? '' : ' ns-studio--insights-off'}${
+      ref={(node) => {
+        cols.containerRef.current = node
+      }}
+      className={`ns-root ns-studio ns-studio--resizable${insightsOpen ? '' : ' ns-studio--insights-off'}${
         noteId ? ' has-note' : ''
-      } mobile-${mobilePane}`}
+      }${cols.isResizing ? ' is-resizing' : ''} mobile-${mobilePane}`}
+      style={cols.style}
     >
       {/* PANE 1 — Library */}
       <aside className="ns-library" aria-label="Library views">
@@ -649,6 +661,14 @@ export function NotesPage() {
         )}
       </aside>
 
+      <PaneResizeHandle
+        index={0}
+        active={cols.activeHandle === 0}
+        label="Resize library and note list"
+        onResizeStart={cols.startResize}
+        onReset={cols.reset}
+      />
+
       {/* PANE 2 — Note list */}
       <section className="ns-list" aria-label="Note list">
         <div className="ns-list-head">
@@ -802,6 +822,14 @@ export function NotesPage() {
           )}
         </div>
       </section>
+
+      <PaneResizeHandle
+        index={1}
+        active={cols.activeHandle === 1}
+        label="Resize note list and editor"
+        onResizeStart={cols.startResize}
+        onReset={cols.reset}
+      />
 
       {/* PANE 3 — Editor + Insights */}
       <section className="ns-editor" aria-label="Note editor workspace">

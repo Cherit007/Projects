@@ -4583,6 +4583,17 @@ strong {
   animation: yt-rise 0.35s ease both;
 }
 
+.yt-theater:not(.yt-theater--split) {
+  grid-template-columns: 1fr;
+}
+
+.yt-theater-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+  gap: 1.1rem;
+  min-width: 0;
+}
+
 /* ExamPulse mock — library head + 7/5 split watch */
 .yt-studio.yt-library {
   margin: 0;
@@ -4704,6 +4715,27 @@ strong {
   padding: 1rem;
 }
 
+.yt-theater--split.yt-theater--resizable {
+  grid-template-columns:
+    minmax(0, var(--pane-0, 58.333%))
+    12px
+    minmax(16rem, 1fr);
+  gap: 0;
+  column-gap: 0;
+}
+
+.yt-theater--split.yt-theater--resizable:not(.is-resizing) {
+  transition: grid-template-columns 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.yt-theater--split.yt-theater--resizable > .yt-split-watch {
+  padding-right: 0.55rem;
+}
+
+.yt-theater--split.yt-theater--resizable > .yt-split-pad {
+  margin-left: 0.55rem;
+}
+
 .yt-split-watch {
   min-width: 0;
   display: grid;
@@ -4815,6 +4847,14 @@ strong {
 @media (max-width: 1100px) {
   .yt-theater--split {
     grid-template-columns: 1fr;
+  }
+
+  .yt-theater--split.yt-theater--resizable {
+    grid-template-columns: 1fr !important;
+  }
+
+  .yt-theater--split > .pane-resize {
+    display: none !important;
   }
 
   .yt-split-pad {
@@ -14154,6 +14194,82 @@ html.np-mode-revise mark.an-ed-mark {
   background: var(--ns-bg);
 }
 
+.ns-studio--resizable {
+  grid-template-columns:
+    minmax(12rem, var(--pane-0, 16%))
+    12px
+    minmax(14rem, var(--pane-1, 24%))
+    12px
+    minmax(0, 1fr);
+}
+
+.ns-studio--resizable:not(.is-resizing) {
+  transition: grid-template-columns 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Invisible / hover-reveal column drag handles */
+.pane-resize {
+  position: relative;
+  z-index: 8;
+  width: 100%;
+  min-width: 12px;
+  height: 100%;
+  min-height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.pane-resize::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%) scaleX(0.5);
+  border-radius: 999px;
+  background: transparent;
+  transition:
+    background-color 160ms cubic-bezier(0.2, 0, 0, 1),
+    transform 160ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.pane-resize:hover::before,
+.pane-resize:focus-visible::before,
+.pane-resize.is-active::before {
+  background: color-mix(in srgb, #1f4d3a 55%, transparent);
+  transform: translateX(-50%) scaleX(1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, #1f4d3a 12%, transparent);
+}
+
+.pane-resize:focus-visible {
+  outline: none;
+}
+
+.ns-studio.is-resizing,
+.yt-theater.is-resizing {
+  cursor: col-resize;
+}
+
+.ns-studio.is-resizing *,
+.yt-theater.is-resizing * {
+  cursor: col-resize !important;
+}
+
+/* Keep drag alive over the YouTube iframe */
+.yt-theater.is-resizing .yt-player-host,
+.yt-theater.is-resizing .yt-player-host iframe,
+.yt-theater.is-resizing .yt-stage {
+  pointer-events: none !important;
+}
+
 .ns-studio .material-symbols-outlined.ns-icon {
   font-family: 'Material Symbols Outlined', sans-serif;
   font-weight: normal;
@@ -14999,8 +15115,13 @@ html.np-mode-revise mark.an-ed-mark {
 }
 
 @media (max-width: 1100px) {
-  .ns-studio {
-    grid-template-columns: minmax(12rem, 28%) minmax(0, 1fr);
+  .ns-studio,
+  .ns-studio--resizable {
+    grid-template-columns: minmax(12rem, 28%) minmax(0, 1fr) !important;
+  }
+
+  .ns-studio--resizable > .pane-resize {
+    display: none !important;
   }
 
   .ns-editor {

@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ExternalProgressLog } from '../components/ExternalProgressLog'
+import { PaneResizeHandle } from '../components/PaneResizeHandle'
 import { TopicPicker } from '../components/TopicPicker'
 import { VideoNotebook } from '../components/VideoNotebook'
 import { VideoNotes } from '../components/VideoNotes'
 import { VideoNotesPad } from '../components/VideoNotesPad'
 import { YouTubeProgressPlayer } from '../components/YouTubeProgressPlayer'
+import { useResizableColumns } from '../hooks/useResizableColumns'
 import { TOPICS } from '../data/topics'
 import { useProgress } from '../hooks/useProgress'
 import { useVideoNotes } from '../hooks/useVideoNotes'
@@ -140,6 +142,12 @@ export function VideosPage() {
     null,
   )
   const pauseNonce = useRef(0)
+  const splitCols = useResizableColumns({
+    storageKey: 'exampulse-yt-split-cols-v1',
+    defaults: [58.333],
+    mins: [38, 26],
+    maxs: [74],
+  })
   const titleTouched = useRef(false)
   const activeRef = useRef<VideoEntry | null>(null)
   const watchRef = useRef<HTMLElement | null>(null)
@@ -1396,12 +1404,20 @@ export function VideosPage() {
 
       {active && active.videoId && (
         <section
-          ref={watchRef}
-          className={`yt-theater${splitNotes ? ' yt-theater--split' : ''}`}
+          ref={(node) => {
+            watchRef.current = node
+            if (splitNotes) {
+              splitCols.containerRef.current = node
+            }
+          }}
+          className={`yt-theater${splitNotes ? ' yt-theater--split yt-theater--resizable' : ''}${
+            splitNotes && splitCols.isResizing ? ' is-resizing' : ''
+          }`}
+          style={splitNotes ? splitCols.style : undefined}
           aria-label="Now watching"
           tabIndex={-1}
         >
-          <div className={splitNotes ? 'yt-split-watch' : undefined}>
+          <div className={splitNotes ? 'yt-split-watch' : 'yt-theater-stack'}>
           <div className="yt-theater-main">
             <div className="yt-stage">
               {showEmbed ? (
@@ -1778,6 +1794,16 @@ export function VideosPage() {
             </div>
           </aside>
           </div>
+
+          {splitNotes ? (
+            <PaneResizeHandle
+              index={0}
+              active={splitCols.activeHandle === 0}
+              label="Resize player and notes"
+              onResizeStart={splitCols.startResize}
+              onReset={splitCols.reset}
+            />
+          ) : null}
 
           {splitNotes && active.videoId ? (
             <aside
