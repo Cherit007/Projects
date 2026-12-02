@@ -336,6 +336,14 @@ export function VideosPage() {
   }, [filtered])
 
   const active = videoLibrary.find((v) => v.id === activeId) ?? null
+
+  useEffect(() => {
+    const on = Boolean(active && splitNotes)
+    document.documentElement.classList.toggle('yt-split-watching', on)
+    return () => {
+      document.documentElement.classList.remove('yt-split-watching')
+    }
+  }, [active, splitNotes])
   activeRef.current = active
   const showEmbed =
     !!active?.videoId && (!preferExternal || forceEmbedId === active.id)
@@ -1544,6 +1552,15 @@ export function VideosPage() {
               <div className="yt-now-title-row">
                 <h2>{active.title}</h2>
                 <div className="yt-watch-actions">
+                  <button
+                    type="button"
+                    className={`yt-action${splitNotes ? ' solid' : ''}`}
+                    aria-pressed={splitNotes}
+                    onClick={() => toggleSplitNotes(!splitNotes)}
+                    title="Watch with live note pad beside the player"
+                  >
+                    {splitNotes ? 'Exit split' : 'Split notes'}
+                  </button>
                   <a
                     className="yt-action"
                     href={youtubeWatchUrl(active.videoId, {
@@ -1849,6 +1866,20 @@ export function VideosPage() {
                   >
                     Pop out
                   </button>
+                  <button
+                    type="button"
+                    className="yt-ghost-btn"
+                    onClick={() => toggleSplitNotes(false)}
+                  >
+                    Exit split
+                  </button>
+                  <button
+                    type="button"
+                    className="yt-ghost-btn"
+                    onClick={() => setActiveId(null)}
+                  >
+                    Close
+                  </button>
                 </div>
               </div>
               <div className="yt-split-pad-body">
@@ -1860,6 +1891,7 @@ export function VideosPage() {
                   ready={notesReady}
                   libraryVideoId={active.id}
                   defaultTopicIds={active.topicIds}
+                  embedded
                   onEnsureLibrary={async () => ({ id: active.id })}
                   onAdd={(input) =>
                     addNote({
@@ -1874,19 +1906,6 @@ export function VideosPage() {
                   onUpdate={updateNote}
                   onRemove={removeNote}
                 />
-              </div>
-              <div className="yt-split-pad-foot">
-                <Link
-                  className="yt-ghost-btn"
-                  to={`/youtube/notes?section=${encodeURIComponent(
-                    canonicalizeVideoSection(active.section),
-                  )}`}
-                >
-                  Section notes
-                </Link>
-                <Link className="yt-ghost-btn" to="/practice">
-                  Send to Practice Drill
-                </Link>
               </div>
             </aside>
           ) : null}
