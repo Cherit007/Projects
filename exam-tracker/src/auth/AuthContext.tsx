@@ -21,6 +21,7 @@ import {
   pullCloudState,
   setCloudUser,
 } from '../lib/cloudSync'
+import { reconcileAllCloud } from '../lib/cloudReconcile'
 import { getFirebaseAuth, isFirebaseConfigured } from '../lib/firebase'
 import {
   exportProgressSnapshot,
@@ -74,6 +75,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             email: next.email,
             displayName: next.displayName,
           })
+          // Progress + YouTube library live in `app` above.
+          // Reconcile PDFs, notes/links, notebooks, and practice bank.
+          try {
+            await reconcileAllCloud(next.uid)
+          } catch (e) {
+            console.warn('Cloud collections reconcile failed', e)
+          }
         } catch (e) {
           console.warn(e)
           setError('Could not sync your cloud progress. Using this device for now.')
