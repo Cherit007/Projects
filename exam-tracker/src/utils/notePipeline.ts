@@ -13,30 +13,18 @@ import {
 } from './videoNotes'
 
 export type PipelineAction =
-  | 'flashcard'
   | 'cloze'
   | 'mcq'
   | 'short'
   | 'formula-sheet'
   | 'summary'
   | 'revision-sheet'
-  | 'mind-map-prompt'
 
 export function selectionToCloze(text: string): string {
   const t = text.trim()
   if (!t) return ''
   if (t.includes('==')) return t
   return `==${t}==`
-}
-
-export function selectionToFlashcard(text: string): string {
-  const t = text.trim()
-  if (!t) return ''
-  const parts = t.split(/\n+/).filter(Boolean)
-  if (parts.length >= 2) {
-    return `${parts[0]} — ==${parts.slice(1).join(' ')}==`
-  }
-  return `Prompt — ==${t}==`
 }
 
 export function selectionToMcqDraft(text: string): string {

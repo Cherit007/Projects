@@ -22,8 +22,6 @@ const MORE = [
   { to: '/roadmap', label: 'Roadmap' },
   { to: '/compare', label: 'Compare' },
   { to: '/focus', label: 'Focus' },
-  { to: '/notes/canvas', label: 'Mind maps' },
-  { to: '/notes/highlights', label: 'Highlights' },
 ] as const
 
 const BOTTOM = [

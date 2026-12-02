@@ -17,7 +17,6 @@ export type SlashCommandId =
   | 'summary'
   | 'mistake'
   | 'tip'
-  | 'flashcard'
   | 'image'
   | 'code'
   | 'math'
@@ -125,12 +124,6 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     label: 'Exam tip',
     hint: 'Exam tip / shortcut',
     aliases: ['tip', 'shortcut'],
-  },
-  {
-    id: 'flashcard',
-    label: 'Flashcard',
-    hint: 'Prompt → ==answer== cloze line',
-    aliases: ['flashcard', 'card', 'fc'],
   },
   {
     id: 'image',
