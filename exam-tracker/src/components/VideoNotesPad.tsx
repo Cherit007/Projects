@@ -102,6 +102,10 @@ import { NoteContinueMenu } from './NoteContinueMenu'
 import { NoteTopicPills } from './NoteTopicPills'
 import { VideoFrameSnip } from './VideoFrameSnip'
 import { defaultTopicIdForSection } from '../utils/noteStudy'
+import {
+  findCaptureVideo,
+  freezeVideoElement,
+} from '../utils/videoFrameCapture'
 
 type SelBubble = {
   top: number
@@ -1744,28 +1748,24 @@ export function VideoNotesPad({
     flash('Whiteboard snip pinned')
   }
 
-  /** Capture the first <video> on the page (YouTube embed / HTML5) at caret + OCR. */
+  /** Capture HTML5 <video> frame at caret + OCR. YouTube iframe → open snip. */
   const captureVideoFrame = () => {
-    const video = document.querySelector('video')
-    if (!(video instanceof HTMLVideoElement) || video.readyState < 2) {
-      flash('No video frame available', 1800)
+    const video = findCaptureVideo()
+    const frozen = video ? freezeVideoElement(video) : null
+    if (!frozen || !video) {
+      // YouTube embeds never expose a readable <video> — use snip fallbacks
+      setSnipOpen(true)
+      flash('YouTube blocks direct grab — capture tab or paste a snip', 2600)
       return
     }
     void (async () => {
       try {
-        const c = document.createElement('canvas')
-        c.width = video.videoWidth || 640
-        c.height = video.videoHeight || 360
-        const ctx = c.getContext('2d')
-        if (!ctx) return
-        ctx.drawImage(video, 0, 0, c.width, c.height)
-        const dataUrl = c.toDataURL('image/jpeg', 0.85)
         const stamp = formatNoteClock(
           Math.floor(video.currentTime || timestampSec || 0),
         )
         const img: VideoNoteImage = {
           id: newNoteId('img'),
-          dataUrl,
+          dataUrl: frozen.dataUrl,
           createdAt: new Date().toISOString(),
           caption: `Frame ${stamp}`,
         }
@@ -1785,6 +1785,17 @@ export function VideoNotesPad({
         flash('Frame captured · OCR…')
         try {
           const { ocrCanvasToText } = await import('../utils/pdfPageOcr')
+          const c = document.createElement('canvas')
+          c.width = frozen.width
+          c.height = frozen.height
+          const ctx = c.getContext('2d')
+          if (ctx) {
+            const bitmap = await createImageBitmap(
+              await (await fetch(frozen.dataUrl)).blob(),
+            )
+            ctx.drawImage(bitmap, 0, 0)
+            bitmap.close()
+          }
           const text = (await ocrCanvasToText(c)).trim()
           if (text) {
             withActiveEditor((handle) => {
