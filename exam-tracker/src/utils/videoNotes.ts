@@ -355,6 +355,32 @@ export function compactNoteBlocks(blocks: VideoNoteBlock[]): VideoNoteBlock[] {
 }
 
 /**
+ * Reorder an image or Q&A block to `insertIndex` in the block list
+ * (0 = top). Text blocks are not moved. `compactNoteBlocks` keeps a
+ * notes field under every shot/card afterward.
+ */
+export function moveMediaBlockToIndex(
+  blocks: VideoNoteBlock[],
+  blockId: string,
+  insertIndex: number,
+): VideoNoteBlock[] {
+  const from = blocks.findIndex((b) => b.id === blockId)
+  if (from < 0) return blocks
+  const block = blocks[from]!
+  if (block.type === 'text') return blocks
+  const without = blocks.filter((b) => b.id !== blockId)
+  let idx = insertIndex
+  if (from < insertIndex) idx -= 1
+  idx = Math.max(0, Math.min(without.length, idx))
+  if (idx === from) return blocks
+  return compactNoteBlocks([
+    ...without.slice(0, idx),
+    block,
+    ...without.slice(idx),
+  ])
+}
+
+/**
  * Insert screenshot(s) at the caret inside a text block (Apple Notes paste).
  * Splits that text: before stays above the pic, after moves under it.
  *
