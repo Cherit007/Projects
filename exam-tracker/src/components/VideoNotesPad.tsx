@@ -2205,7 +2205,7 @@ export function VideoNotesPad({
     flash('Freezing frame…', 1800)
     void (async () => {
       try {
-        const frame = await captureFrameForSnip()
+        const frame = await captureFrameForSnip({ keepPaused: true })
         setSnipFrame(frame)
         setSnipOpen(true)
       } catch (e) {
@@ -2227,11 +2227,16 @@ export function VideoNotesPad({
         )
       } finally {
         setSnipStarting(false)
+        try {
+          getYouTubePlayerBridge()?.pause()
+        } catch {
+          /* ignore */
+        }
       }
     })()
   }
 
-  /** Capture video frame at caret. YouTube → auto tab/region grab (clean still). */
+  /** Capture video frame at caret. YouTube → tab share (once) while staying paused. */
   const captureVideoFrame = () => {
     const video = findCaptureVideo()
     const direct = video ? freezeVideoElement(video) : null
@@ -2249,9 +2254,9 @@ export function VideoNotesPad({
           height = direct.height
           timeSec = Math.floor(video.currentTime || timeSec || 0)
         } else {
-          // YouTube iframe: share this tab once → crop player → paste at caret
-          flash('Allow “This tab” — hiding player chrome, then inserting…', 4200)
-          const frame = await captureYouTubePlayerFrame()
+          // YouTube iframe: Allow this tab once, then reused for later snips
+          flash('Allow “This tab” once — later snips reuse it…', 3200)
+          const frame = await captureYouTubePlayerFrame({ keepPaused: true })
           dataUrl = frame.dataUrl
           width = frame.width
           height = frame.height

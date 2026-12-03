@@ -10,7 +10,16 @@ import {
   captureFrameForSnip,
   type CaptureFrame,
 } from '../utils/videoFrameCapture'
+import { getYouTubePlayerBridge } from '../utils/youtubePlayerBridge'
 import { VideoFrameSnip } from './VideoFrameSnip'
+
+function pausePlayerQuietly() {
+  try {
+    getYouTubePlayerBridge()?.pause()
+  } catch {
+    /* ignore */
+  }
+}
 
 function dataUrlToQaImage(dataUrl: string, caption: string): VideoNoteImage {
   return {
@@ -106,11 +115,12 @@ function QaSideFields({
   const openFromVideo = () => {
     if (snipStarting) return
     setSnipStarting(true)
+    pausePlayerQuietly()
     // Hide Q&A chrome before tab freeze so the still has no form buttons
     document.documentElement.classList.add('yt-frame-capturing')
     void (async () => {
       try {
-        const frame = await captureFrameForSnip()
+        const frame = await captureFrameForSnip({ keepPaused: true })
         setSnipFrame(frame)
         setSnipOpen(true)
       } catch {
@@ -119,6 +129,7 @@ function QaSideFields({
       } finally {
         document.documentElement.classList.remove('yt-frame-capturing')
         setSnipStarting(false)
+        pausePlayerQuietly()
       }
     })()
   }
