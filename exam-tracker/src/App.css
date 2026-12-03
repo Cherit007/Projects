@@ -9431,12 +9431,69 @@ html.yt-split-watching .topbar-inner {
   min-height: 0;
 }
 
-.an-pad-shot[draggable='true'] {
+.an-pad-shot[draggable='true'],
+.an-pad-qa-wrap[draggable='true'] {
   cursor: grab;
 }
 
-.an-pad-shot[draggable='true']:active {
+.an-pad-shot[draggable='true']:active,
+.an-pad-qa-wrap[draggable='true']:active {
   cursor: grabbing;
+}
+
+.an-pad-block-slot {
+  position: relative;
+}
+
+.an-pad-drop-line {
+  height: 3px;
+  margin: 0.15rem 0 0.35rem;
+  border-radius: 999px;
+  background: #1b4332;
+  box-shadow: 0 0 0 3px rgba(27, 67, 50, 0.16);
+  pointer-events: none;
+  animation: an-fold-in 120ms ease;
+}
+
+.an-pad-drag-handle {
+  position: absolute;
+  top: 0.45rem;
+  left: 0.35rem;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #cfd6d1;
+  color: #717973;
+  font-size: 0.7rem;
+  letter-spacing: -0.12em;
+  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.an-pad-drag-handle--shot {
+  top: 0.55rem;
+  left: 0.55rem;
+}
+
+.an-pad-qa-wrap:hover .an-pad-drag-handle,
+.an-pad-qa-wrap:focus-within .an-pad-drag-handle,
+.an-pad-shot:hover .an-pad-drag-handle,
+.an-pad-shot:focus-within .an-pad-drag-handle,
+.an-pad-qa-wrap.is-dragging .an-pad-drag-handle,
+.an-pad-shot.is-dragging .an-pad-drag-handle {
+  opacity: 1;
+}
+
+.an-pad-qa-wrap.is-dragging,
+.an-pad-shot.is-dragging {
+  opacity: 0.45;
 }
 
 .an-pad.is-drop-target .an-pad-canvas-wrap {
@@ -17046,6 +17103,7 @@ html.np-mode-read .ns-paper-stage .an-pad-canvas-wrap {
 
 /* ── Note Q&A cards (reveal answer) ─────────────────────────── */
 .an-pad-qa-wrap {
+  position: relative;
   margin: 0.65rem 0 0.85rem;
 }
 

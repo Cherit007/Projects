@@ -9,7 +9,10 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 
-const NOTE_IMAGE_DRAG_MIME = 'application/x-exampulse-note-image'
+/** Drag MIME for screenshots and Q&A cards (reorder in the note). */
+const NOTE_BLOCK_DRAG_MIME = 'application/x-exampulse-note-block'
+/** @deprecated alias — older image-only drags */
+const NOTE_IMAGE_DRAG_MIME = NOTE_BLOCK_DRAG_MIME
 import { TOPICS } from '../data/topics'
 import {
   NOTE_FONT_PRESETS,
@@ -63,6 +66,7 @@ import {
   insertImageAfterText,
   insertQaAfterText,
   loadPadDraft,
+  moveMediaBlockToIndex,
   newNoteId,
   noteBlocks,
   notePreview,
@@ -305,6 +309,10 @@ export function VideoNotesPad({
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [styleOpen, setStyleOpen] = useState(false)
   const [dropActive, setDropActive] = useState(false)
+  /** Block id being dragged (image or Q&A) for reorder */
+  const [dragBlockId, setDragBlockId] = useState<string | null>(null)
+  /** Insert index while dragging (0 = before first block) */
+  const [dropIndex, setDropIndex] = useState<number | null>(null)
   const [snipOpen, setSnipOpen] = useState(false)
   const [snipFrame, setSnipFrame] = useState<CaptureFrame | null>(null)
   const [snipStarting, setSnipStarting] = useState(false)
@@ -1103,44 +1111,76 @@ export function VideoNotesPad({
     }
   }
 
-  const relocateImageBlock = (
-    imageBlockId: string,
-    target?: {
-      textBlockId: string | null
-      caret: number | null
-      split: { before: string; after: string } | null
-    },
-  ) => {
-    const where = target ?? resolvePasteTarget()
-    // Truncate live editor before React state update (same as addFiles)
-    if (where.split && where.textBlockId && where.split.before.trim()) {
-      editorRefs.current
-        .get(where.textBlockId)
-        ?.setMarkdown(where.split.before)
-    }
+  const clearBlockDrag = () => {
+    dragDepth.current = 0
+    setDropActive(false)
+    setDragBlockId(null)
+    setDropIndex(null)
+  }
+
+  /** Move image / Q&A to a slot index; order persists with the note. */
+  const relocateMediaBlock = (blockId: string, insertIndex: number) => {
     setBlocks((prev) => {
-      const img = prev.find(
-        (b) => b.id === imageBlockId && b.type === 'image',
-      )
-      if (!img || img.type !== 'image') return prev
-      const without = prev.filter((b) => b.id !== imageBlockId)
-      const result = insertImageAfterText(
-        without,
-        where.textBlockId,
-        [img.image],
-        where.caret,
-        where.split,
-      )
-      setFocusTextId(result.focusTextId)
-      setActiveTextId(result.focusTextId)
-      return result.blocks
+      const next = moveMediaBlockToIndex(prev, blockId, insertIndex)
+      if (next === prev) return prev
+      return next
     })
-    flash('Image moved')
+    setPadDirty(true)
+    flash('Moved')
+  }
+
+  const updateDropIndexFromPoint = (clientY: number) => {
+    const paper = paperRef.current
+    if (!paper) return
+    const nodes = Array.from(
+      paper.querySelectorAll<HTMLElement>('[data-block-id]'),
+    )
+    for (let i = 0; i < nodes.length; i++) {
+      const id = nodes[i]!.getAttribute('data-block-id')
+      const r = nodes[i]!.getBoundingClientRect()
+      if (clientY < r.top + r.height / 2) {
+        const bi = blocks.findIndex((b) => b.id === id)
+        setDropIndex(bi >= 0 ? bi : i)
+        return
+      }
+    }
+    setDropIndex(blocks.length)
+  }
+
+  const beginBlockDrag = (
+    e: ReactDragEvent,
+    blockId: string,
+    opts?: { skipClosest?: string },
+  ) => {
+    if (effectiveReader) {
+      e.preventDefault()
+      return
+    }
+    const t = e.target as HTMLElement
+    if (
+      t.closest(
+        opts?.skipClosest ||
+          '.an-shot-ink-tools, .an-pad-shot-x, .an-pad-shot-collapse, .an-qa-tools, .an-qa-reveal, .an-qa-img-btn, .an-qa-save, .an-qa-cancel, button, a, textarea, input, [contenteditable="true"]',
+      )
+    ) {
+      e.preventDefault()
+      return
+    }
+    e.dataTransfer.setData(NOTE_BLOCK_DRAG_MIME, blockId)
+    e.dataTransfer.effectAllowed = 'move'
+    try {
+      e.dataTransfer.setData('text/plain', blockId)
+    } catch {
+      /* ignore */
+    }
+    setDragBlockId(blockId)
+    setDropActive(true)
   }
 
   const dragHasImages = (dt: DataTransfer | null) => {
     if (!dt) return false
     const types = Array.from(dt.types || [])
+    if (types.includes(NOTE_BLOCK_DRAG_MIME)) return true
     if (types.includes(NOTE_IMAGE_DRAG_MIME)) return true
     if (types.includes('Files')) {
       // During dragover, files list may be empty — still allow
@@ -1159,17 +1199,19 @@ export function VideoNotesPad({
   const onDragOver = (e: ReactDragEvent) => {
     if (effectiveReader || !dragHasImages(e.dataTransfer)) return
     e.preventDefault()
-    e.dataTransfer.dropEffect = Array.from(e.dataTransfer.types || []).includes(
-      NOTE_IMAGE_DRAG_MIME,
-    )
-      ? 'move'
-      : 'copy'
+    const types = Array.from(e.dataTransfer.types || [])
+    const moving = types.includes(NOTE_BLOCK_DRAG_MIME)
+    e.dataTransfer.dropEffect = moving ? 'move' : 'copy'
+    if (moving || dragBlockId) updateDropIndexFromPoint(e.clientY)
   }
 
   const onDragLeave = (_e: ReactDragEvent) => {
     if (effectiveReader) return
     dragDepth.current = Math.max(0, dragDepth.current - 1)
-    if (dragDepth.current === 0) setDropActive(false)
+    if (dragDepth.current === 0) {
+      setDropActive(false)
+      if (!dragBlockId) setDropIndex(null)
+    }
   }
 
   const onDrop = (e: ReactDragEvent) => {
@@ -1177,16 +1219,20 @@ export function VideoNotesPad({
     if (!dragHasImages(e.dataTransfer)) return
     e.preventDefault()
     e.stopPropagation()
-    dragDepth.current = 0
-    setDropActive(false)
-    placeCaretAtPoint(e.clientX, e.clientY)
-    const moveId = e.dataTransfer.getData(NOTE_IMAGE_DRAG_MIME)
-    const where = resolvePasteTarget()
+    const moveId =
+      e.dataTransfer.getData(NOTE_BLOCK_DRAG_MIME) ||
+      e.dataTransfer.getData(NOTE_IMAGE_DRAG_MIME) ||
+      dragBlockId ||
+      ''
+    const insertAt = dropIndex
+    clearBlockDrag()
     if (moveId) {
-      if (moveId === where.textBlockId) return
-      relocateImageBlock(moveId, where)
+      if (insertAt == null) return
+      relocateMediaBlock(moveId, insertAt)
       return
     }
+    placeCaretAtPoint(e.clientX, e.clientY)
+    const where = resolvePasteTarget()
     const files = e.dataTransfer.files
     if (files?.length) {
       void addFiles(files, where)
@@ -2826,69 +2872,80 @@ export function VideoNotesPad({
               />
             ) : (
               blocks.map((b, bi) => {
+                const dropLine =
+                  dragBlockId && dropIndex === bi ? (
+                    <div
+                      key={`drop-${bi}`}
+                      className="an-pad-drop-line"
+                      aria-hidden
+                    />
+                  ) : null
+
                 if (b.type === 'text') {
                   return (
-                    <div
-                      key={b.id}
-                      className="an-pad-edit-wrap"
-                      data-block-id={b.id}
-                    >
-                      <NoteRichEditor
-                        ref={(handle) => {
-                          if (handle) editorRefs.current.set(b.id, handle)
-                          else editorRefs.current.delete(b.id)
-                        }}
-                        className={`${b.id === firstTextId ? 'title' : ''}${
-                          searchLower &&
-                          b.text.toLowerCase().includes(searchLower)
-                            ? ' an-pad-text-hit'
-                            : ''
-                        }`}
-                        value={b.text}
-                        html={b.html}
-                        placeholder={
-                          b.id === firstTextId
-                            ? 'Title'
-                            : 'Notes under this screenshot…'
-                        }
-                        onFocus={() => {
-                          if (blurTimerRef.current) {
-                            window.clearTimeout(blurTimerRef.current)
-                            blurTimerRef.current = null
+                    <div key={b.id} className="an-pad-block-slot">
+                      {dropLine}
+                      <div
+                        className="an-pad-edit-wrap"
+                        data-block-id={b.id}
+                      >
+                        <NoteRichEditor
+                          ref={(handle) => {
+                            if (handle) editorRefs.current.set(b.id, handle)
+                            else editorRefs.current.delete(b.id)
+                          }}
+                          className={`${b.id === firstTextId ? 'title' : ''}${
+                            searchLower &&
+                            b.text.toLowerCase().includes(searchLower)
+                              ? ' an-pad-text-hit'
+                              : ''
+                          }`}
+                          value={b.text}
+                          html={b.html}
+                          placeholder={
+                            b.id === firstTextId
+                              ? 'Title'
+                              : 'Notes under this screenshot…'
                           }
-                          setActiveTextId(b.id)
-                        }}
-                        onBlur={() => {
-                          blurTimerRef.current = window.setTimeout(() => {
-                            setSlashMenu(null)
-                            setSelBubble(null)
-                            blurTimerRef.current = null
-                          }, 180)
-                        }}
-                        onKeyDown={(e) => {
-                          onEditorKeyDown(e)
-                          const el = editorRefs.current.get(b.id)?.el()
-                          if (el) {
-                            requestAnimationFrame(() => {
+                          onFocus={() => {
+                            if (blurTimerRef.current) {
+                              window.clearTimeout(blurTimerRef.current)
+                              blurTimerRef.current = null
+                            }
+                            setActiveTextId(b.id)
+                          }}
+                          onBlur={() => {
+                            blurTimerRef.current = window.setTimeout(() => {
+                              setSlashMenu(null)
+                              setSelBubble(null)
+                              blurTimerRef.current = null
+                            }, 180)
+                          }}
+                          onKeyDown={(e) => {
+                            onEditorKeyDown(e)
+                            const el = editorRefs.current.get(b.id)?.el()
+                            if (el) {
+                              requestAnimationFrame(() => {
+                                refreshSlash(b.id, el)
+                                refreshSelBubble(b.id, el)
+                              })
+                            }
+                          }}
+                          onSelect={() => {
+                            const el = editorRefs.current.get(b.id)?.el()
+                            if (el) {
                               refreshSlash(b.id, el)
                               refreshSelBubble(b.id, el)
-                            })
-                          }
-                        }}
-                        onSelect={() => {
-                          const el = editorRefs.current.get(b.id)?.el()
-                          if (el) {
-                            refreshSlash(b.id, el)
-                            refreshSelBubble(b.id, el)
-                          }
-                        }}
-                        onChange={(md, html) => {
-                          setText(b.id, md, html)
-                          if (hasContent || md.trim()) setDismissCoach(true)
-                          const el = editorRefs.current.get(b.id)?.el()
-                          if (el) refreshSlash(b.id, el)
-                        }}
-                      />
+                            }
+                          }}
+                          onChange={(md, html) => {
+                            setText(b.id, md, html)
+                            if (hasContent || md.trim()) setDismissCoach(true)
+                            const el = editorRefs.current.get(b.id)?.el()
+                            if (el) refreshSlash(b.id, el)
+                          }}
+                        />
+                      </div>
                     </div>
                   )
                 }
@@ -2897,108 +2954,118 @@ export function VideoNotesPad({
                     .slice(0, bi + 1)
                     .filter((x) => x.type === 'qa').length
                   return (
-                    <div
-                      key={b.id}
-                      className="an-pad-qa-wrap"
-                      data-block-id={b.id}
-                    >
-                      <NoteQaCard
-                        index={qaIndex}
-                        qa={b.qa}
-                        onChange={(qa) => setQa(b.id, qa)}
-                        onRemove={() => removeBlock(b.id)}
-                      />
+                    <div key={b.id} className="an-pad-block-slot">
+                      {dropLine}
+                      <div
+                        className={`an-pad-qa-wrap${
+                          dragBlockId === b.id ? ' is-dragging' : ''
+                        }`}
+                        data-block-id={b.id}
+                        draggable={!effectiveReader}
+                        onDragStart={(e) => beginBlockDrag(e, b.id)}
+                        onDragEnd={() => clearBlockDrag()}
+                      >
+                        <span
+                          className="an-pad-drag-handle"
+                          title="Drag to move"
+                          aria-hidden
+                        >
+                          ⋮⋮
+                        </span>
+                        <NoteQaCard
+                          index={qaIndex}
+                          qa={b.qa}
+                          onChange={(qa) => setQa(b.id, qa)}
+                          onRemove={() => removeBlock(b.id)}
+                        />
+                      </div>
                     </div>
                   )
                 }
                 return (
-                  <figure
-                    key={b.id}
-                    className={`an-pad-shot${b.collapsed ? ' is-collapsed' : ''}`}
-                    data-block-id={b.id}
-                    draggable={!effectiveReader && !b.collapsed}
-                    onDragStart={(e) => {
-                      if (effectiveReader || b.collapsed) {
-                        e.preventDefault()
-                        return
-                      }
-                      const t = e.target as HTMLElement
-                      if (
-                        t.closest(
-                          '.an-shot-ink-tools, .an-pad-shot-x, .an-pad-shot-collapse, button, a',
-                        ) ||
-                        t.closest(
-                          '.an-shot-ink.tool-arrow, .an-shot-ink.tool-underline',
-                        )
-                      ) {
-                        e.preventDefault()
-                        return
-                      }
-                      e.dataTransfer.setData(NOTE_IMAGE_DRAG_MIME, b.id)
-                      e.dataTransfer.effectAllowed = 'move'
-                      try {
-                        e.dataTransfer.setData('text/plain', b.id)
-                      } catch {
-                        /* ignore */
-                      }
-                    }}
-                    onDragEnd={() => {
-                      dragDepth.current = 0
-                      setDropActive(false)
-                    }}
-                  >
-                    {b.collapsed ? (
-                      <button
-                        type="button"
-                        className="an-pad-shot-peek"
-                        onClick={() => setImageCollapsed(b.id, false)}
-                        title="Expand screenshot"
+                  <div key={b.id} className="an-pad-block-slot">
+                    {dropLine}
+                    <figure
+                      className={`an-pad-shot${
+                        b.collapsed ? ' is-collapsed' : ''
+                      }${dragBlockId === b.id ? ' is-dragging' : ''}`}
+                      data-block-id={b.id}
+                      draggable={!effectiveReader && !b.collapsed}
+                      onDragStart={(e) => {
+                        if (b.collapsed) {
+                          e.preventDefault()
+                          return
+                        }
+                        beginBlockDrag(e, b.id, {
+                          skipClosest:
+                            '.an-shot-ink-tools, .an-pad-shot-x, .an-pad-shot-collapse, button, a, .an-shot-ink.tool-arrow, .an-shot-ink.tool-underline',
+                        })
+                      }}
+                      onDragEnd={() => clearBlockDrag()}
+                    >
+                      <span
+                        className="an-pad-drag-handle an-pad-drag-handle--shot"
+                        title="Drag to move"
+                        aria-hidden
                       >
-                        <img
-                          src={b.image.dataUrl}
-                          alt=""
-                          draggable={false}
-                        />
-                        <span className="an-pad-shot-peek-label">
-                          {b.image.caption?.trim() || 'Screenshot'}
-                        </span>
-                        <span className="an-pad-shot-peek-chev" aria-hidden>
-                          ▾
-                        </span>
-                      </button>
-                    ) : (
-                      <>
-                        <NoteShotInk
-                          image={b.image}
-                          onChange={(img) => setImage(b.id, img)}
-                        />
+                        ⋮⋮
+                      </span>
+                      {b.collapsed ? (
                         <button
                           type="button"
-                          className="an-pad-shot-collapse"
-                          onClick={() => setImageCollapsed(b.id, true)}
-                          title="Collapse screenshot"
+                          className="an-pad-shot-peek"
+                          onClick={() => setImageCollapsed(b.id, false)}
+                          title="Expand screenshot"
                         >
-                          ▴
+                          <img
+                            src={b.image.dataUrl}
+                            alt=""
+                            draggable={false}
+                          />
+                          <span className="an-pad-shot-peek-label">
+                            {b.image.caption?.trim() || 'Screenshot'}
+                          </span>
+                          <span className="an-pad-shot-peek-chev" aria-hidden>
+                            ▾
+                          </span>
                         </button>
-                        <button
-                          type="button"
-                          className="an-pad-shot-x"
-                          onClick={() => removeBlock(b.id)}
-                          title="Remove screenshot"
-                        >
-                          ×
-                        </button>
-                      </>
-                    )}
-                  </figure>
+                      ) : (
+                        <>
+                          <NoteShotInk
+                            image={b.image}
+                            onChange={(img) => setImage(b.id, img)}
+                          />
+                          <button
+                            type="button"
+                            className="an-pad-shot-collapse"
+                            onClick={() => setImageCollapsed(b.id, true)}
+                            title="Collapse screenshot"
+                          >
+                            ▴
+                          </button>
+                          <button
+                            type="button"
+                            className="an-pad-shot-x"
+                            onClick={() => removeBlock(b.id)}
+                            title="Remove screenshot"
+                          >
+                            ×
+                          </button>
+                        </>
+                      )}
+                    </figure>
+                  </div>
                 )
               })
             )}
+            {dragBlockId && dropIndex === blocks.length ? (
+              <div className="an-pad-drop-line" aria-hidden />
+            ) : null}
 
             <div className="an-pad-meta an-pad-hide-reader">
               <p className="an-pad-tip-line an-pad-hide-focus">
-                Header pills link this note into Topics progress · Aa font &
-                paper · ⌂ reader · /qa · /shorthand · /margin
+                Drag ⋮⋮ on screenshots & Q&A to reorder · /qa · /shorthand ·
+                /margin · Aa font & paper · ⌂ reader
               </p>
             </div>
           </div>
