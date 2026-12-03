@@ -92,6 +92,16 @@ export function usePdfStudy(
     }
   }, [refresh, uid, syncOnMount])
 
+  useEffect(() => {
+    // Dynamic import avoided — keep listener light; event name matches cloudEvents
+    const onReconcile = () => {
+      void refresh().catch(() => undefined)
+    }
+    window.addEventListener('exampulse-cloud-reconciled', onReconcile)
+    return () =>
+      window.removeEventListener('exampulse-cloud-reconciled', onReconcile)
+  }, [refresh])
+
   const addPdf = useCallback(
     async (file: File, extras?: { folder?: string; tags?: string[] }) => {
       if (

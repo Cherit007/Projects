@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { onCloudReconciled } from '../lib/cloudEvents'
 import { TOPICS } from '../data/topics'
 import {
   DEFAULT_PRACTICE_CONFIG,
@@ -64,6 +65,12 @@ export function useQuestionBank() {
     return () => {
       cancelled = true
     }
+  }, [refresh])
+
+  useEffect(() => {
+    return onCloudReconciled(() => {
+      void refresh().catch(() => undefined)
+    })
   }, [refresh])
 
   const countsByTopic = useMemo(() => {

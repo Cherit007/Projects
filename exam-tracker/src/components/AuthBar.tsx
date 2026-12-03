@@ -2,8 +2,16 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 
 export function AuthBar() {
-  const { configured, user, loading, syncing, error, signInWithGoogle, signOutUser } =
-    useAuth()
+  const {
+    configured,
+    user,
+    loading,
+    syncing,
+    error,
+    signInWithGoogle,
+    signOutUser,
+    syncNow,
+  } = useAuth()
 
   if (!configured) {
     return (
@@ -18,7 +26,9 @@ export function AuthBar() {
   if (loading) {
     return (
       <div className="auth-bar">
-        <span className="auth-muted">Checking login…</span>
+        <span className="auth-muted">
+          {syncing ? 'Syncing notes…' : 'Checking login…'}
+        </span>
       </div>
     )
   }
@@ -39,7 +49,11 @@ export function AuthBar() {
             {syncing ? '…' : 'Sign in'}
           </span>
         </button>
-        {error && <span className="auth-error" title={error}>Sign-in issue</span>}
+        {error && (
+          <span className="auth-error" title={error}>
+            Sign-in issue
+          </span>
+        )}
       </div>
     )
   }
@@ -49,18 +63,38 @@ export function AuthBar() {
   return (
     <div className="auth-bar">
       {user.photoURL ? (
-        <img className="auth-avatar" src={user.photoURL} alt="" referrerPolicy="no-referrer" />
+        <img
+          className="auth-avatar"
+          src={user.photoURL}
+          alt=""
+          referrerPolicy="no-referrer"
+        />
       ) : (
-        <span className="auth-avatar fallback">{label.slice(0, 1).toUpperCase()}</span>
+        <span className="auth-avatar fallback">
+          {label.slice(0, 1).toUpperCase()}
+        </span>
       )}
       <span className="auth-name" title={user.email ?? undefined}>
         {label}
         {syncing ? ' · syncing' : ''}
       </span>
+      <button
+        type="button"
+        className="ghost auth-sync"
+        disabled={syncing}
+        title="Pull notes, videos, and PDFs from cloud onto this device"
+        onClick={() => void syncNow()}
+      >
+        {syncing ? 'Syncing…' : 'Sync'}
+      </button>
       <button type="button" className="ghost" onClick={() => void signOutUser()}>
         Sign out
       </button>
-      {error && <span className="auth-error" title={error}>Sync issue</span>}
+      {error && (
+        <span className="auth-error" title={error}>
+          Sync issue
+        </span>
+      )}
     </div>
   )
 }

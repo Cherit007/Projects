@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { onCloudReconciled } from '../lib/cloudEvents'
 import {
   createNotebook,
   type Notebook,
@@ -32,6 +33,14 @@ export function useNotebooks() {
     return () => {
       cancelled = true
     }
+  }, [refresh])
+
+  useEffect(() => {
+    return onCloudReconciled(() => {
+      void refresh().catch(() => {
+        /* keep existing */
+      })
+    })
   }, [refresh])
 
   const addNotebook = useCallback(async (title?: string) => {

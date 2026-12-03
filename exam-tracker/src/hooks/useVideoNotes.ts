@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { onCloudReconciled } from '../lib/cloudEvents'
 import {
   reviewCard,
   scheduleFirstReview,
@@ -63,6 +64,16 @@ export function useVideoNotes() {
     return () => {
       cancelled = true
     }
+  }, [refresh])
+
+  // Login / Sync now writes cloud notes into IDB after this hook's first load —
+  // re-read so mobile (and fresh desktop sessions) actually show them.
+  useEffect(() => {
+    return onCloudReconciled(() => {
+      void refresh().catch(() => {
+        /* keep existing rows */
+      })
+    })
   }, [refresh])
 
   const addNote = useCallback(
