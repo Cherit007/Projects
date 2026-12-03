@@ -54,6 +54,10 @@ jobs:
             echo "Appwrite note-images bucket OK"
             exit 0
           fi
+          if [ "$CODE" = "401" ] || [ "$CODE" = "403" ]; then
+            echo "::error::Appwrite rejected the API key (HTTP $CODE). Grant buckets.read, buckets.write, files.read, files.write"
+            exit 1
+          fi
           if [ "$CODE" = "404" ]; then
             CREATE=$(curl -sS -o /tmp/aw-create.json -w "%{http_code}" \
               -X POST \
@@ -67,10 +71,13 @@ jobs:
               echo "Appwrite note-images bucket ready"
               exit 0
             fi
-            echo "::error::Could not create note-images bucket (HTTP $CREATE)"
+            echo "::error::Bucket note-images missing and API key cannot create it (HTTP $CREATE)."
+            echo "::error::In Appwrite Console → Storage, create a bucket with ID exactly: note-images"
+            echo "::error::Or add buckets.write to the API key and re-run."
             exit 1
           fi
-          echo "::error::Appwrite auth/storage failed (HTTP $CODE). Check API key scopes: buckets.read/write, files.read/write"
+          echo "::error::Unexpected Appwrite response HTTP $CODE"
+          cat /tmp/aw-bucket.json || true
           exit 1
 
       - name: Install & build
