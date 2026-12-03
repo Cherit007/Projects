@@ -477,6 +477,11 @@ type PadDraft = {
   /** Restore caret after expand / reload */
   caretBlockId?: string | null
   caretOffset?: number | null
+  /**
+   * Same signature the pad uses for unsaved detection. When set and equal to
+   * the draft blocks signature, hydrate prefers IndexedDB over this draft.
+   */
+  alignedSavedSig?: string | null
 }
 
 export function padDraftKey(videoId: string): string {
@@ -525,6 +530,7 @@ export function cloneNoteBlocks(note: VideoNoteEntry): VideoNoteBlock[] {
         : {
             id: b.id,
             type: 'image' as const,
+            collapsed: b.collapsed,
             image: {
               ...b.image,
               ink: b.image.ink?.map((s) => ({ ...s })),
@@ -532,6 +538,25 @@ export function cloneNoteBlocks(note: VideoNoteEntry): VideoNoteBlock[] {
           },
     ),
   )
+}
+
+/** Count markdown markers — used to prefer the richer of draft vs saved. */
+export function noteFormatScore(blocks: VideoNoteBlock[]): number {
+  let score = 0
+  for (const b of blocks) {
+    if (b.type !== 'text') continue
+    const t = b.text
+    score += (t.match(/\*\*[^*]+\*\*/g) || []).length * 2
+    score += (t.match(/(^|[^*])\*[^*\n]+\*(?!\*)/g) || []).length
+    score += (t.match(/<u>.*?<\/u>/gi) || []).length
+    score += (t.match(/==[^=]+==/g) || []).length
+    score += (t.match(/^#{1,3}\s/gm) || []).length * 2
+    score += (t.match(/^[-*•]\s/gm) || []).length
+    score += (t.match(/^\d+\.\s/gm) || []).length
+    score += (t.match(/\|.+\|/g) || []).length
+    score += (t.match(/an-fs-(s|l|xl)/g) || []).length
+  }
+  return score
 }
 
 /** Resize + JPEG-compress a pasted/uploaded screenshot for IndexedDB. */

@@ -53,6 +53,7 @@ import {
   clearPadDraft,
   cloneNoteBlocks,
   compactNoteBlocks,
+  noteFormatScore,
   compressNoteImageFile,
   emptyDraftBlocks,
   emptyTextBlock,
@@ -280,6 +281,9 @@ export function VideoNotesPad({
   const [snipOpen, setSnipOpen] = useState(false)
   /** User chose Fresh note — don't auto-open the newest existing sheet. */
   const preferFreshRef = useRef(false)
+  /** Prevent re-hydrate when `notes` updates from cloud sync mid-edit. */
+  const hydrateKeyRef = useRef<string | null>(null)
+  const flushEditorBlocksRef = useRef<() => VideoNoteBlock[]>(() => [])
   const dragDepth = useRef(0)
   const fileRef = useRef<HTMLInputElement>(null)
   const editorRefs = useRef<Map<string, NoteRichEditorHandle>>(new Map())
@@ -458,31 +462,76 @@ export function VideoNotesPad({
     [flash, defaultTopicIds, fontPreset, rememberContinue],
   )
 
-  // Hydrate draft / continue last note once per video
+  // Hydrate draft / continue last note once per video (wait for IDB so we
+  // never let a stale session draft shadow the richer saved note).
   useEffect(() => {
-    setHydrated(false)
-    setSheetOpen(false)
+    const key = `${videoId}::${initialNoteId ?? ''}`
+    if (hydrateKeyRef.current !== key) {
+      hydrateKeyRef.current = null
+      setHydrated(false)
+      setSheetOpen(false)
+    }
     // Deep link from Notes dashboard — skip stale draft for that note
     if (initialNoteId) {
+      hydrateKeyRef.current = key
       setHydrated(true)
       return
     }
+    if (!ready) return
+    if (hydrateKeyRef.current === key) return
+    hydrateKeyRef.current = key
+
     const draft = loadPadDraft(videoId)
+    const savedForDraft =
+      draft?.editingId != null
+        ? notes.find((n) => n.id === draft.editingId)
+        : undefined
+
     if (draft && (blocksHaveContent(draft.blocks) || draft.editingId)) {
-      setBlocks(
-        draft.blocks?.length
-          ? compactNoteBlocks(draft.blocks)
-          : emptyDraftBlocks(),
-      )
+      const draftBlocks = draft.blocks?.length
+        ? compactNoteBlocks(draft.blocks)
+        : emptyDraftBlocks()
+
+      // Prefer IndexedDB when it has the same (or richer) formatting than the draft
+      if (savedForDraft) {
+        const savedBlocks = cloneNoteBlocks(savedForDraft)
+        const draftLooksSaved =
+          draft.alignedSavedSig != null &&
+          draft.alignedSavedSig ===
+            JSON.stringify({
+              blocks: draftBlocks,
+              topicIds: savedForDraft.topicIds ?? [],
+              fontPreset: savedForDraft.fontPreset ?? fontPreset,
+              timeDraft:
+                draft.timeDraft ||
+                (savedForDraft.timestampSec != null
+                  ? formatNoteClock(savedForDraft.timestampSec)
+                  : ''),
+            })
+        const savedRicher =
+          noteFormatScore(savedBlocks) > noteFormatScore(draftBlocks) + 1
+        if (draftLooksSaved || savedRicher) {
+          loadNote(savedForDraft, { silent: true })
+          clearPadDraft(videoId)
+          setHydrated(true)
+          return
+        }
+      }
+
+      setBlocks(draftBlocks)
       setEditingId(draft.editingId)
       setTimeDraft(
         draft.timeDraft ||
           (timestampSec != null ? formatNoteClock(timestampSec) : ''),
       )
-      const first = draft.blocks.find((b) => b.type === 'text')
+      if (savedForDraft?.topicIds?.length) {
+        setTopicIds([...savedForDraft.topicIds])
+      }
+      if (savedForDraft?.fontPreset) setFontPreset(savedForDraft.fontPreset)
+      const first = draftBlocks.find((b) => b.type === 'text')
       const caretBlock =
         draft.caretBlockId &&
-        draft.blocks.some(
+        draftBlocks.some(
           (b) => b.id === draft.caretBlockId && b.type === 'text',
         )
           ? draft.caretBlockId
@@ -516,7 +565,18 @@ export function VideoNotesPad({
       timestampSec != null ? formatNoteClock(timestampSec) : '',
     )
     setHydrated(true)
-  }, [videoId, timestampSec, defaultTopicIds, initialNoteId, section, standalone])
+  }, [
+    videoId,
+    timestampSec,
+    defaultTopicIds,
+    initialNoteId,
+    section,
+    standalone,
+    ready,
+    notes,
+    fontPreset,
+    loadNote,
+  ])
 
   // Deep-link: open the requested note once (do not re-load on every blocks change)
   useEffect(() => {
@@ -543,20 +603,34 @@ export function VideoNotesPad({
     loadNote,
   ])
 
-  // Persist working draft (incl. last caret)
+  // Persist working draft (incl. last caret). Skip when fully saved so a
+  // session draft cannot shadow IndexedDB after refresh.
   useEffect(() => {
     if (!hydrated) return
     const t = window.setTimeout(() => {
+      if (!unsaved && editingId) {
+        clearPadDraft(videoId)
+        return
+      }
       savePadDraft(videoId, {
         editingId,
         blocks,
         timeDraft,
         caretBlockId: caretRef.current.blockId,
         caretOffset: caretRef.current.offset,
+        alignedSavedSig: unsaved ? null : lastSavedSig,
       })
     }, 280)
     return () => window.clearTimeout(t)
-  }, [videoId, editingId, blocks, timeDraft, hydrated])
+  }, [
+    videoId,
+    editingId,
+    blocks,
+    timeDraft,
+    hydrated,
+    unsaved,
+    lastSavedSig,
+  ])
 
   useEffect(() => {
     if (!focusTextId) return
@@ -1159,6 +1233,7 @@ export function VideoNotesPad({
     // Strip blank editors that piled up above screenshots after paste/save
     return compactNoteBlocks(flushed)
   }, [blocks])
+  flushEditorBlocksRef.current = flushEditorBlocks
 
   const save = useCallback(
     async (opts?: { silent?: boolean }) => {
@@ -1269,10 +1344,28 @@ export function VideoNotesPad({
   const saveRef = useRef(save)
   saveRef.current = save
 
-  // Save when the pad window is closed / hidden (no periodic autosave)
+  // Sync draft from live DOM (IndexedDB write may not finish on unload)
   useEffect(() => {
     if (!hydrated) return
     const persist = () => {
+      try {
+        const flushed = flushEditorBlocksRef.current()
+        if (blocksHaveContent(flushed) || editingId) {
+          savePadDraft(videoId, {
+            editingId,
+            blocks: flushed,
+            timeDraft,
+            caretBlockId: caretRef.current.blockId,
+            caretOffset: caretRef.current.offset,
+            alignedSavedSig: unsavedRef.current ? null : lastSavedSig,
+          })
+          setBlocks(flushed)
+        } else {
+          clearPadDraft(videoId)
+        }
+      } catch {
+        /* ignore */
+      }
       if (!unsavedRef.current || busyRef.current) return
       void saveRef.current({ silent: true })
     }
@@ -1287,6 +1380,16 @@ export function VideoNotesPad({
       window.removeEventListener('beforeunload', persist)
       document.removeEventListener('visibilitychange', onVis)
     }
+  }, [hydrated, videoId, editingId, timeDraft, lastSavedSig])
+
+  // Periodic silent autosave so refresh rarely depends on unload timing
+  useEffect(() => {
+    if (!hydrated) return
+    const id = window.setInterval(() => {
+      if (!unsavedRef.current || busyRef.current) return
+      void saveRef.current({ silent: true })
+    }, 12000)
+    return () => window.clearInterval(id)
   }, [hydrated])
 
   const bumpType = (delta: number) => {

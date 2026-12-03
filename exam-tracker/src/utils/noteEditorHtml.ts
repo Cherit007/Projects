@@ -203,6 +203,37 @@ function tableHtml(lines: string[]): string {
  * contentEditable root → study markdown.
  * Dedicated walker — paste htmlToMarkdown loses lists nested in <div>.
  */
+function styleIsBold(el: HTMLElement): boolean {
+  const weight = (el.style.fontWeight || '').toLowerCase()
+  if (weight === 'bold' || weight === 'bolder') return true
+  const n = Number(weight)
+  return Number.isFinite(n) && n >= 600
+}
+
+function styleIsItalic(el: HTMLElement): boolean {
+  const s = (el.style.fontStyle || '').toLowerCase()
+  return s === 'italic' || s === 'oblique'
+}
+
+function styleIsUnderline(el: HTMLElement): boolean {
+  const dec = (
+    el.style.textDecorationLine ||
+    el.style.textDecoration ||
+    ''
+  ).toLowerCase()
+  return dec.includes('underline')
+}
+
+/** Apply CSS text styles Chrome often leaves on spans after execCommand. */
+function applyCssInlineMd(el: HTMLElement, inner: string): string {
+  if (!inner) return ''
+  let out = inner
+  if (styleIsBold(el)) out = `**${out}**`
+  if (styleIsItalic(el)) out = `*${out}*`
+  if (styleIsUnderline(el)) out = `<u>${out}</u>`
+  return out
+}
+
 export function editorHtmlToMarkdown(root: HTMLElement): string {
   const clone = root.cloneNode(true) as HTMLElement
   // Normalize browser quirks before walk
@@ -420,20 +451,24 @@ function nodeToInlineMd(node: Node): string {
   }
   if (tag === 'span') {
     const fs = fontStepFromEl(el)
-    const inner = inlineToMd(el)
+    const inner = applyCssInlineMd(el, inlineToMd(el))
     if (!inner) return ''
     if (fs && fs !== 'm') return `<span class="an-fs-${fs}">${inner}</span>`
     return inner
   }
   if (tag === 'font') {
     const step = fontTagToStep(el.getAttribute('size'))
-    const inner = inlineToMd(el)
+    const inner = applyCssInlineMd(el, inlineToMd(el))
     if (!inner) return ''
     if (step && step !== 'm') return `<span class="an-fs-${step}">${inner}</span>`
     return inner
   }
+  if (tag === 'div' || tag === 'p') {
+    // Rare inline wrapper from paste — keep CSS emphasis
+    return applyCssInlineMd(el, inlineToMd(el))
+  }
   if (tag === 'ul' || tag === 'ol') return '' // handled at block level
-  return inlineToMd(el)
+  return applyCssInlineMd(el, inlineToMd(el))
 }
 
 function tableElToGfm(table: HTMLElement): string {
