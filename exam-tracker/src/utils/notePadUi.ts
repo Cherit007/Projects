@@ -20,6 +20,8 @@ export type SlashCommandId =
   | 'image'
   | 'code'
   | 'math'
+  | 'shorthand'
+  | 'margin'
 
 export type SlashCommand = {
   id: SlashCommandId
@@ -142,6 +144,18 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     label: 'Math',
     hint: 'Inline $formula$ (LaTeX-ish)',
     aliases: ['math', 'latex', 'tex'],
+  },
+  {
+    id: 'shorthand',
+    label: 'Shorthand',
+    hint: 'Quick shorthand pad — type messy, tap Tidy',
+    aliases: ['shorthand', 'tidy', 'quick'],
+  },
+  {
+    id: 'margin',
+    label: 'Margin notes',
+    hint: 'Show mnemonic & translation margin',
+    aliases: ['margin', 'mnemonic', 'hindi', 'meaning'],
   },
 ]
 

@@ -13,6 +13,8 @@ type Props = {
   notes: VideoNoteEntry[]
   onContinue: (note: VideoNoteEntry) => void
   onFresh: () => void
+  /** Mockup-style Continue / Fresh pills beside the title. */
+  showActionPills?: boolean
 }
 
 /**
@@ -25,6 +27,7 @@ export function NoteContinueMenu({
   notes,
   onContinue,
   onFresh,
+  showActionPills = false,
 }: Props) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -37,6 +40,8 @@ export function NoteContinueMenu({
         .slice(0, 24),
     [notes],
   )
+
+  const latest = rows[0] ?? null
 
   useEffect(() => {
     if (!open) return
@@ -54,9 +59,23 @@ export function NoteContinueMenu({
     }
   }, [open])
 
+  const continueLatest = () => {
+    if (latest && latest.id !== currentId) {
+      onContinue(latest)
+      return
+    }
+    if (!currentId && latest) {
+      onContinue(latest)
+      return
+    }
+    setOpen(true)
+  }
+
   return (
     <div
-      className={`an-note-switch${open ? ' is-open' : ''}`}
+      className={`an-note-switch${open ? ' is-open' : ''}${
+        showActionPills ? ' an-note-switch--pills' : ''
+      }`}
       ref={rootRef}
     >
       <button
@@ -72,6 +91,27 @@ export function NoteContinueMenu({
           ▾
         </span>
       </button>
+
+      {showActionPills ? (
+        <div className="an-note-switch-pills" role="group" aria-label="Note actions">
+          <button
+            type="button"
+            className="an-note-pill an-note-pill--continue"
+            onClick={continueLatest}
+            title="Continue the latest note in this section"
+          >
+            Continue
+          </button>
+          <button
+            type="button"
+            className={`an-note-pill an-note-pill--fresh${!currentId ? ' on' : ''}`}
+            onClick={onFresh}
+            title="Start a fresh note sheet"
+          >
+            Fresh
+          </button>
+        </div>
+      ) : null}
 
       {open && (
         <div

@@ -83,6 +83,7 @@ export function useVideoNotes() {
       linkedNoteIds?: string[]
       notebookId?: string | null
       chapterId?: string | null
+      marginNotes?: VideoNoteEntry['marginNotes']
     }) => {
       const now = new Date().toISOString()
       const blocks = input.blocks
@@ -115,6 +116,7 @@ export function useVideoNotes() {
         linkedNoteIds: input.linkedNoteIds,
         notebookId: input.notebookId,
         chapterId: input.chapterId,
+        marginNotes: input.marginNotes,
       })
       await putVideoNote(note)
       setNotes((prev) => [note, ...prev])
@@ -174,6 +176,7 @@ export function useVideoNotes() {
           | 'notebookId'
           | 'chapterId'
           | 'studySessions'
+          | 'marginNotes'
         >
       >,
     ) => {

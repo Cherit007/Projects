@@ -132,6 +132,12 @@ export type VideoNoteEntry = {
   recallHistory?: NoteRecallAttempt[]
   /** Lightweight study session stamps (ISO) */
   studySessions?: string[]
+  /** Textbook-style margin: mnemonic + translation cards */
+  marginNotes?: {
+    mnemonic?: string
+    meaning?: string
+    meaningLabel?: string
+  }
 }
 
 /** Fill defaults so old IndexedDB rows keep working. */
