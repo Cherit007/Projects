@@ -5079,17 +5079,28 @@ html.yt-split-watching .bottom-nav {
   box-shadow: none;
 }
 
-/* Hide app chrome over the player while freezing a clean YouTube still */
-html.yt-frame-capturing .yt-stage-progress,
-html.yt-frame-capturing .toast-host,
-html.yt-frame-capturing .an-snip-layer,
-html.yt-frame-capturing .an-qa-modal,
-html.yt-frame-capturing .an-pad,
-html.yt-frame-capturing .an-pad-float,
-html.yt-frame-capturing .pane-resize-handle {
+/*
+ * Hide ALL page chrome while freezing a clean YouTube still.
+ * Only the player wrap stays painted so tab-share never includes
+ * notes, Q&A buttons, topbar, or split-pane chrome.
+ */
+html.yt-frame-capturing body,
+html.yt-frame-capturing #root {
+  background: #070d0b !important;
+}
+
+html.yt-frame-capturing body * {
   visibility: hidden !important;
+}
+
+html.yt-frame-capturing .yt-player-wrap,
+html.yt-frame-capturing .yt-player-wrap *,
+html.yt-frame-capturing .yt-capture-hover-shield {
+  visibility: visible !important;
+}
+
+html.yt-frame-capturing .yt-capture-hover-shield {
   opacity: 0 !important;
-  pointer-events: none !important;
 }
 
 /* While writing a Q&A card, keep the stage quiet (paused, no progress chrome) */
@@ -9431,12 +9442,117 @@ html.yt-split-watching .topbar-inner {
   min-height: 0;
 }
 
-.an-pad-shot[draggable='true'] {
+.an-pad-shot[draggable='true'],
+.an-pad-qa-wrap[draggable='true'] {
   cursor: grab;
 }
 
-.an-pad-shot[draggable='true']:active {
+.an-pad-shot[draggable='true']:active,
+.an-pad-qa-wrap[draggable='true']:active {
   cursor: grabbing;
+}
+
+.an-pad-block-slot {
+  position: relative;
+}
+
+.an-pad-block-slot--gapless {
+  height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Empty “notes under screenshot” rows: thin until focused */
+.an-pad-block-slot--slim .an-pad-edit-wrap {
+  margin: 0;
+  gap: 0;
+}
+
+.an-pad-block-slot--slim .an-rich-editor.is-empty:not(.title) {
+  min-height: 0.2rem;
+  padding-block: 0;
+  opacity: 0.4;
+}
+
+.an-pad-block-slot--slim:focus-within .an-rich-editor.is-empty:not(.title) {
+  min-height: 1.6rem;
+  opacity: 1;
+}
+
+.an-pad-block-slot--gapless + .an-pad-block-slot .an-pad-shot,
+.an-pad-block-slot--gapless + .an-pad-block-slot .an-pad-qa-wrap {
+  margin-top: 0.15rem;
+}
+
+/* Stacked media: pull the next shot/card tight under the previous */
+.an-pad-block-slot:has(.an-pad-shot) + .an-pad-block-slot .an-pad-shot,
+.an-pad-block-slot:has(.an-pad-shot) + .an-pad-block-slot .an-pad-qa-wrap,
+.an-pad-block-slot:has(.an-pad-qa-wrap) + .an-pad-block-slot .an-pad-shot,
+.an-pad-block-slot:has(.an-pad-qa-wrap) + .an-pad-block-slot .an-pad-qa-wrap {
+  margin-top: 0.2rem;
+}
+
+.an-pad-drop-line {
+  height: 3px;
+  margin: 0.15rem 0 0.35rem;
+  border-radius: 999px;
+  background: #1b4332;
+  box-shadow: 0 0 0 3px rgba(27, 67, 50, 0.16);
+  pointer-events: none;
+  animation: an-fold-in 120ms ease;
+}
+
+.an-pad-drag-handle {
+  position: absolute;
+  top: 0.45rem;
+  left: 0.35rem;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #cfd6d1;
+  color: #414944;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: -0.12em;
+  line-height: 1;
+  opacity: 0.72;
+  cursor: grab;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-drag: element;
+  transition:
+    opacity 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.an-pad-drag-handle:hover,
+.an-pad-drag-handle:focus-visible {
+  opacity: 1;
+  border-color: #1b4332;
+  color: #1b4332;
+}
+
+.an-pad-drag-handle:active {
+  cursor: grabbing;
+}
+
+.an-pad-drag-handle--shot {
+  top: 0.55rem;
+  left: 0.55rem;
+}
+
+.an-pad-qa-wrap.is-dragging,
+.an-pad-shot.is-dragging {
+  opacity: 0.45;
 }
 
 .an-pad.is-drop-target .an-pad-canvas-wrap {
@@ -10324,7 +10440,7 @@ html.yt-split-watching .topbar-inner {
 
 .an-pad-shot {
   position: relative;
-  margin: 0.75rem 0 0.35rem;
+  margin: 0.2rem 0 0.1rem;
   border-radius: 6px;
   overflow: hidden;
   border: 1.5px solid rgba(28, 28, 30, 0.55);
@@ -17046,7 +17162,17 @@ html.np-mode-read .ns-paper-stage .an-pad-canvas-wrap {
 
 /* ── Note Q&A cards (reveal answer) ─────────────────────────── */
 .an-pad-qa-wrap {
-  margin: 0.65rem 0 0.85rem;
+  position: relative;
+  margin: 0.2rem 0 0.35rem;
+  padding-left: 0.15rem;
+}
+
+.an-pad-qa-wrap[draggable='true'] {
+  cursor: grab;
+}
+
+.an-pad-qa-wrap[draggable='true']:active {
+  cursor: grabbing;
 }
 
 .an-qa {

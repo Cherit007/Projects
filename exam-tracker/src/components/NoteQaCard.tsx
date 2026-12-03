@@ -8,6 +8,7 @@ import {
 } from '../utils/videoNotes'
 import {
   captureFrameForSnip,
+  getTabCaptureStream,
   type CaptureFrame,
 } from '../utils/videoFrameCapture'
 import { getYouTubePlayerBridge } from '../utils/youtubePlayerBridge'
@@ -116,6 +117,8 @@ function QaSideFields({
     if (snipStarting) return
     setSnipStarting(true)
     pausePlayerQuietly()
+    // Start Allow / reuse stream on the click gesture (before any await gap)
+    void getTabCaptureStream().catch(() => null)
     // Hide Q&A chrome before tab freeze so the still has no form buttons
     document.documentElement.classList.add('yt-frame-capturing')
     void (async () => {
