@@ -190,6 +190,91 @@ export function filterSlashCommands(query: string): SlashCommand[] {
 const TYPE_KEY = 'exampulse-note-type-scale'
 const FOCUS_KEY = 'exampulse-note-focus'
 const CONTINUE_KEY = 'exampulse-notes-continue'
+const PAD_TOP_COLLAPSE_KEY = 'exampulse-note-top-collapsed'
+const PAD_TOOLS_COLLAPSE_KEY = 'exampulse-note-tools-collapsed'
+const SPLIT_PAD_BAR_COLLAPSE_KEY = 'exampulse-yt-split-pad-bar-collapsed'
+const YT_ACTIVE_KEY = 'exampulse-yt-active'
+
+export function loadPadTopCollapsed(): boolean {
+  try {
+    return localStorage.getItem(PAD_TOP_COLLAPSE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function savePadTopCollapsed(on: boolean): void {
+  try {
+    localStorage.setItem(PAD_TOP_COLLAPSE_KEY, on ? '1' : '0')
+  } catch {
+    /* ignore */
+  }
+}
+
+export function loadPadToolsCollapsed(): boolean {
+  try {
+    return localStorage.getItem(PAD_TOOLS_COLLAPSE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function savePadToolsCollapsed(on: boolean): void {
+  try {
+    localStorage.setItem(PAD_TOOLS_COLLAPSE_KEY, on ? '1' : '0')
+  } catch {
+    /* ignore */
+  }
+}
+
+export function loadSplitPadBarCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SPLIT_PAD_BAR_COLLAPSE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function saveSplitPadBarCollapsed(on: boolean): void {
+  try {
+    localStorage.setItem(SPLIT_PAD_BAR_COLLAPSE_KEY, on ? '1' : '0')
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Last watched library video id (survives refresh on /youtube). */
+export function loadYtActiveId(): string | null {
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get('watch')
+    if (fromUrl) return fromUrl
+    return localStorage.getItem(YT_ACTIVE_KEY)
+  } catch {
+    return null
+  }
+}
+
+export function persistYtActiveId(id: string | null): void {
+  try {
+    if (id) localStorage.setItem(YT_ACTIVE_KEY, id)
+    else localStorage.removeItem(YT_ACTIVE_KEY)
+  } catch {
+    /* ignore */
+  }
+  try {
+    const url = new URL(window.location.href)
+    const cur = url.searchParams.get('watch')
+    if (id && cur !== id) {
+      url.searchParams.set('watch', id)
+      window.history.replaceState(window.history.state, '', url)
+    } else if (!id && cur) {
+      url.searchParams.delete('watch')
+      window.history.replaceState(window.history.state, '', url)
+    }
+  } catch {
+    /* ignore */
+  }
+}
 
 export function loadTypeScale(): number {
   try {

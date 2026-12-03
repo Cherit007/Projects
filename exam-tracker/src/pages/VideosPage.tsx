@@ -26,7 +26,13 @@ import {
   type VideoEntry,
   type YoutubePlaylist,
 } from '../utils/videoLibrary'
-import { loadNotesContinue } from '../utils/notePadUi'
+import {
+  loadNotesContinue,
+  loadSplitPadBarCollapsed,
+  loadYtActiveId,
+  persistYtActiveId,
+  saveSplitPadBarCollapsed,
+} from '../utils/notePadUi'
 import { openNotesPadWindow, videoCaptureHref } from '../utils/videoNotes'
 import {
   buildDailyMix,
@@ -74,7 +80,10 @@ export function VideosPage() {
   const [filter, setFilter] = useState('All')
   const [status, setStatus] = useState<StatusFilter>('All')
   const [query, setQuery] = useState('')
-  const [activeId, setActiveId] = useState<string | null>(null)
+  const [activeId, setActiveId] = useState<string | null>(() => loadYtActiveId())
+  const [splitPadBarCollapsed, setSplitPadBarCollapsed] = useState(() =>
+    loadSplitPadBarCollapsed(),
+  )
   const [menuId, setMenuId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [composerOpen, setComposerOpen] = useState(false)
@@ -489,6 +498,21 @@ export function VideosPage() {
   useEffect(() => {
     setLivePct(null)
   }, [activeId])
+
+  // Keep the playing video across refresh (URL ?watch= + localStorage)
+  useEffect(() => {
+    persistYtActiveId(activeId)
+  }, [activeId])
+
+  useEffect(() => {
+    if (!activeId) return
+    if (!videoLibrary.length) return
+    if (!videoLibrary.some((v) => v.id === activeId)) setActiveId(null)
+  }, [videoLibrary, activeId])
+
+  useEffect(() => {
+    if (activeId && splitNotes) setForceEmbedId(activeId)
+  }, [activeId, splitNotes])
 
   useEffect(() => {
     if (!activeId) return
@@ -1915,89 +1939,141 @@ export function VideosPage() {
               aria-label="Live note pad"
               onFocusCapture={requestPause}
             >
-              <div className="yt-split-pad-bar">
-                <div className="yt-split-pad-title">
-                  <span className="material-symbols-outlined" aria-hidden>
-                    edit_note
-                  </span>
-                  <strong>
-                    {active.title.length > 42
-                      ? `${active.title.slice(0, 40)}…`
-                      : active.title}
-                  </strong>
-                </div>
-                <div className="yt-split-pad-actions">
-                  <div
-                    className="yt-layout-toggle"
-                    role="group"
-                    aria-label="Video and notes layout"
-                  >
+              <div
+                className={`yt-split-pad-bar${
+                  splitPadBarCollapsed ? ' is-collapsed' : ''
+                }`}
+              >
+                {splitPadBarCollapsed ? (
+                  <>
                     <button
                       type="button"
-                      className={splitLayout === 'side' ? 'on' : ''}
-                      aria-pressed={splitLayout === 'side'}
-                      title="Side by side"
-                      onClick={() => setSplitLayoutMode('side')}
+                      className="yt-split-pad-peek"
+                      title="Show layout controls"
+                      onClick={() => {
+                        setSplitPadBarCollapsed(false)
+                        saveSplitPadBarCollapsed(false)
+                      }}
                     >
                       <span className="material-symbols-outlined" aria-hidden>
-                        view_column
+                        edit_note
                       </span>
-                      Side
+                      Notes chrome
+                      <span aria-hidden>▾</span>
                     </button>
                     <button
                       type="button"
-                      className={splitLayout === 'stack' ? 'on' : ''}
-                      aria-pressed={splitLayout === 'stack'}
-                      title="Video above notes"
-                      onClick={() => setSplitLayoutMode('stack')}
+                      className="yt-ghost-btn"
+                      onClick={() => setActiveId(null)}
                     >
-                      <span className="material-symbols-outlined" aria-hidden>
-                        view_agenda
-                      </span>
-                      Stack
+                      Close
                     </button>
-                  </div>
-                  <label className="yt-auto-pause">
-                    <input
-                      type="checkbox"
-                      checked={autoPause}
-                      onChange={(e) => toggleAutoPause(e.target.checked)}
-                    />
-                    <span>Auto-pause</span>
-                  </label>
-                  <button
-                    type="button"
-                    className="yt-ghost-btn"
-                    onClick={() => {
-                      const win = openLinkedNotesTab(active)
-                      if (!win && active.videoId) {
-                        window.location.assign(
-                          videoCaptureHref({
-                            videoId: active.videoId,
-                            section: canonicalizeVideoSection(active.section),
-                            pad: true,
-                          }),
-                        )
-                      }
-                    }}
-                  >
-                    Pop out
-                  </button>
-                  <button
-                    type="button"
-                    className="yt-ghost-btn"
-                    onClick={() => toggleSplitNotes(false)}
-                  >
-                    Exit split
-                  </button>
-                  <button
-                    type="button"
-                    className="yt-ghost-btn"
-                    onClick={() => setActiveId(null)}
-                  >
-                    Close
-                  </button>
-                </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="yt-split-pad-title">
+                      <span className="material-symbols-outlined" aria-hidden>
+                        edit_note
+                      </span>
+                      <strong>
+                        {active.title.length > 42
+                          ? `${active.title.slice(0, 40)}…`
+                          : active.title}
+                      </strong>
+                    </div>
+                    <div className="yt-split-pad-actions">
+                      <div
+                        className="yt-layout-toggle"
+                        role="group"
+                        aria-label="Video and notes layout"
+                      >
+                        <button
+                          type="button"
+                          className={splitLayout === 'side' ? 'on' : ''}
+                          aria-pressed={splitLayout === 'side'}
+                          title="Side by side"
+                          onClick={() => setSplitLayoutMode('side')}
+                        >
+                          <span
+                            className="material-symbols-outlined"
+                            aria-hidden
+                          >
+                            view_column
+                          </span>
+                          Side
+                        </button>
+                        <button
+                          type="button"
+                          className={splitLayout === 'stack' ? 'on' : ''}
+                          aria-pressed={splitLayout === 'stack'}
+                          title="Video above notes"
+                          onClick={() => setSplitLayoutMode('stack')}
+                        >
+                          <span
+                            className="material-symbols-outlined"
+                            aria-hidden
+                          >
+                            view_agenda
+                          </span>
+                          Stack
+                        </button>
+                      </div>
+                      <label className="yt-auto-pause">
+                        <input
+                          type="checkbox"
+                          checked={autoPause}
+                          onChange={(e) => toggleAutoPause(e.target.checked)}
+                        />
+                        <span>Auto-pause</span>
+                      </label>
+                      <button
+                        type="button"
+                        className="yt-ghost-btn"
+                        onClick={() => {
+                          const win = openLinkedNotesTab(active)
+                          if (!win && active.videoId) {
+                            window.location.assign(
+                              videoCaptureHref({
+                                videoId: active.videoId,
+                                section: canonicalizeVideoSection(
+                                  active.section,
+                                ),
+                                pad: true,
+                              }),
+                            )
+                          }
+                        }}
+                      >
+                        Pop out
+                      </button>
+                      <button
+                        type="button"
+                        className="yt-ghost-btn"
+                        onClick={() => toggleSplitNotes(false)}
+                      >
+                        Exit split
+                      </button>
+                      <button
+                        type="button"
+                        className="yt-ghost-btn"
+                        title="Collapse this bar"
+                        onClick={() => {
+                          setSplitPadBarCollapsed(true)
+                          saveSplitPadBarCollapsed(true)
+                        }}
+                      >
+                        ▴
+                      </button>
+                      <button
+                        type="button"
+                        className="yt-ghost-btn"
+                        onClick={() => setActiveId(null)}
+                      >
+                        Close
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
               <div className="yt-split-pad-body">
                 <VideoNotesPad

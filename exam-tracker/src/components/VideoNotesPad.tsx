@@ -28,6 +28,10 @@ import {
   calloutMarkdown,
   filterSlashCommands,
   loadFocusMode,
+  loadPadTopCollapsed,
+  loadPadToolsCollapsed,
+  savePadTopCollapsed,
+  savePadToolsCollapsed,
   NOTE_PAPER_THEMES,
   loadPaperTheme,
   loadReaderMode,
@@ -229,6 +233,10 @@ export function VideoNotesPad({
   const [tapeOn, setTapeOn] = useState(true)
   const [hydrated, setHydrated] = useState(false)
   const [focusMode, setFocusMode] = useState(() => loadFocusMode())
+  const [topCollapsed, setTopCollapsed] = useState(() => loadPadTopCollapsed())
+  const [toolsCollapsed, setToolsCollapsed] = useState(() =>
+    loadPadToolsCollapsed(),
+  )
   const [readerMode, setReaderMode] = useState(() => loadReaderMode())
   const [paperTheme, setPaperTheme] = useState<NotePaperTheme>(() =>
     loadPaperTheme(),
@@ -1880,89 +1888,21 @@ export function VideoNotesPad({
       onDragLeave={readerMode ? undefined : onDragLeave}
       onDrop={readerMode ? undefined : onDrop}
     >
-      <header className="an-pad-top">
-        <button
-          type="button"
-          className="an-pad-back"
-          title={`${folderTitle} · ${section}`}
-          onClick={() => {
-            setStyleOpen(false)
-            setSheetTab('list')
-            setSheetOpen(true)
-          }}
-        >
-          ‹ Notes
-          {videoNotes.length > 0 ? (
-            <span className="an-pad-count">{videoNotes.length}</span>
-          ) : null}
-        </button>
-        <NoteContinueMenu
-          currentId={editingId}
-          currentLabel={openNoteLabel}
-          videoId={videoId}
-          notes={switcherNotes}
-          onContinue={(n) => {
-            preferFreshRef.current = false
-            loadNote(n)
-            flash('Continuing note')
-          }}
-          onFresh={() => {
-            preferFreshRef.current = true
-            resetDraft()
-            flash('Fresh note')
-          }}
-        />
-        <p
-          className="an-pad-status-chip"
-          title={`${folderTitle} · ${draftStats.words} words · ~${draftStats.readingMinutes} min`}
-        >
-          {status || saveStatus}
-          {hasContent ? (
-            <span className="an-pad-word-stats">
-              {' '}
-              · {draftStats.words}w · {draftStats.readingMinutes}m
+      {topCollapsed ? (
+        <div className="an-pad-chrome-peek" role="banner">
+          <button
+            type="button"
+            className="an-pad-chrome-peek-btn"
+            title="Show note header"
+            onClick={() => {
+              setTopCollapsed(false)
+              savePadTopCollapsed(false)
+            }}
+          >
+            <span className="an-pad-chrome-peek-label">
+              {openNoteLabel || 'Note'}
             </span>
-          ) : null}
-        </p>
-        <div className="an-pad-top-actions">
-          <button
-            type="button"
-            className={`an-pad-icon-btn an-pad-hide-reader${styleOpen ? ' on' : ''}`}
-            title="Font, paper, size"
-            aria-expanded={styleOpen}
-            onClick={() => setStyleOpen((v) => !v)}
-          >
-            Aa
-          </button>
-          <button
-            type="button"
-            className={`an-pad-icon-btn${readerMode ? ' on' : ''}`}
-            title="Reader mode"
-            onClick={() => {
-              setStyleOpen(false)
-              setReaderMode((v) => {
-                const next = !v
-                saveReaderMode(next)
-                if (next) {
-                  setFocusMode(false)
-                  saveFocusMode(false)
-                }
-                return next
-              })
-            }}
-          >
-            ⌂
-          </button>
-          <button
-            type="button"
-            className={`an-pad-icon-btn an-pad-hide-reader${findOpen ? ' on' : ''}`}
-            title="Find in note (⌘F)"
-            onClick={() => {
-              setFindOpen(true)
-              requestAnimationFrame(() => findInputRef.current?.focus())
-            }}
-          >
-            ⌕
+            <span aria-hidden>▾</span>
           </button>
           <button
             type="button"
@@ -1973,17 +1913,126 @@ export function VideoNotesPad({
             {busy ? '…' : unsaved ? 'Done' : 'Saved'}
           </button>
         </div>
-      </header>
+      ) : (
+        <>
+          <header className="an-pad-top">
+            <button
+              type="button"
+              className="an-pad-back"
+              title={`${folderTitle} · ${section}`}
+              onClick={() => {
+                setStyleOpen(false)
+                setSheetTab('list')
+                setSheetOpen(true)
+              }}
+            >
+              ‹ Notes
+              {videoNotes.length > 0 ? (
+                <span className="an-pad-count">{videoNotes.length}</span>
+              ) : null}
+            </button>
+            <NoteContinueMenu
+              currentId={editingId}
+              currentLabel={openNoteLabel}
+              videoId={videoId}
+              notes={switcherNotes}
+              onContinue={(n) => {
+                preferFreshRef.current = false
+                loadNote(n)
+                flash('Continuing note')
+              }}
+              onFresh={() => {
+                preferFreshRef.current = true
+                resetDraft()
+                flash('Fresh note')
+              }}
+            />
+            <p
+              className="an-pad-status-chip"
+              title={`${folderTitle} · ${draftStats.words} words · ~${draftStats.readingMinutes} min`}
+            >
+              {status || saveStatus}
+              {hasContent ? (
+                <span className="an-pad-word-stats">
+                  {' '}
+                  · {draftStats.words}w · {draftStats.readingMinutes}m
+                </span>
+              ) : null}
+            </p>
+            <div className="an-pad-top-actions">
+              <button
+                type="button"
+                className={`an-pad-icon-btn an-pad-hide-reader${styleOpen ? ' on' : ''}`}
+                title="Font, paper, size"
+                aria-expanded={styleOpen}
+                onClick={() => setStyleOpen((v) => !v)}
+              >
+                Aa
+              </button>
+              <button
+                type="button"
+                className={`an-pad-icon-btn${readerMode ? ' on' : ''}`}
+                title="Reader mode"
+                onClick={() => {
+                  setStyleOpen(false)
+                  setReaderMode((v) => {
+                    const next = !v
+                    saveReaderMode(next)
+                    if (next) {
+                      setFocusMode(false)
+                      saveFocusMode(false)
+                    }
+                    return next
+                  })
+                }}
+              >
+                ⌂
+              </button>
+              <button
+                type="button"
+                className={`an-pad-icon-btn an-pad-hide-reader${findOpen ? ' on' : ''}`}
+                title="Find in note (⌘F)"
+                onClick={() => {
+                  setFindOpen(true)
+                  requestAnimationFrame(() => findInputRef.current?.focus())
+                }}
+              >
+                ⌕
+              </button>
+              <button
+                type="button"
+                className="an-pad-icon-btn an-pad-hide-reader"
+                title="Collapse header"
+                onClick={() => {
+                  setStyleOpen(false)
+                  setTopCollapsed(true)
+                  savePadTopCollapsed(true)
+                }}
+              >
+                ▴
+              </button>
+              <button
+                type="button"
+                className="an-pad-done"
+                disabled={busy || !unsaved}
+                onClick={() => void save()}
+              >
+                {busy ? '…' : unsaved ? 'Done' : 'Saved'}
+              </button>
+            </div>
+          </header>
 
-      {!readerMode && (
-        <div className="an-pad-topic-bar an-pad-hide-reader">
-          <NoteTopicPills
-            value={topicIds}
-            onChange={handleTopicChange}
-            max={4}
-            suggestedIds={defaultTopicIds ?? []}
-          />
-        </div>
+          {!readerMode && (
+            <div className="an-pad-topic-bar an-pad-hide-reader">
+              <NoteTopicPills
+                value={topicIds}
+                onChange={handleTopicChange}
+                max={4}
+                suggestedIds={defaultTopicIds ?? []}
+              />
+            </div>
+          )}
+        </>
       )}
 
       {findOpen && !readerMode && (
@@ -2467,11 +2516,34 @@ export function VideoNotesPad({
           </div>
         )}
 
+        {toolsCollapsed ? (
+          <button
+            type="button"
+            className="an-pad-float-peek an-pad-hide-focus an-pad-hide-reader"
+            title="Show format toolbar"
+            onClick={() => {
+              setToolsCollapsed(false)
+              savePadToolsCollapsed(false)
+            }}
+          >
+            Format ▴
+          </button>
+        ) : (
         <div
           className="an-pad-float-bar an-pad-hide-focus an-pad-hide-reader"
           role="toolbar"
           aria-label="Format"
         >
+          <button
+            type="button"
+            title="Collapse format toolbar"
+            onClick={() => {
+              setToolsCollapsed(true)
+              savePadToolsCollapsed(true)
+            }}
+          >
+            ▾
+          </button>
           <button
             type="button"
             title="Heading"
@@ -2636,6 +2708,7 @@ export function VideoNotesPad({
             </a>
           )}
         </div>
+        )}
       </div>
 
       {sheetOpen && (

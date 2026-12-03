@@ -4902,6 +4902,36 @@ html.yt-split-watching .bottom-nav {
   flex-shrink: 0;
 }
 
+.yt-split-pad-bar.is-collapsed {
+  padding: 0.28rem 0.55rem;
+  gap: 0.4rem;
+}
+
+.yt-split-pad-peek {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.2rem 0.3rem;
+  border-radius: 6px;
+}
+
+.yt-split-pad-peek:hover {
+  background: rgba(10, 124, 102, 0.1);
+}
+
+.yt-split-pad-peek .material-symbols-outlined {
+  color: #1f4d3a;
+  font-size: 1.1rem;
+  font-family: 'Material Symbols Outlined', sans-serif;
+}
+
 .yt-split-pad-title {
   display: inline-flex;
   align-items: center;
@@ -9393,6 +9423,58 @@ html.yt-split-watching .topbar-inner {
 .an-pad.is-drop-target .an-pad-canvas-wrap {
   outline: 2px dashed rgba(10, 124, 102, 0.45);
   outline-offset: -6px;
+}
+
+.an-pad-chrome-peek {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+  padding: 0.28rem 0.55rem;
+  border-bottom: 1px solid rgba(28, 28, 30, 0.1);
+  background: rgba(255, 255, 255, 0.94);
+  z-index: 12;
+}
+
+.an-pad-chrome-peek-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.15rem 0.2rem;
+  text-align: left;
+}
+
+.an-pad-chrome-peek-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.an-pad-float-peek {
+  position: absolute;
+  left: 50%;
+  bottom: 0.75rem;
+  transform: translateX(-50%);
+  z-index: 6;
+  border: 1.5px solid rgba(28, 28, 30, 0.35);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--an-ink);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.35rem 0.85rem;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(28, 28, 30, 0.12);
 }
 
 .an-pad-top {
