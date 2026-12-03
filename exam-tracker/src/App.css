@@ -524,8 +524,17 @@ strong {
   }
 
   .auth-name,
-  .auth-bar .ghost {
+  .auth-bar .ghost:not(.auth-sync) {
     display: none;
+  }
+
+  .auth-bar .auth-sync {
+    display: inline-flex;
+    padding: 0.32rem 0.55rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--teal-deep, #0d6b5c);
+    border-color: rgba(13, 107, 92, 0.28);
   }
 
   .bottom-nav {

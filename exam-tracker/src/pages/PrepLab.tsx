@@ -28,7 +28,6 @@ import {
   isFullBackup,
   restoreNotesFromBackup,
 } from '../utils/notesBackup'
-import { reconcileAllCloud } from '../lib/cloudReconcile'
 import { useVideoNotes } from '../hooks/useVideoNotes'
 import { showToast } from '../utils/toastBus'
 
@@ -64,7 +63,14 @@ export function PrepLab() {
     toggleDoc,
     stats,
   } = useProgress()
-  const { user, syncing, signInWithGoogle, signOutUser, error: authError } = useAuth()
+  const {
+    user,
+    syncing,
+    signInWithGoogle,
+    signOutUser,
+    syncNow,
+    error: authError,
+  } = useAuth()
 
   const docsDone = DOC_ITEMS.filter((d) => docs[d.id]).length
 
@@ -727,14 +733,13 @@ export function PrepLab() {
               <button
                 type="button"
                 className="ghost"
+                disabled={syncing}
                 onClick={() => {
                   void (async () => {
                     try {
-                      const r = await reconcileAllCloud(user.uid)
+                      await syncNow()
                       await refreshNotes()
-                      showToast(
-                        `Cloud sync · notes ${r.notes.pushed} · PDFs ${r.pdfs.pushed} · notebooks ${r.notebooks.pushed} · qbank ${r.qbank.pushedQ}`,
-                      )
+                      showToast('Cloud sync finished — notes & videos refreshed')
                     } catch (e) {
                       showToast(
                         e instanceof Error ? e.message : 'Cloud sync failed',
@@ -743,7 +748,7 @@ export function PrepLab() {
                   })()
                 }}
               >
-                Sync all cloud data now
+                {syncing ? 'Syncing…' : 'Sync all cloud data now'}
               </button>
             )}
             <label className="import-btn ghost">
