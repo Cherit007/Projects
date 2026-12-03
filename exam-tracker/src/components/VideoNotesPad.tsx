@@ -119,9 +119,11 @@ import {
 import { NoteQaCard, NoteQaInsertForm } from './NoteQaCard'
 import { defaultTopicIdForSection } from '../utils/noteStudy'
 import {
+  captureFrameForSnip,
   captureYouTubePlayerFrame,
   findCaptureVideo,
   freezeVideoElement,
+  type CaptureFrame,
 } from '../utils/videoFrameCapture'
 
 type SelBubble = {
@@ -303,6 +305,8 @@ export function VideoNotesPad({
   const [styleOpen, setStyleOpen] = useState(false)
   const [dropActive, setDropActive] = useState(false)
   const [snipOpen, setSnipOpen] = useState(false)
+  const [snipFrame, setSnipFrame] = useState<CaptureFrame | null>(null)
+  const [snipStarting, setSnipStarting] = useState(false)
   const [shorthandOpen, setShorthandOpen] = useState(true)
   const [marginOpen, setMarginOpen] = useState(true)
   const [marginData, setMarginData] = useState<NoteMarginData>(() =>
@@ -2165,7 +2169,41 @@ export function VideoNotesPad({
       return result.blocks
     })
     setSnipOpen(false)
+    setSnipFrame(null)
     flash('Whiteboard snip pinned')
+  }
+
+  /** Capture on the click gesture, then open straight on the crop window. */
+  const openWhiteboardSnip = () => {
+    if (snipStarting) return
+    setSnipStarting(true)
+    flash('Freezing frame…', 1800)
+    void (async () => {
+      try {
+        const frame = await captureFrameForSnip()
+        setSnipFrame(frame)
+        setSnipOpen(true)
+      } catch (e) {
+        const name =
+          e instanceof DOMException || e instanceof Error ? e.name : ''
+        const msg = e instanceof Error ? e.message : ''
+        const canceled = /NotAllowed|Abort|Permission|denied|cancel/i.test(
+          `${name} ${msg}`,
+        )
+        setSnipFrame(null)
+        setSnipOpen(true)
+        flash(
+          canceled
+            ? 'Capture canceled — paste a screenshot to crop'
+            : e instanceof Error
+              ? `${e.message} — paste a screenshot to crop`
+              : 'Paste a screenshot to crop',
+          2800,
+        )
+      } finally {
+        setSnipStarting(false)
+      }
+    })()
   }
 
   /** Capture video frame at caret. YouTube → auto tab/region grab (clean still). */
@@ -2257,6 +2295,7 @@ export function VideoNotesPad({
           return
         }
         // Last resort: snip / paste UI
+        setSnipFrame(null)
         setSnipOpen(true)
         flash(
           e instanceof Error
@@ -3182,7 +3221,8 @@ export function VideoNotesPad({
             <button
               type="button"
               title="Whiteboard snip — crop a diagram or table"
-              onClick={() => setSnipOpen(true)}
+              disabled={snipStarting}
+              onClick={() => openWhiteboardSnip()}
             >
               ⌗
             </button>
@@ -3585,7 +3625,12 @@ export function VideoNotesPad({
 
       {snipOpen && (
         <VideoFrameSnip
-          onCancel={() => setSnipOpen(false)}
+          initialFrame={snipFrame}
+          autoCapture={false}
+          onCancel={() => {
+            setSnipOpen(false)
+            setSnipFrame(null)
+          }}
           onCapture={insertSnipImage}
         />
       )}

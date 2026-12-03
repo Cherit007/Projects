@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ClipboardEvent as ReactClipboardEvent,
@@ -9,10 +10,9 @@ import {
 } from 'react'
 import { compressNoteImage } from '../utils/videoNotes'
 import {
-  captureYouTubePlayerFrame,
-  findCaptureVideo,
+  captureFrameForSnip,
   frameFromImageSource,
-  freezeVideoElement,
+  type CaptureFrame,
 } from '../utils/videoFrameCapture'
 
 type Rect = { x: number; y: number; w: number; h: number }
@@ -20,51 +20,91 @@ type Rect = { x: number; y: number; w: number; h: number }
 type Props = {
   onCancel: () => void
   onCapture: (dataUrl: string) => void
+  /**
+   * Pre-frozen frame from the click gesture (skip allow/pick UI).
+   * When omitted and `autoCapture` is true, capture starts on open.
+   */
+  initialFrame?: CaptureFrame | null
+  /**
+   * When false, do not re-prompt for tab capture (parent already tried).
+   * Falls straight to paste/upload if there is no initialFrame.
+   */
+  autoCapture?: boolean
 }
 
 /**
- * Whiteboard snip — freeze player / shared tab / pasted shot, crop, pin.
- * YouTube iframes block direct <video> grabs, so tab-share + paste are the
- * reliable paths in Split Notes.
+ * Whiteboard snip — freeze a frame, then crop accurately on a fitted stage.
+ * Prefer capturing in the click handler via `captureFrameForSnip()` so the
+ * crop window opens directly (no intermediate allow/pick screen).
  */
-export function VideoFrameSnip({ onCancel, onCapture }: Props) {
-  const [frameUrl, setFrameUrl] = useState<string | null>(null)
-  const [natural, setNatural] = useState({ w: 0, h: 0 })
-  const [mode, setMode] = useState<'loading' | 'pick' | 'crop'>('loading')
-  const [hint, setHint] = useState('')
+export function VideoFrameSnip({
+  onCancel,
+  onCapture,
+  initialFrame = null,
+  autoCapture = true,
+}: Props) {
+  const [frameUrl, setFrameUrl] = useState<string | null>(
+    initialFrame?.dataUrl ?? null,
+  )
+  const [natural, setNatural] = useState({
+    w: initialFrame?.width ?? 0,
+    h: initialFrame?.height ?? 0,
+  })
+  const [mode, setMode] = useState<'loading' | 'pick' | 'crop'>(() => {
+    if (initialFrame) return 'crop'
+    if (!autoCapture) return 'pick'
+    return 'loading'
+  })
+  const [hint, setHint] = useState(() => {
+    if (initialFrame) return 'Drag a box over the diagram or table, then Pin.'
+    if (!autoCapture) {
+      return 'Paste or upload a screenshot to crop.'
+    }
+    return 'Freezing frame…'
+  })
   const [drag, setDrag] = useState<Rect | null>(null)
   const [busy, setBusy] = useState(false)
-  const [sharing, setSharing] = useState(false)
+  const [fit, setFit] = useState({ w: 0, h: 0 })
   const startRef = useRef<{ x: number; y: number } | null>(null)
+  const hostRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const imgRef = useRef<HTMLImageElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const startedRef = useRef(Boolean(initialFrame) || !autoCapture)
 
-  const applyFrame = useCallback(
-    (frame: { dataUrl: string; width: number; height: number }) => {
-      setFrameUrl(frame.dataUrl)
-      setNatural({ w: frame.width, h: frame.height })
-      setDrag(null)
-      setMode('crop')
-      setHint('Drag a box over the diagram or table, then Pin.')
-    },
-    [],
-  )
+  const applyFrame = useCallback((frame: CaptureFrame) => {
+    setFrameUrl(frame.dataUrl)
+    setNatural({ w: frame.width, h: frame.height })
+    setDrag(null)
+    setMode('crop')
+    setHint('Drag a box over the diagram or table, then Pin.')
+  }, [])
 
   useEffect(() => {
-    const video = findCaptureVideo()
-    if (video) {
-      const frozen = freezeVideoElement(video)
-      if (frozen) {
-        applyFrame(frozen)
-        return
+    if (startedRef.current) return
+    startedRef.current = true
+    let cancelled = false
+    void (async () => {
+      try {
+        const frame = await captureFrameForSnip()
+        if (cancelled) return
+        applyFrame(frame)
+      } catch (e) {
+        if (cancelled) return
+        const msg =
+          e instanceof Error &&
+          /Permission|NotAllowed|denied|Abort/i.test(e.message)
+            ? 'Capture canceled — paste or upload a screenshot to crop.'
+            : e instanceof Error
+              ? `${e.message} — paste or upload a screenshot to crop.`
+              : 'Could not freeze the player — paste or upload a screenshot.'
+        setHint(msg)
+        setMode('pick')
       }
+    })()
+    return () => {
+      cancelled = true
     }
-    // YouTube iframe / pop-out pad — no readable <video>
-    setMode('pick')
-    setHint(
-      'YouTube hides the frame from the page. Capture this tab, or paste / drop a screenshot to crop.',
-    )
   }, [applyFrame])
 
   useEffect(() => {
@@ -74,6 +114,29 @@ export function VideoFrameSnip({ onCancel, onCapture }: Props) {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [onCancel])
+
+  useLayoutEffect(() => {
+    if (mode !== 'crop' || !natural.w || !natural.h) return
+    const measure = () => {
+      const host = hostRef.current
+      if (!host) return
+      const maxW = Math.max(1, host.clientWidth)
+      const maxH = Math.max(1, host.clientHeight)
+      const scale = Math.min(maxW / natural.w, maxH / natural.h)
+      setFit({
+        w: Math.max(1, Math.round(natural.w * scale)),
+        h: Math.max(1, Math.round(natural.h * scale)),
+      })
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    if (hostRef.current) ro.observe(hostRef.current)
+    window.addEventListener('resize', measure)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [mode, natural.h, natural.w, frameUrl])
 
   const ingestBlob = async (blob: Blob) => {
     if (!blob.type.startsWith('image/')) {
@@ -85,26 +148,6 @@ export function VideoFrameSnip({ onCancel, onCapture }: Props) {
       applyFrame(frame)
     } catch {
       setHint('Could not read that image')
-    }
-  }
-
-  const shareTab = async () => {
-    setSharing(true)
-    setHint('Allow “This tab”, then we’ll freeze a clean player frame…')
-    try {
-      const frame = await captureYouTubePlayerFrame()
-      applyFrame(frame)
-    } catch (e) {
-      const msg =
-        e instanceof Error && /Permission|NotAllowed|denied/i.test(e.message)
-          ? 'Tab share canceled — paste a screenshot instead (Ctrl/⌘+V).'
-          : e instanceof Error
-            ? e.message
-            : 'Tab capture failed — paste a screenshot instead.'
-      setHint(msg)
-      setMode('pick')
-    } finally {
-      setSharing(false)
     }
   }
 
@@ -136,6 +179,7 @@ export function VideoFrameSnip({ onCancel, onCapture }: Props) {
     if (file) void ingestBlob(file)
   }
 
+  /** Map pointer → coordinates inside the fitted image box (0…fit). */
   const clientToLocal = (clientX: number, clientY: number) => {
     const el = stageRef.current
     if (!el) return { x: 0, y: 0 }
@@ -187,7 +231,7 @@ export function VideoFrameSnip({ onCancel, onCapture }: Props) {
   }, [frameUrl, onCapture])
 
   const commit = useCallback(async () => {
-    if (!frameUrl || !stageRef.current) return
+    if (!frameUrl || !stageRef.current || !imgRef.current) return
     if (!drag || drag.w < 8 || drag.h < 8) {
       await commitFull()
       return
@@ -195,15 +239,21 @@ export function VideoFrameSnip({ onCancel, onCapture }: Props) {
     setBusy(true)
     try {
       const stage = stageRef.current.getBoundingClientRect()
+      // Stage is sized to the image (no letterbox) — scale is uniform.
       const scaleX = natural.w / Math.max(1, stage.width)
       const scaleY = natural.h / Math.max(1, stage.height)
-      const sx = Math.round(drag.x * scaleX)
-      const sy = Math.round(drag.y * scaleY)
-      const sw = Math.max(1, Math.round(drag.w * scaleX))
-      const sh = Math.max(1, Math.round(drag.h * scaleY))
+      const sx = Math.max(0, Math.round(drag.x * scaleX))
+      const sy = Math.max(0, Math.round(drag.y * scaleY))
+      const sw = Math.max(
+        1,
+        Math.min(natural.w - sx, Math.round(drag.w * scaleX)),
+      )
+      const sh = Math.max(
+        1,
+        Math.min(natural.h - sy, Math.round(drag.h * scaleY)),
+      )
 
       const img = imgRef.current
-      if (!img) return
       const c = document.createElement('canvas')
       c.width = sw
       c.height = sh
@@ -257,10 +307,31 @@ export function VideoFrameSnip({ onCancel, onCapture }: Props) {
             <button
               type="button"
               className="btn primary"
-              disabled={sharing}
-              onClick={() => void shareTab()}
+              onClick={() => {
+                startedRef.current = false
+                setMode('loading')
+                setHint('Freezing frame…')
+                void (async () => {
+                  try {
+                    const frame = await captureFrameForSnip()
+                    applyFrame(frame)
+                  } catch (e) {
+                    const msg =
+                      e instanceof Error &&
+                      /Permission|NotAllowed|denied|Abort/i.test(e.message)
+                        ? 'Capture canceled — paste or upload instead.'
+                        : e instanceof Error
+                          ? e.message
+                          : 'Capture failed — paste or upload instead.'
+                    setHint(msg)
+                    setMode('pick')
+                  } finally {
+                    startedRef.current = true
+                  }
+                })()
+              }}
             >
-              {sharing ? 'Waiting for tab…' : 'Grab clean player frame'}
+              Try video capture again
             </button>
             <button
               type="button"
@@ -290,26 +361,32 @@ export function VideoFrameSnip({ onCancel, onCapture }: Props) {
 
         {mode === 'crop' && frameUrl && (
           <>
-            <div
-              ref={stageRef}
-              className="an-snip-stage"
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={onPointerUp}
-              onPointerCancel={onPointerUp}
-            >
-              <img ref={imgRef} src={frameUrl} alt="" draggable={false} />
-              {drag && drag.w > 2 && drag.h > 2 && (
-                <div
-                  className="an-snip-rect"
-                  style={{
-                    left: drag.x,
-                    top: drag.y,
-                    width: drag.w,
-                    height: drag.h,
-                  }}
-                />
-              )}
+            <div ref={hostRef} className="an-snip-host">
+              <div
+                ref={stageRef}
+                className="an-snip-stage"
+                style={{
+                  width: fit.w || undefined,
+                  height: fit.h || undefined,
+                }}
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={onPointerUp}
+              >
+                <img ref={imgRef} src={frameUrl} alt="" draggable={false} />
+                {drag && drag.w > 2 && drag.h > 2 && (
+                  <div
+                    className="an-snip-rect"
+                    style={{
+                      left: drag.x,
+                      top: drag.y,
+                      width: drag.w,
+                      height: drag.h,
+                    }}
+                  />
+                )}
+              </div>
             </div>
             <footer className="an-snip-foot">
               <button
@@ -320,7 +397,7 @@ export function VideoFrameSnip({ onCancel, onCapture }: Props) {
                   setDrag(null)
                   setMode('pick')
                   setHint(
-                    'Capture this tab again, or paste / drop another screenshot.',
+                    'Paste or upload a screenshot, or try video capture again.',
                   )
                 }}
               >

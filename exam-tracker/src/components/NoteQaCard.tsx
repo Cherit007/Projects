@@ -5,6 +5,10 @@ import {
   type NoteQaPayload,
   type VideoNoteImage,
 } from '../utils/videoNotes'
+import {
+  captureFrameForSnip,
+  type CaptureFrame,
+} from '../utils/videoFrameCapture'
 import { VideoFrameSnip } from './VideoFrameSnip'
 
 function dataUrlToQaImage(dataUrl: string, caption: string): VideoNoteImage {
@@ -94,7 +98,26 @@ function QaSideFields({
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [snipOpen, setSnipOpen] = useState(false)
+  const [snipFrame, setSnipFrame] = useState<CaptureFrame | null>(null)
+  const [snipStarting, setSnipStarting] = useState(false)
   const src = imageSrc(value.image)
+
+  const openFromVideo = () => {
+    if (snipStarting) return
+    setSnipStarting(true)
+    void (async () => {
+      try {
+        const frame = await captureFrameForSnip()
+        setSnipFrame(frame)
+        setSnipOpen(true)
+      } catch {
+        setSnipFrame(null)
+        setSnipOpen(true)
+      } finally {
+        setSnipStarting(false)
+      }
+    })()
+  }
 
   return (
     <div className="an-qa-field">
@@ -129,12 +152,13 @@ function QaSideFields({
             type="button"
             className="an-qa-img-btn"
             title="Freeze and crop from the video"
-            onClick={() => setSnipOpen(true)}
+            disabled={snipStarting}
+            onClick={() => openFromVideo()}
           >
             <span className="material-symbols-outlined" aria-hidden>
               crop
             </span>
-            From video
+            {snipStarting ? 'Freezing…' : 'From video'}
           </button>
         ) : null}
         <button
@@ -165,13 +189,19 @@ function QaSideFields({
       </p>
       {snipOpen ? (
         <VideoFrameSnip
-          onCancel={() => setSnipOpen(false)}
+          initialFrame={snipFrame}
+          autoCapture={false}
+          onCancel={() => {
+            setSnipOpen(false)
+            setSnipFrame(null)
+          }}
           onCapture={(dataUrl) => {
             onChange({
               ...value,
               image: dataUrlToQaImage(dataUrl, `${label} snip`),
             })
             setSnipOpen(false)
+            setSnipFrame(null)
           }}
         />
       ) : null}
@@ -391,35 +421,37 @@ export function NoteQaInsertForm({ open, onClose, onSubmit }: FormProps) {
             ×
           </button>
         </header>
-        <p className="an-qa-modal-hint">
-          Inserts a reveal-answer card at the cursor. Question and answer can
-          each be text, a video snip, an upload, or both.
-        </p>
-        <QaSideFields
-          label="Question"
-          placeholder="Type the question — or add an image"
-          rows={2}
-          value={question}
-          onChange={setQuestion}
-          autoFocus
-        />
-        <QaSideFields
-          label="Answer"
-          placeholder="Write the answer — or add an image"
-          rows={3}
-          value={answer}
-          onChange={setAnswer}
-        />
-        <label className="an-qa-field">
-          <span>Description (optional)</span>
-          <textarea
+        <div className="an-qa-modal-body">
+          <p className="an-qa-modal-hint">
+            Inserts a reveal-answer card at the cursor. Question and answer can
+            each be text, a video snip, an upload, or both.
+          </p>
+          <QaSideFields
+            label="Question"
+            placeholder="Type the question — or add an image"
             rows={2}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Short hint or context"
+            value={question}
+            onChange={setQuestion}
+            autoFocus
           />
-        </label>
-        <div className="an-qa-edit-actions">
+          <QaSideFields
+            label="Answer"
+            placeholder="Write the answer — or add an image"
+            rows={3}
+            value={answer}
+            onChange={setAnswer}
+          />
+          <label className="an-qa-field">
+            <span>Description (optional)</span>
+            <textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Short hint or context"
+            />
+          </label>
+        </div>
+        <div className="an-qa-edit-actions an-qa-modal-actions">
           <button
             type="button"
             className="an-qa-save"
