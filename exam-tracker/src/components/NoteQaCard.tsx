@@ -5,6 +5,10 @@ import {
   type NoteQaPayload,
   type VideoNoteImage,
 } from '../utils/videoNotes'
+import {
+  captureFrameForSnip,
+  type CaptureFrame,
+} from '../utils/videoFrameCapture'
 import { VideoFrameSnip } from './VideoFrameSnip'
 
 function dataUrlToQaImage(dataUrl: string, caption: string): VideoNoteImage {
@@ -94,7 +98,26 @@ function QaSideFields({
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [snipOpen, setSnipOpen] = useState(false)
+  const [snipFrame, setSnipFrame] = useState<CaptureFrame | null>(null)
+  const [snipStarting, setSnipStarting] = useState(false)
   const src = imageSrc(value.image)
+
+  const openFromVideo = () => {
+    if (snipStarting) return
+    setSnipStarting(true)
+    void (async () => {
+      try {
+        const frame = await captureFrameForSnip()
+        setSnipFrame(frame)
+        setSnipOpen(true)
+      } catch {
+        setSnipFrame(null)
+        setSnipOpen(true)
+      } finally {
+        setSnipStarting(false)
+      }
+    })()
+  }
 
   return (
     <div className="an-qa-field">
@@ -129,12 +152,13 @@ function QaSideFields({
             type="button"
             className="an-qa-img-btn"
             title="Freeze and crop from the video"
-            onClick={() => setSnipOpen(true)}
+            disabled={snipStarting}
+            onClick={() => openFromVideo()}
           >
             <span className="material-symbols-outlined" aria-hidden>
               crop
             </span>
-            From video
+            {snipStarting ? 'Freezing…' : 'From video'}
           </button>
         ) : null}
         <button
@@ -165,13 +189,19 @@ function QaSideFields({
       </p>
       {snipOpen ? (
         <VideoFrameSnip
-          onCancel={() => setSnipOpen(false)}
+          initialFrame={snipFrame}
+          autoCapture={false}
+          onCancel={() => {
+            setSnipOpen(false)
+            setSnipFrame(null)
+          }}
           onCapture={(dataUrl) => {
             onChange({
               ...value,
               image: dataUrlToQaImage(dataUrl, `${label} snip`),
             })
             setSnipOpen(false)
+            setSnipFrame(null)
           }}
         />
       ) : null}

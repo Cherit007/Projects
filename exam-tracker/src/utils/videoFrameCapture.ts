@@ -34,7 +34,20 @@ export function freezeVideoElement(
   }
 }
 
-type Frame = { dataUrl: string; width: number; height: number }
+export type CaptureFrame = { dataUrl: string; width: number; height: number }
+
+type Frame = CaptureFrame
+
+/**
+ * Freeze a local <video> or (YouTube) grab this tab — call from a click
+ * handler so the crop UI can open straight on the frame.
+ */
+export async function captureFrameForSnip(): Promise<CaptureFrame> {
+  const video = findCaptureVideo()
+  const direct = video ? freezeVideoElement(video) : null
+  if (direct) return direct
+  return captureYouTubePlayerFrame()
+}
 
 type CropTargetCtor = {
   fromElement: (el: Element) => Promise<unknown>

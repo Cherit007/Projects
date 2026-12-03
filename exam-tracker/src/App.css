@@ -9679,13 +9679,23 @@ html.yt-split-watching .topbar-inner {
   color: #1a1c1a;
 }
 
-.an-snip-stage {
-  position: relative;
+.an-snip-host {
   flex: 1;
   min-height: 12rem;
   max-height: min(58dvh, 480px);
+  display: grid;
+  place-items: center;
   overflow: hidden;
   background: #111;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.an-snip-stage {
+  position: relative;
+  overflow: hidden;
+  background: #000;
+  /* Exact fitted image box — crop coords map 1:1 (no letterbox skew) */
   cursor: crosshair;
   touch-action: none;
   user-select: none;
@@ -9695,8 +9705,10 @@ html.yt-split-watching .topbar-inner {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: fill;
   pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .an-snip-rect {
