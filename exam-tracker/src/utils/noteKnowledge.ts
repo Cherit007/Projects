@@ -231,7 +231,29 @@ export function duplicateNoteContent(note: VideoNoteEntry): {
       return { ...b, id: `${b.id}_copy`, text: b.text }
     }
     if (b.type === 'qa') {
-      return { ...b, id: `${b.id}_copy`, qa: { ...b.qa } }
+      return {
+        ...b,
+        id: `${b.id}_copy`,
+        qa: {
+          ...b.qa,
+          ...(b.qa.questionImage
+            ? {
+                questionImage: {
+                  ...b.qa.questionImage,
+                  id: `${b.qa.questionImage.id}_copy`,
+                },
+              }
+            : {}),
+          ...(b.qa.answerImage
+            ? {
+                answerImage: {
+                  ...b.qa.answerImage,
+                  id: `${b.qa.answerImage.id}_copy`,
+                },
+              }
+            : {}),
+        },
+      }
     }
     return {
       ...b,

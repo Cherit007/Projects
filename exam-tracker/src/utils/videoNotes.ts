@@ -69,10 +69,28 @@ export type VideoNoteImage = {
 
 /** Self-check Q&A card interleaved like a screenshot. */
 export type NoteQaPayload = {
+  /** Question text (optional if questionImage is set) */
   question: string
+  /** Answer text (optional if answerImage is set) */
   answer: string
   /** Optional short hint / explanation under the answer */
   description?: string
+  /** Question as image (whiteboard snip / photo) — text optional when set */
+  questionImage?: VideoNoteImage
+  /** Answer as image — text optional when set */
+  answerImage?: VideoNoteImage
+}
+
+export function qaHasQuestion(qa: NoteQaPayload): boolean {
+  return Boolean(qa.question.trim() || qa.questionImage?.dataUrl || qa.questionImage?.storagePath)
+}
+
+export function qaHasAnswer(qa: NoteQaPayload): boolean {
+  return Boolean(qa.answer.trim() || qa.answerImage?.dataUrl || qa.answerImage?.storagePath)
+}
+
+export function qaIsComplete(qa: NoteQaPayload): boolean {
+  return qaHasQuestion(qa) && qaHasAnswer(qa)
 }
 
 /** Interleaved Apple Notes–style blocks: text, then pic, then notes under it… */
@@ -209,6 +227,8 @@ export function qaBlock(qa: NoteQaPayload): VideoNoteBlock {
       question: qa.question.trim(),
       answer: qa.answer.trim(),
       description: qa.description?.trim() || undefined,
+      ...(qa.questionImage ? { questionImage: { ...qa.questionImage } } : {}),
+      ...(qa.answerImage ? { answerImage: { ...qa.answerImage } } : {}),
     },
   }
 }
@@ -238,11 +258,23 @@ export function blocksToBody(blocks: VideoNoteBlock[]): string {
 }
 
 export function blocksToImages(blocks: VideoNoteBlock[]): VideoNoteImage[] {
-  return blocks
-    .filter(
-      (b): b is Extract<VideoNoteBlock, { type: 'image' }> => b.type === 'image',
-    )
-    .map((b) => b.image)
+  const out: VideoNoteImage[] = []
+  const seen = new Set<string>()
+  for (const b of blocks) {
+    if (b.type === 'image' && b.image?.id && !seen.has(b.image.id)) {
+      seen.add(b.image.id)
+      out.push(b.image)
+    }
+    if (b.type === 'qa') {
+      for (const img of [b.qa.questionImage, b.qa.answerImage]) {
+        if (img?.id && !seen.has(img.id)) {
+          seen.add(img.id)
+          out.push(img)
+        }
+      }
+    }
+  }
+  return out
 }
 
 export function noteTitle(note: VideoNoteEntry): string {
@@ -270,7 +302,7 @@ export function noteTitle(note: VideoNoteEntry): string {
 export function blocksHaveContent(blocks: VideoNoteBlock[]): boolean {
   return blocks.some((b) => {
     if (b.type === 'image') return true
-    if (b.type === 'qa') return Boolean(b.qa.question.trim() && b.qa.answer.trim())
+    if (b.type === 'qa') return qaIsComplete(b.qa)
     return b.text.trim().length > 0
   })
 }
@@ -429,7 +461,7 @@ export function insertQaAfterText(
   split?: { before: string; after: string } | null,
 ): { blocks: VideoNoteBlock[]; focusTextId: string; qaBlockId: string | null } {
   const card = qaBlock(qa)
-  if (card.type !== 'qa' || !card.qa.question || !card.qa.answer) {
+  if (card.type !== 'qa' || !qaIsComplete(card.qa)) {
     return {
       blocks: compactNoteBlocks(blocks),
       focusTextId:
@@ -666,6 +698,22 @@ export function cloneNoteBlocks(note: VideoNoteEntry): VideoNoteBlock[] {
             question: b.qa.question,
             answer: b.qa.answer,
             ...(b.qa.description ? { description: b.qa.description } : {}),
+            ...(b.qa.questionImage
+              ? {
+                  questionImage: {
+                    ...b.qa.questionImage,
+                    ink: b.qa.questionImage.ink?.map((s) => ({ ...s })),
+                  },
+                }
+              : {}),
+            ...(b.qa.answerImage
+              ? {
+                  answerImage: {
+                    ...b.qa.answerImage,
+                    ink: b.qa.answerImage.ink?.map((s) => ({ ...s })),
+                  },
+                }
+              : {}),
           },
         }
       }
