@@ -5079,17 +5079,28 @@ html.yt-split-watching .bottom-nav {
   box-shadow: none;
 }
 
-/* Hide app chrome over the player while freezing a clean YouTube still */
-html.yt-frame-capturing .yt-stage-progress,
-html.yt-frame-capturing .toast-host,
-html.yt-frame-capturing .an-snip-layer,
-html.yt-frame-capturing .an-qa-modal,
-html.yt-frame-capturing .an-pad,
-html.yt-frame-capturing .an-pad-float,
-html.yt-frame-capturing .pane-resize-handle {
+/*
+ * Hide ALL page chrome while freezing a clean YouTube still.
+ * Only the player wrap stays painted so tab-share never includes
+ * notes, Q&A buttons, topbar, or split-pane chrome.
+ */
+html.yt-frame-capturing body,
+html.yt-frame-capturing #root {
+  background: #070d0b !important;
+}
+
+html.yt-frame-capturing body * {
   visibility: hidden !important;
+}
+
+html.yt-frame-capturing .yt-player-wrap,
+html.yt-frame-capturing .yt-player-wrap *,
+html.yt-frame-capturing .yt-capture-hover-shield {
+  visibility: visible !important;
+}
+
+html.yt-frame-capturing .yt-capture-hover-shield {
   opacity: 0 !important;
-  pointer-events: none !important;
 }
 
 /* While writing a Q&A card, keep the stage quiet (paused, no progress chrome) */
@@ -9455,13 +9466,14 @@ html.yt-split-watching .topbar-inner {
 
 /* Empty “notes under screenshot” rows: thin until focused */
 .an-pad-block-slot--slim .an-pad-edit-wrap {
-  margin: 0.05rem 0;
+  margin: 0;
+  gap: 0;
 }
 
 .an-pad-block-slot--slim .an-rich-editor.is-empty:not(.title) {
-  min-height: 0.45rem;
+  min-height: 0.2rem;
   padding-block: 0;
-  opacity: 0.55;
+  opacity: 0.4;
 }
 
 .an-pad-block-slot--slim:focus-within .an-rich-editor.is-empty:not(.title) {
@@ -9471,7 +9483,15 @@ html.yt-split-watching .topbar-inner {
 
 .an-pad-block-slot--gapless + .an-pad-block-slot .an-pad-shot,
 .an-pad-block-slot--gapless + .an-pad-block-slot .an-pad-qa-wrap {
-  margin-top: 0.25rem;
+  margin-top: 0.15rem;
+}
+
+/* Stacked media: pull the next shot/card tight under the previous */
+.an-pad-block-slot:has(.an-pad-shot) + .an-pad-block-slot .an-pad-shot,
+.an-pad-block-slot:has(.an-pad-shot) + .an-pad-block-slot .an-pad-qa-wrap,
+.an-pad-block-slot:has(.an-pad-qa-wrap) + .an-pad-block-slot .an-pad-shot,
+.an-pad-block-slot:has(.an-pad-qa-wrap) + .an-pad-block-slot .an-pad-qa-wrap {
+  margin-top: 0.2rem;
 }
 
 .an-pad-drop-line {
@@ -9506,6 +9526,8 @@ html.yt-split-watching .topbar-inner {
   opacity: 0.72;
   cursor: grab;
   pointer-events: auto;
+  user-select: none;
+  -webkit-user-drag: element;
   transition:
     opacity 120ms ease,
     border-color 120ms ease,
@@ -10418,7 +10440,7 @@ html.yt-split-watching .topbar-inner {
 
 .an-pad-shot {
   position: relative;
-  margin: 0.4rem 0 0.25rem;
+  margin: 0.2rem 0 0.1rem;
   border-radius: 6px;
   overflow: hidden;
   border: 1.5px solid rgba(28, 28, 30, 0.55);
@@ -17141,8 +17163,16 @@ html.np-mode-read .ns-paper-stage .an-pad-canvas-wrap {
 /* ── Note Q&A cards (reveal answer) ─────────────────────────── */
 .an-pad-qa-wrap {
   position: relative;
-  margin: 0.35rem 0 0.55rem;
+  margin: 0.2rem 0 0.35rem;
   padding-left: 0.15rem;
+}
+
+.an-pad-qa-wrap[draggable='true'] {
+  cursor: grab;
+}
+
+.an-pad-qa-wrap[draggable='true']:active {
+  cursor: grabbing;
 }
 
 .an-qa {

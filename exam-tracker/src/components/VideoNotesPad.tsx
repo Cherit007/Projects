@@ -128,6 +128,8 @@ import {
   captureYouTubePlayerFrame,
   findCaptureVideo,
   freezeVideoElement,
+  getTabCaptureStream,
+  hasLiveTabCapture,
   type CaptureFrame,
 } from '../utils/videoFrameCapture'
 import { getYouTubePlayerBridge } from '../utils/youtubePlayerBridge'
@@ -1194,17 +1196,20 @@ export function VideoNotesPad({
   }
 
   const onDragEnter = (e: ReactDragEvent) => {
-    if (effectiveReader || !dragHasImages(e.dataTransfer)) return
+    if (effectiveReader) return
+    if (!dragBlockId && !dragHasImages(e.dataTransfer)) return
     e.preventDefault()
     dragDepth.current += 1
     setDropActive(true)
   }
 
   const onDragOver = (e: ReactDragEvent) => {
-    if (effectiveReader || !dragHasImages(e.dataTransfer)) return
+    if (effectiveReader) return
+    if (!dragBlockId && !dragHasImages(e.dataTransfer)) return
     e.preventDefault()
     const types = Array.from(e.dataTransfer.types || [])
-    const moving = types.includes(NOTE_BLOCK_DRAG_MIME)
+    const moving =
+      Boolean(dragBlockId) || types.includes(NOTE_BLOCK_DRAG_MIME)
     e.dataTransfer.dropEffect = moving ? 'move' : 'copy'
     if (moving || dragBlockId) updateDropIndexFromPoint(e.clientY)
   }
@@ -1220,14 +1225,14 @@ export function VideoNotesPad({
 
   const onDrop = (e: ReactDragEvent) => {
     if (effectiveReader) return
-    if (!dragHasImages(e.dataTransfer)) return
-    e.preventDefault()
-    e.stopPropagation()
     const moveId =
       e.dataTransfer.getData(NOTE_BLOCK_DRAG_MIME) ||
       e.dataTransfer.getData(NOTE_IMAGE_DRAG_MIME) ||
       dragBlockId ||
       ''
+    if (!moveId && !dragHasImages(e.dataTransfer)) return
+    e.preventDefault()
+    e.stopPropagation()
     const insertAt = dropIndex
     clearBlockDrag()
     if (moveId) {
@@ -2252,7 +2257,14 @@ export function VideoNotesPad({
   const openWhiteboardSnip = () => {
     if (snipStarting) return
     setSnipStarting(true)
-    flash('Freezing frame…', 1800)
+    flash(
+      hasLiveTabCapture()
+        ? 'Freezing frame…'
+        : 'Allow “This tab” once — later snips reuse it…',
+      2800,
+    )
+    // Start Allow / reuse stream on the click gesture
+    void getTabCaptureStream().catch(() => null)
     void (async () => {
       try {
         const frame = await captureFrameForSnip({ keepPaused: true })
@@ -2994,11 +3006,20 @@ export function VideoNotesPad({
                           dragBlockId === b.id ? ' is-dragging' : ''
                         }`}
                         data-block-id={b.id}
+                        draggable={!effectiveReader}
+                        onDragStart={(e) => {
+                          beginBlockDrag(e, b.id, {
+                            skipClosest:
+                              '.an-qa-tools, .an-qa-reveal, .an-qa-img-btn, .an-qa-save, .an-qa-cancel, button, a, textarea, input, [contenteditable="true"]',
+                          })
+                        }}
+                        onDragEnd={() => clearBlockDrag()}
                       >
-                        <button
-                          type="button"
+                        <span
                           className="an-pad-drag-handle"
                           title="Drag to move"
+                          role="button"
+                          tabIndex={0}
                           draggable={!effectiveReader}
                           onDragStart={(e) => {
                             e.stopPropagation()
@@ -3007,7 +3028,7 @@ export function VideoNotesPad({
                           onDragEnd={() => clearBlockDrag()}
                         >
                           ⋮⋮
-                        </button>
+                        </span>
                         <NoteQaCard
                           index={qaIndex}
                           qa={b.qa}
@@ -3039,10 +3060,11 @@ export function VideoNotesPad({
                       }}
                       onDragEnd={() => clearBlockDrag()}
                     >
-                      <button
-                        type="button"
+                      <span
                         className="an-pad-drag-handle an-pad-drag-handle--shot"
                         title="Drag to move"
+                        role="button"
+                        tabIndex={0}
                         draggable={!effectiveReader && !b.collapsed}
                         onDragStart={(e) => {
                           e.stopPropagation()
@@ -3055,7 +3077,7 @@ export function VideoNotesPad({
                         onDragEnd={() => clearBlockDrag()}
                       >
                         ⋮⋮
-                      </button>
+                      </span>
                       {b.collapsed ? (
                         <button
                           type="button"

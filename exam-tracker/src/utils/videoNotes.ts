@@ -310,19 +310,26 @@ export function blocksHaveContent(blocks: VideoNoteBlock[]): boolean {
 /** True when a text block has no visible content (ignores empty HTML shells). */
 export function isBlankTextBlock(b: VideoNoteBlock): boolean {
   if (b.type !== 'text') return false
-  if (b.text.trim()) return false
+  const plain = b.text
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\u00a0/g, ' ')
+    .trim()
+  if (plain) return false
   if (!b.html?.trim()) return true
   const stripped = b.html
     .replace(/<br\s*\/?>/gi, '')
     .replace(/&nbsp;/gi, ' ')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
     .replace(/<[^>]+>/g, '')
     .replace(/\s+/g, '')
   return !stripped
 }
 
 /**
- * Drop blank text that sits immediately before an image (tall empty gap),
- * collapse consecutive blank texts, and keep a notes field under every shot.
+ * Drop blank text that sits immediately before an image/Q&A (tall empty gap),
+ * collapse consecutive blank texts, and keep one notes field after each
+ * media *run* (not between stacked shots — that was the white band above
+ * the next image).
  */
 export function compactNoteBlocks(blocks: VideoNoteBlock[]): VideoNoteBlock[] {
   const stripped: VideoNoteBlock[] = []
@@ -342,12 +349,13 @@ export function compactNoteBlocks(blocks: VideoNoteBlock[]): VideoNoteBlock[] {
   for (let i = 0; i < stripped.length; i++) {
     const b = stripped[i]!
     ensured.push(b)
-    if (
-      (b.type === 'image' || b.type === 'qa') &&
-      (i === stripped.length - 1 || stripped[i + 1]?.type !== 'text')
-    ) {
-      ensured.push(emptyTextBlock())
-    }
+    if (b.type !== 'image' && b.type !== 'qa') continue
+    const next = stripped[i + 1]
+    // Stacked screenshots/cards: no empty editor between them
+    if (next?.type === 'image' || next?.type === 'qa') continue
+    // Already has a notes field under this shot
+    if (next?.type === 'text') continue
+    ensured.push(emptyTextBlock())
   }
 
   const collapsed: VideoNoteBlock[] = []
