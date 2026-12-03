@@ -59,7 +59,25 @@ jobs:
             exit 1
           fi
           if [ "$CODE" = "404" ]; then
-            echo "::error::Bucket player_photos not found. Confirm the bucket ID in Appwrite Storage."
+            echo "::error::Bucket id '$VITE_APPWRITE_NOTE_BUCKET' not found (name may differ from id)."
+            LIST=$(curl -sS -o /tmp/aw-buckets.json -w "%{http_code}" \
+              -H "X-Appwrite-Project: $VITE_APPWRITE_PROJECT_ID" \
+              -H "X-Appwrite-Key: $VITE_APPWRITE_API_KEY" \
+              "$VITE_APPWRITE_ENDPOINT/storage/buckets")
+            echo "Buckets LIST HTTP $LIST"
+            python3 - <<'PY' || true
+import json
+try:
+    data = json.load(open("/tmp/aw-buckets.json"))
+    rows = data.get("buckets") or data.get("documents") or []
+    if not rows:
+        print("No buckets visible to this API key.")
+    for b in rows:
+        print(f"  id={b.get('$id') or b.get('bucketId')} name={b.get('name')}")
+except Exception as e:
+    print("Could not parse bucket list:", e)
+    print(open("/tmp/aw-buckets.json").read()[:500])
+PY
             exit 1
           fi
           echo "::error::Unexpected Appwrite response HTTP $CODE"
