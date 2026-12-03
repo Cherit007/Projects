@@ -4,7 +4,7 @@
 export const STANDALONE_NOTE_VIDEO_ID = '_standalone'
 
 /** Bump when additive knowledge fields land; readers normalize older rows. */
-export const NOTE_SCHEMA_VERSION = 2
+export const NOTE_SCHEMA_VERSION = 3
 
 export type NoteKind =
   | 'blank'
@@ -69,7 +69,17 @@ export type VideoNoteImage = {
 
 /** Interleaved Apple Notes–style blocks: text, then pic, then notes under it… */
 export type VideoNoteBlock =
-  | { id: string; type: 'text'; text: string }
+  | {
+      id: string
+      type: 'text'
+      /** Markdown export / search / cloud text */
+      text: string
+      /**
+       * Exact contentEditable HTML when known — preferred on reload so
+       * Enter/line breaks survive lossy markdown roundtrips.
+       */
+      html?: string
+    }
   | {
       id: string
       type: 'image'
@@ -528,7 +538,13 @@ export function cloneNoteBlocks(note: VideoNoteEntry): VideoNoteBlock[] {
   return compactNoteBlocks(
     noteBlocks(note).map((b) =>
       b.type === 'text'
-        ? { id: b.id, type: 'text' as const, text: b.text }
+        ? {
+            id: b.id,
+            type: 'text' as const,
+            text: b.text,
+            // Keep exact editor HTML so Enter/layout survives reload
+            ...(b.html ? { html: b.html } : {}),
+          }
         : {
             id: b.id,
             type: 'image' as const,
@@ -543,7 +559,7 @@ export function cloneNoteBlocks(note: VideoNoteEntry): VideoNoteBlock[] {
   )
 }
 
-/** Count markdown markers — used to prefer the richer of draft vs saved. */
+/** Count structure markers — prefer denser line breaks + rich HTML when tied. */
 export function noteFormatScore(blocks: VideoNoteBlock[]): number {
   let score = 0
   for (const b of blocks) {
@@ -558,6 +574,11 @@ export function noteFormatScore(blocks: VideoNoteBlock[]): number {
     score += (t.match(/^\d+\.\s/gm) || []).length
     score += (t.match(/\|.+\|/g) || []).length
     score += (t.match(/an-fs-(s|l|xl)/g) || []).length
+    // Line breaks / member lists matter more than bold count
+    score += (t.match(/\n/g) || []).length * 3
+    if (b.html) {
+      score += (b.html.match(/<div|<li|<br|<mark/gi) || []).length * 2
+    }
   }
   return score
 }

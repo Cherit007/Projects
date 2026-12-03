@@ -509,9 +509,9 @@ export function VideoNotesPad({
         ? compactNoteBlocks(draft.blocks)
         : emptyDraftBlocks()
 
-      // Prefer IndexedDB when it has the same (or richer) formatting than the draft
+      // Prefer IDB only when draft was already aligned to that save.
+      // Never let an older "richer" IDB wipe a newer draft with line breaks.
       if (savedForDraft) {
-        const savedBlocks = cloneNoteBlocks(savedForDraft)
         const draftLooksSaved =
           draft.alignedSavedSig != null &&
           draft.alignedSavedSig ===
@@ -525,9 +525,11 @@ export function VideoNotesPad({
                   ? formatNoteClock(savedForDraft.timestampSec)
                   : ''),
             })
-        const savedRicher =
-          noteFormatScore(savedBlocks) > noteFormatScore(draftBlocks) + 1
-        if (draftLooksSaved || savedRicher) {
+        const savedBlocks = cloneNoteBlocks(savedForDraft)
+        const idbAhead =
+          noteFormatScore(savedBlocks) > noteFormatScore(draftBlocks) + 2 &&
+          (savedForDraft.updatedAt || '') >= (draft.updatedAt || '')
+        if (draftLooksSaved || idbAhead) {
           loadNote(savedForDraft, { silent: true })
           clearPadDraft(videoId)
           setHydrated(true)
@@ -620,8 +622,7 @@ export function VideoNotesPad({
     loadNote,
   ])
 
-  // Persist working draft (incl. last caret). Skip when fully saved so a
-  // session draft cannot shadow IndexedDB after refresh.
+  // Persist working draft from live DOM (not stale React markdown).
   useEffect(() => {
     if (!hydrated) return
     const t = window.setTimeout(() => {
@@ -629,9 +630,10 @@ export function VideoNotesPad({
         clearPadDraft(videoId)
         return
       }
+      const flushed = flushEditorBlocksRef.current()
       savePadDraft(videoId, {
         editingId,
-        blocks,
+        blocks: flushed,
         timeDraft,
         caretBlockId: caretRef.current.blockId,
         caretOffset: caretRef.current.offset,
@@ -684,10 +686,18 @@ export function VideoNotesPad({
     return () => window.removeEventListener('keydown', onKey)
   }, [sheetOpen])
 
-  const setText = (id: string, text: string) => {
+  const setText = (id: string, text: string, html?: string) => {
     setPadDirty(true)
     setBlocks((prev) =>
-      prev.map((b) => (b.id === id && b.type === 'text' ? { ...b, text } : b)),
+      prev.map((b) =>
+        b.id === id && b.type === 'text'
+          ? {
+              ...b,
+              text,
+              html: html !== undefined ? html : b.html,
+            }
+          : b,
+      ),
     )
   }
 
@@ -1239,14 +1249,16 @@ export function VideoNotesPad({
     setCoverOpen(true)
   }
 
-  /** Pull latest WYSIWYG DOM → markdown so Done never saves a stale React copy. */
+  /** Pull latest WYSIWYG DOM → markdown + HTML so Done never saves a stale copy. */
   const flushEditorBlocks = useCallback((): VideoNoteBlock[] => {
     const flushed = blocks.map((b) => {
       if (b.type !== 'text') return b
       const handle = editorRefs.current.get(b.id)
       if (!handle) return b
       const text = handle.getMarkdown()
-      return text === b.text ? b : { ...b, text }
+      const html = handle.getHtml()
+      if (text === b.text && html === (b.html || '')) return b
+      return { ...b, text, html }
     })
     // Strip blank editors that piled up above screenshots after paste/save
     return compactNoteBlocks(flushed)
@@ -2445,6 +2457,7 @@ export function VideoNotesPad({
                           : ''
                       }`}
                       value={b.text}
+                      html={b.html}
                       placeholder={
                         b.id === firstTextId
                           ? 'Title'
@@ -2482,8 +2495,8 @@ export function VideoNotesPad({
                           refreshSelBubble(b.id, el)
                         }
                       }}
-                      onChange={(md) => {
-                        setText(b.id, md)
+                      onChange={(md, html) => {
+                        setText(b.id, md, html)
                         if (hasContent || md.trim()) setDismissCoach(true)
                         const el = editorRefs.current.get(b.id)?.el()
                         if (el) refreshSlash(b.id, el)

@@ -19,6 +19,7 @@ export type NoteRichEditorHandle = {
   focus: () => void
   apply: (cmd: EditorFormatCmd, arg?: string) => void
   getMarkdown: () => string
+  getHtml: () => string
   setMarkdown: (md: string, opts?: { caretEnd?: boolean }) => void
   /** Insert markdown as HTML at the current caret (keeps undo stack). */
   insertMarkdownAtCaret: (md: string) => void
@@ -33,7 +34,9 @@ export type NoteRichEditorHandle = {
 
 type Props = {
   value: string
-  onChange: (markdown: string) => void
+  /** Exact saved contentEditable HTML — preferred over markdown on mount. */
+  html?: string
+  onChange: (markdown: string, html: string) => void
   className?: string
   placeholder?: string
   onFocus?: () => void
@@ -43,12 +46,14 @@ type Props = {
 }
 
 /**
- * WYSIWYG block editor — shows real bold/headings, stores markdown.
+ * WYSIWYG block editor — shows real bold/headings.
+ * Markdown is the portable export; HTML is the fidelity store for reload.
  */
 export const NoteRichEditor = forwardRef<NoteRichEditorHandle, Props>(
   function NoteRichEditor(
     {
       value,
+      html,
       onChange,
       className,
       placeholder,
@@ -61,6 +66,7 @@ export const NoteRichEditor = forwardRef<NoteRichEditorHandle, Props>(
   ) {
     const elRef = useRef<HTMLDivElement>(null)
     const lastMd = useRef(value)
+    const lastHtml = useRef(html || '')
     const focused = useRef(false)
 
     useEffect(() => {
@@ -68,18 +74,29 @@ export const NoteRichEditor = forwardRef<NoteRichEditorHandle, Props>(
       if (!el) return
       // Don't clobber while typing
       if (focused.current && document.activeElement === el) return
-      if (value === lastMd.current && el.innerHTML) return
-      el.innerHTML = markdownToEditorHtml(value)
-      lastMd.current = value
+      // Prefer exact HTML when it matches the current value snapshot
+      if (html && html === lastHtml.current && el.innerHTML) return
+      if (!html && value === lastMd.current && el.innerHTML) return
+      if (html && html.trim()) {
+        el.innerHTML = html
+        lastHtml.current = html
+        lastMd.current = value
+      } else {
+        el.innerHTML = markdownToEditorHtml(value)
+        lastMd.current = value
+        lastHtml.current = el.innerHTML
+      }
       autoSize(el)
-    }, [value])
+    }, [value, html])
 
     const emit = () => {
       const el = elRef.current
       if (!el) return
       const md = editorHtmlToMarkdown(el)
+      const nextHtml = el.innerHTML
       lastMd.current = md
-      onChange(md)
+      lastHtml.current = nextHtml
+      onChange(md, nextHtml)
       el.classList.toggle('is-empty', !md.trim())
     }
 
@@ -90,12 +107,17 @@ export const NoteRichEditor = forwardRef<NoteRichEditorHandle, Props>(
         if (!elRef.current) return lastMd.current
         return editorHtmlToMarkdown(elRef.current)
       },
+      getHtml: () => {
+        if (!elRef.current) return lastHtml.current
+        return elRef.current.innerHTML
+      },
       setMarkdown: (md, opts) => {
         const el = elRef.current
         if (!el) return
         el.innerHTML = markdownToEditorHtml(md)
         lastMd.current = md
-        onChange(md)
+        lastHtml.current = el.innerHTML
+        onChange(md, el.innerHTML)
         autoSize(el)
         if (opts?.caretEnd) placeCaretEnd(el)
       },
@@ -103,18 +125,15 @@ export const NoteRichEditor = forwardRef<NoteRichEditorHandle, Props>(
         const el = elRef.current
         if (!el) return
         el.focus()
-        const html = markdownToEditorHtml(md)
-        // insertHTML places content at the live selection and stays on the
-        // browser undo stack (unlike replacing innerHTML).
-        const ok = document.execCommand('insertHTML', false, html)
+        const fragHtml = markdownToEditorHtml(md)
+        const ok = document.execCommand('insertHTML', false, fragHtml)
         if (!ok) {
-          // Fallback: splice into markdown at plain-caret index
           const sel = window.getSelection()
           if (sel && sel.rangeCount) {
             const range = sel.getRangeAt(0)
             range.deleteContents()
             const tmp = document.createElement('div')
-            tmp.innerHTML = html
+            tmp.innerHTML = fragHtml
             const frag = document.createDocumentFragment()
             while (tmp.firstChild) frag.appendChild(tmp.firstChild)
             range.insertNode(frag)
@@ -143,7 +162,6 @@ export const NoteRichEditor = forwardRef<NoteRichEditorHandle, Props>(
         if (!el) return
         el.focus()
         document.execCommand('undo')
-        // Undo mutates DOM without an input event in some browsers
         requestAnimationFrame(() => {
           emit()
           if (elRef.current) autoSize(elRef.current)
@@ -211,7 +229,6 @@ function autoSize(el: HTMLDivElement) {
   el.style.minHeight = '0'
   const empty =
     el.classList.contains('is-empty') || !(el.textContent || '').trim()
-  // Empty notes fields stay short so they don't read as gaps above screenshots
   const min = el.classList.contains('title') ? 44 : empty ? 28 : 48
   el.style.minHeight = `${Math.max(min, el.scrollHeight)}px`
 }
