@@ -7,12 +7,12 @@
  *   VITE_APPWRITE_ENDPOINT      (default https://nyc.cloud.appwrite.io/v1)
  *   VITE_APPWRITE_PROJECT_ID
  *   VITE_APPWRITE_API_KEY
- *   VITE_APPWRITE_NOTE_BUCKET    (default note-images)
+ *   VITE_APPWRITE_NOTE_BUCKET    (default player_photos)
  */
 
 const DEFAULT_ENDPOINT = 'https://nyc.cloud.appwrite.io/v1'
 const DEFAULT_PROJECT = '69916a1f0034b93fdd9a'
-const DEFAULT_BUCKET = 'note-images'
+const DEFAULT_BUCKET = 'player_photos'
 
 export type AppwriteImageRef = {
   bucketId: string
@@ -99,7 +99,7 @@ async function blobToDataUrl(blob: Blob): Promise<string> {
 
 let bucketReady: Promise<void> | null = null
 
-/** Ensure the note-images bucket exists (idempotent). */
+/** Ensure the player_photos bucket exists (idempotent). */
 export async function ensureNoteImagesBucket(): Promise<void> {
   if (!isAppwriteNoteImagesConfigured()) {
     throw new Error('Appwrite note images are not configured')
@@ -120,7 +120,7 @@ export async function ensureNoteImagesBucket(): Promise<void> {
         headers: headers(true),
         body: JSON.stringify({
           bucketId,
-          name: 'Note images',
+          name: 'player_photos',
           permissions: ['read("any")', 'write("any")'],
           fileSecurity: false,
           enabled: true,

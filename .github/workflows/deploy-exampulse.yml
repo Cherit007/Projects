@@ -33,11 +33,11 @@ jobs:
           cache: npm
           cache-dependency-path: exam-tracker/package-lock.json
 
-      - name: Verify Appwrite note-images access
+      - name: Verify Appwrite player_photos access
         env:
           VITE_APPWRITE_ENDPOINT: https://nyc.cloud.appwrite.io/v1
           VITE_APPWRITE_PROJECT_ID: 69916a1f0034b93fdd9a
-          VITE_APPWRITE_NOTE_BUCKET: note-images
+          VITE_APPWRITE_NOTE_BUCKET: player_photos
           VITE_APPWRITE_API_KEY: ${{ secrets.VITE_APPWRITE_API_KEY }}
         run: |
           set -e
@@ -51,29 +51,15 @@ jobs:
             "$VITE_APPWRITE_ENDPOINT/storage/buckets/$VITE_APPWRITE_NOTE_BUCKET")
           echo "Bucket GET HTTP $CODE"
           if [ "$CODE" = "200" ]; then
-            echo "Appwrite note-images bucket OK"
+            echo "Appwrite player_photos bucket OK"
             exit 0
           fi
           if [ "$CODE" = "401" ] || [ "$CODE" = "403" ]; then
-            echo "::error::Appwrite rejected the API key (HTTP $CODE). Grant buckets.read, buckets.write, files.read, files.write"
+            echo "::error::Appwrite rejected the API key (HTTP $CODE). Grant buckets.read, files.read, files.write"
             exit 1
           fi
           if [ "$CODE" = "404" ]; then
-            CREATE=$(curl -sS -o /tmp/aw-create.json -w "%{http_code}" \
-              -X POST \
-              -H "X-Appwrite-Project: $VITE_APPWRITE_PROJECT_ID" \
-              -H "X-Appwrite-Key: $VITE_APPWRITE_API_KEY" \
-              -H "Content-Type: application/json" \
-              -d '{"bucketId":"note-images","name":"Note images","permissions":["read(\"any\")","write(\"any\")"],"fileSecurity":false,"enabled":true,"maximumFileSize":8388608,"allowedFileExtensions":["jpg","jpeg","png","webp","gif"],"compression":"none","encryption":false,"antivirus":false}' \
-              "$VITE_APPWRITE_ENDPOINT/storage/buckets")
-            echo "Bucket CREATE HTTP $CREATE"
-            if [ "$CREATE" = "201" ] || [ "$CREATE" = "200" ] || [ "$CREATE" = "409" ]; then
-              echo "Appwrite note-images bucket ready"
-              exit 0
-            fi
-            echo "::error::Bucket note-images missing and API key cannot create it (HTTP $CREATE)."
-            echo "::error::In Appwrite Console → Storage, create a bucket with ID exactly: note-images"
-            echo "::error::Or add buckets.write to the API key and re-run."
+            echo "::error::Bucket player_photos not found. Confirm the bucket ID in Appwrite Storage."
             exit 1
           fi
           echo "::error::Unexpected Appwrite response HTTP $CODE"
@@ -92,7 +78,7 @@ jobs:
           # Non-secret Appwrite Storage defaults (project id = S3 access key id)
           VITE_APPWRITE_ENDPOINT: https://nyc.cloud.appwrite.io/v1
           VITE_APPWRITE_PROJECT_ID: 69916a1f0034b93fdd9a
-          VITE_APPWRITE_NOTE_BUCKET: note-images
+          VITE_APPWRITE_NOTE_BUCKET: player_photos
           # Set repo secret VITE_APPWRITE_API_KEY (Appwrite API key secret / S3 secret)
           VITE_APPWRITE_API_KEY: ${{ secrets.VITE_APPWRITE_API_KEY }}
         run: |
