@@ -133,7 +133,8 @@ export function markdownToEditorHtml(raw: string): string {
       continue
     }
 
-    out.push(`<div>${inlineMdToHtml(trimmed)}</div>`)
+    // Keep leading indentation; only require non-empty after trim to emit
+    out.push(`<div>${inlineMdToHtml(line.replace(/\s+$/, ''))}</div>`)
     i++
   }
 

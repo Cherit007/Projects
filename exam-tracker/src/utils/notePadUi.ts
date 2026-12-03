@@ -347,8 +347,13 @@ export function clearNotesContinue(): void {
   }
 }
 
-/** Quiet relative label for the save chip. */
-export function savedAgoLabel(savedAtMs: number | null, unsaved: boolean): string {
+/** Quiet relative label for the save chip (Docs-style). */
+export function savedAgoLabel(
+  savedAtMs: number | null,
+  unsaved: boolean,
+  saving = false,
+): string {
+  if (saving) return 'Saving…'
   if (unsaved) return 'Editing…'
   if (savedAtMs == null) return 'Not saved'
   const sec = Math.max(0, Math.round((Date.now() - savedAtMs) / 1000))

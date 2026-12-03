@@ -75,6 +75,17 @@ export async function listVideoNotesBySection(
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 }
 
+export async function getVideoNote(
+  id: string,
+): Promise<VideoNoteEntry | null> {
+  const db = await openDb()
+  const tx = db.transaction(STORE, 'readonly')
+  const row = await reqToPromise(tx.objectStore(STORE).get(id))
+  await txDone(tx)
+  db.close()
+  return row ? normalizeVideoNote(row as VideoNoteEntry) : null
+}
+
 export async function putVideoNote(note: VideoNoteEntry): Promise<void> {
   const db = await openDb()
   const tx = db.transaction(STORE, 'readwrite')

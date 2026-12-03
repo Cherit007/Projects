@@ -62,6 +62,9 @@ export type CloudNoteDoc = {
 }
 
 let notesSaveTimer: ReturnType<typeof setTimeout> | null = null
+/** Note ids waiting for cloud push — cleared timer must not drop siblings. */
+const pendingCloudNoteIds = new Set<string>()
+const pendingCloudDeletes = new Set<string>()
 
 function stripImagePayload(
   img: VideoNoteImage,
@@ -414,17 +417,57 @@ export async function pushOneNoteToCloud(note: VideoNoteEntry): Promise<void> {
 
 export function scheduleNotesCloudSave(note?: VideoNoteEntry) {
   if (!getCloudUser()) return
+  if (note?.id) pendingCloudNoteIds.add(note.id)
   if (notesSaveTimer) clearTimeout(notesSaveTimer)
   notesSaveTimer = setTimeout(() => {
     void (async () => {
+      const ids = [...pendingCloudNoteIds]
+      const deletes = [...pendingCloudDeletes]
+      pendingCloudNoteIds.clear()
+      pendingCloudDeletes.clear()
       try {
-        if (note) await pushOneNoteToCloud(note)
-        else await pushNotesToCloud()
+        for (const id of deletes) {
+          await tombstoneNoteInCloud(id)
+        }
+        if (!ids.length) return
+        const all = await listVideoNotes()
+        const byId = new Map(all.map((n) => [n.id, n]))
+        for (const id of ids) {
+          const row = byId.get(id)
+          if (row) await pushOneNoteToCloud(row)
+        }
       } catch (e) {
+        // Re-queue failed ids so the next edit/reconcile retries
+        for (const id of ids) pendingCloudNoteIds.add(id)
+        for (const id of deletes) pendingCloudDeletes.add(id)
         console.warn('Notes cloud sync failed', e)
       }
     })()
   }, 900)
+}
+
+/** Hard-delete tombstone so cloud sync does not resurrect the note. */
+export async function tombstoneNoteInCloud(noteId: string): Promise<void> {
+  const uid = getCloudUser()
+  const db = getFirebaseDb()
+  if (!uid || !db) return
+  await setDoc(
+    doc(notesCol(db, uid), noteId),
+    {
+      id: noteId,
+      deleted: true,
+      updatedAt: new Date().toISOString(),
+      cloudUpdatedAt: serverTimestamp(),
+    },
+    { merge: true },
+  )
+}
+
+export function scheduleNotesCloudDelete(noteId: string) {
+  if (!getCloudUser() || !noteId) return
+  pendingCloudDeletes.add(noteId)
+  pendingCloudNoteIds.delete(noteId)
+  scheduleNotesCloudSave()
 }
 
 export async function syncNotesFromCloud(): Promise<number> {

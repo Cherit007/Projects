@@ -24,6 +24,7 @@ import {
 } from '../utils/videoNotes'
 import {
   deleteVideoNote,
+  getVideoNote,
   listVideoNotes,
   putVideoNote,
   putVideoNotesBulk,
@@ -31,7 +32,10 @@ import {
 import { canonicalizeVideoSection } from '../utils/videoLibrary'
 import { duplicateNoteContent } from '../utils/noteKnowledge'
 import { mergeNoteBlocks } from '../utils/noteExtras'
-import { scheduleNotesCloudSave } from '../utils/notesCloudSync'
+import {
+  scheduleNotesCloudDelete,
+  scheduleNotesCloudSave,
+} from '../utils/notesCloudSync'
 
 export function useVideoNotes() {
   const [notes, setNotes] = useState<VideoNoteEntry[]>([])
@@ -173,7 +177,10 @@ export function useVideoNotes() {
         >
       >,
     ) => {
-      const existing = notes.find((n) => n.id === id)
+      // Read-modify-write from IDB so parallel topic/content saves don't
+      // clobber each other via a stale React closure.
+      const existing =
+        (await getVideoNote(id)) ?? notes.find((n) => n.id === id)
       if (!existing) throw new Error('Note not found')
       const blocks = patch.blocks
       const topicIds =
@@ -189,7 +196,29 @@ export function useVideoNotes() {
         images: blocks
           ? blocksToImages(blocks)
           : (patch.images ?? existing.images),
-        blocks: blocks ?? patch.blocks ?? existing.blocks,
+        // Preserve Appwrite paths from IDB when patch only changes text
+        blocks: blocks
+          ? blocks.map((b) => {
+              if (b.type !== 'image') return b
+              const prev = (existing.blocks ?? [])
+                .concat()
+                .find(
+                  (x) =>
+                    x.type === 'image' && x.image.id === b.image.id,
+                )
+              const prevImg =
+                prev && prev.type === 'image'
+                  ? prev.image
+                  : existing.images.find((i) => i.id === b.image.id)
+              return {
+                ...b,
+                image: {
+                  ...b.image,
+                  storagePath: b.image.storagePath || prevImg?.storagePath,
+                },
+              }
+            })
+          : (patch.blocks ?? existing.blocks),
         topicIds,
         fontPreset:
           patch.fontPreset !== undefined
@@ -229,6 +258,7 @@ export function useVideoNotes() {
   const removeNote = useCallback(async (id: string) => {
     await deleteVideoNote(id)
     setNotes((prev) => prev.filter((n) => n.id !== id))
+    scheduleNotesCloudDelete(id)
   }, [])
 
   const trashNote = useCallback(
@@ -352,7 +382,10 @@ export function useVideoNotes() {
 
   const purgeTrash = useCallback(async () => {
     const doomed = notes.filter((n) => n.trashedAt)
-    for (const n of doomed) await deleteVideoNote(n.id)
+    for (const n of doomed) {
+      await deleteVideoNote(n.id)
+      scheduleNotesCloudDelete(n.id)
+    }
     setNotes((prev) => prev.filter((n) => !n.trashedAt))
   }, [notes])
 

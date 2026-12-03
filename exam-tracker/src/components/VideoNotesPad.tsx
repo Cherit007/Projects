@@ -41,6 +41,7 @@ import {
   savePaperTheme,
   saveReaderMode,
   saveTypeScale,
+  savedAgoLabel,
   type NotePaperTheme,
   type SlashCommand,
 } from '../utils/notePadUi'
@@ -331,13 +332,25 @@ export function VideoNotesPad({
   const [padDirty, setPadDirty] = useState(false)
   const unsaved = padDirty || (hasContent && contentSig !== lastSavedSig)
   const busyRef = useRef(false)
+  /** If a save is in flight, queue another after it finishes (Docs-style). */
+  const pendingSaveRef = useRef(false)
+  const saveGenRef = useRef(0)
   const unsavedRef = useRef(unsaved)
   unsavedRef.current = unsaved
-  const saveStatus = unsaved
-    ? 'Unsaved'
-    : savedAtMs != null || editingId
-      ? 'Saved'
-      : 'New note'
+  const [tickMs, setTickMs] = useState(() => Date.now())
+  const saveStatus = busy
+    ? 'Saving…'
+    : unsaved
+      ? savedAgoLabel(savedAtMs, true, false)
+      : savedAtMs != null || editingId
+        ? savedAgoLabel(savedAtMs, false, false)
+        : 'New note'
+  // Refresh "Saved · Ns ago" while idle
+  useEffect(() => {
+    if (unsaved || busy || savedAtMs == null) return
+    const id = window.setInterval(() => setTickMs(Date.now()), 15000)
+    return () => window.clearInterval(id)
+  }, [unsaved, busy, savedAtMs, tickMs])
 
   const flash = useCallback((msg: string, ms = 1600) => {
     setStatus(msg)
@@ -1243,9 +1256,22 @@ export function VideoNotesPad({
   const save = useCallback(
     async (opts?: { silent?: boolean }) => {
       const flushed = flushEditorBlocks()
-      if (!blocksHaveContent(flushed) || busyRef.current) return
-      // Sync React state to DOM so remounts don't wipe the flush
-      setBlocks(flushed)
+      if (!blocksHaveContent(flushed)) return
+      if (busyRef.current) {
+        // Don't drop keystrokes that arrive mid-save — queue a follow-up.
+        pendingSaveRef.current = true
+        return
+      }
+      const gen = ++saveGenRef.current
+      const snapTopics = topicIds
+      const snapFont = fontPreset
+      const snapTime = timeDraft
+      const snapSig = JSON.stringify({
+        blocks: flushed,
+        topicIds: snapTopics,
+        fontPreset: snapFont,
+        timeDraft: snapTime,
+      })
       busyRef.current = true
       // Silent/close saves must not flip the UI into busy "…" mode
       if (!opts?.silent) setBusy(true)
@@ -1253,8 +1279,8 @@ export function VideoNotesPad({
         const row = libraryVideoId
           ? { id: libraryVideoId }
           : await onEnsureLibrary()
-        const ts = parseNoteTime(timeDraft) ?? timestampSec
-        const tags = topicIds.length ? topicIds : undefined
+        const ts = parseNoteTime(snapTime) ?? timestampSec
+        const tags = snapTopics.length ? snapTopics : undefined
         let saved: VideoNoteEntry
         if (editingId) {
           saved = await onUpdate(editingId, {
@@ -1262,7 +1288,7 @@ export function VideoNotesPad({
             timestampSec: ts,
             section,
             topicIds: tags,
-            fontPreset,
+            fontPreset: snapFont,
           })
         } else {
           saved = await onAdd({
@@ -1272,61 +1298,73 @@ export function VideoNotesPad({
             timestampSec: ts,
             blocks: flushed,
             topicIds: tags,
-            fontPreset,
+            fontPreset: snapFont,
           })
         }
-        const nextTopics = saved.topicIds ?? topicIds
-        const nextFont = saved.fontPreset ?? fontPreset
-        const nextTime =
-          saved.timestampSec != null
-            ? formatNoteClock(saved.timestampSec)
-            : timeDraft
+        // A newer save started — leave UI to that generation
+        if (gen !== saveGenRef.current) return
+
         setEditingId(saved.id)
-        if (opts?.silent) {
-          // Keep flushed blocks in memory; don't remount from IDB
-          setLastSavedSig(
-            JSON.stringify({
-              blocks: flushed,
-              topicIds,
-              fontPreset,
-              timeDraft,
-            }),
-          )
+        // Mark the snapshot we wrote as saved; if DOM moved on, stay dirty.
+        setLastSavedSig(snapSig)
+        const latest = flushEditorBlocksRef.current()
+        const latestSame =
+          JSON.stringify(latest) === JSON.stringify(flushed)
+        if (latestSame) {
+          setPadDirty(false)
+          clearPadDraft(videoId)
+          if (!opts?.silent) {
+            const nextTopics = saved.topicIds ?? snapTopics
+            const nextFont = saved.fontPreset ?? snapFont
+            const nextTime =
+              saved.timestampSec != null
+                ? formatNoteClock(saved.timestampSec)
+                : snapTime
+            setBlocks(flushed)
+            setTopicIds(nextTopics)
+            if (saved.fontPreset) setFontPreset(saved.fontPreset)
+            setLastSavedSig(
+              JSON.stringify({
+                blocks: flushed,
+                topicIds: nextTopics,
+                fontPreset: nextFont,
+                timeDraft: nextTime,
+              }),
+            )
+          }
         } else {
-          // Prefer what we just wrote (flushed) over a remount that can
-          // re-parse and drop list structure while the editor is settling.
-          setBlocks(flushed)
-          setTopicIds(nextTopics)
-          if (saved.fontPreset) setFontPreset(saved.fontPreset)
-          setLastSavedSig(
-            JSON.stringify({
-              blocks: flushed,
-              topicIds: nextTopics,
-              fontPreset: nextFont,
-              timeDraft: nextTime,
-            }),
-          )
+          setPadDirty(true)
+          pendingSaveRef.current = true
         }
-        setPadDirty(false)
-        clearPadDraft(videoId)
         setSavedAtMs(Date.now())
         rememberContinue(saved)
-        void pushNoteVersion({
-          noteId: saved.id,
-          body: saved.body,
-          blocks: flushed,
-          label: opts?.silent ? 'autosave' : 'save',
-        }).catch(() => {
-          /* versions are best-effort */
-        })
-        if (!opts?.silent) flash('Saved')
+        // Version on explicit Done only — avoid bloating IDB every keystroke pause
+        if (!opts?.silent) {
+          void pushNoteVersion({
+            noteId: saved.id,
+            body: saved.body,
+            blocks: flushed,
+            label: 'save',
+          }).catch(() => {
+            /* versions are best-effort */
+          })
+          flash('Saved')
+        }
       } catch (e) {
         if (!opts?.silent) {
           flash(e instanceof Error ? e.message : 'Save failed', 2400)
         }
       } finally {
-        busyRef.current = false
-        if (!opts?.silent) setBusy(false)
+        if (gen === saveGenRef.current) {
+          busyRef.current = false
+          if (!opts?.silent) setBusy(false)
+        }
+        if (pendingSaveRef.current) {
+          pendingSaveRef.current = false
+          window.setTimeout(() => {
+            void saveRef.current({ silent: true })
+          }, 0)
+        }
       }
     },
     [
@@ -1350,7 +1388,7 @@ export function VideoNotesPad({
   const saveRef = useRef(save)
   saveRef.current = save
 
-  // Sync draft from live DOM (IndexedDB write may not finish on unload)
+  // Sync draft from live DOM; always queue IDB save (even if one is in flight)
   useEffect(() => {
     if (!hydrated) return
     const persist = () => {
@@ -1365,14 +1403,13 @@ export function VideoNotesPad({
             caretOffset: caretRef.current.offset,
             alignedSavedSig: unsavedRef.current ? null : lastSavedSig,
           })
-          setBlocks(flushed)
         } else {
           clearPadDraft(videoId)
         }
       } catch {
         /* ignore */
       }
-      if (!unsavedRef.current || busyRef.current) return
+      if (!unsavedRef.current) return
       void saveRef.current({ silent: true })
     }
     const onVis = () => {
@@ -1388,13 +1425,22 @@ export function VideoNotesPad({
     }
   }, [hydrated, videoId, editingId, timeDraft, lastSavedSig])
 
-  // Periodic silent autosave so refresh rarely depends on unload timing
+  // Docs-style: debounce IDB save ~1.2s after edits pause
+  useEffect(() => {
+    if (!hydrated || !unsaved) return
+    const id = window.setTimeout(() => {
+      void saveRef.current({ silent: true })
+    }, 1200)
+    return () => window.clearTimeout(id)
+  }, [hydrated, unsaved, contentSig])
+
+  // Backstop autosave if the tab stays open mid-edit
   useEffect(() => {
     if (!hydrated) return
     const id = window.setInterval(() => {
-      if (!unsavedRef.current || busyRef.current) return
+      if (!unsavedRef.current) return
       void saveRef.current({ silent: true })
-    }, 12000)
+    }, 20000)
     return () => window.clearInterval(id)
   }, [hydrated])
 
