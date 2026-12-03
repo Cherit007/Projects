@@ -10195,22 +10195,49 @@ html.yt-split-watching .topbar-inner {
 .an-font-hand.an-pad-paper {
   --an-body-font: 'Caveat', 'Segoe Print', cursive;
   --an-title-font: 'Caveat', 'Segoe Print', cursive;
+  /* Pen ink for caret — Caveat strokes read as blue-black handwriting */
+  --an-caret: #234a7a;
   font-family: var(--an-body-font);
-  font-size: calc(1.35rem * var(--an-type-scale, 1));
+  font-size: calc(1.4rem * var(--an-type-scale, 1));
   font-weight: 500;
-  line-height: 1.45;
-  letter-spacing: 0.01em;
+  /* Match lined-paper rule pitch (1.55em) so caret sits on the lines */
+  line-height: 1.55;
+  letter-spacing: 0.015em;
 }
 
 .an-pad.an-font-hand .an-pad-text {
-  font-size: calc(1.38rem * var(--an-type-scale, 1));
+  font-size: 1em;
   font-weight: 500;
+  line-height: inherit;
+  letter-spacing: inherit;
+  caret-color: var(--an-caret, #234a7a);
 }
 
 .an-pad.an-font-hand .an-pad-text.title {
-  font-size: calc(1.85rem * var(--an-type-scale, 1));
+  font-size: 1.32em;
   font-weight: 700;
   letter-spacing: 0.01em;
+  caret-color: var(--an-caret, #234a7a);
+}
+
+.an-pad.an-font-hand .an-rich-editor,
+.an-pad.an-font-mixed .an-rich-editor {
+  caret-color: var(--an-caret, #234a7a);
+}
+
+.an-pad.an-font-hand .an-rich-editor::selection,
+.an-pad.an-font-hand .an-rich-editor *::selection,
+.an-pad.an-font-mixed .an-rich-editor::selection,
+.an-pad.an-font-mixed .an-rich-editor *::selection {
+  background: rgba(255, 214, 10, 0.42);
+  color: inherit;
+}
+
+/* Lined paper + hand: lock rule spacing to the same em as the caret/text */
+.an-pad.an-font-hand.an-paper-lined .an-pad-paper,
+.an-pad.an-font-mixed.an-paper-lined .an-pad-paper {
+  background-size: 100% 1.55em;
+  background-position: 0 0.9em;
 }
 
 .an-pad.an-font-mixed .an-pad-paper,
@@ -10218,21 +10245,25 @@ html.yt-split-watching .topbar-inner {
 .an-font-mixed.an-pad-paper {
   --an-body-font: 'Caveat', 'Segoe Print', cursive;
   --an-title-font: 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
+  --an-caret: #234a7a;
   font-family: var(--an-body-font);
-  font-size: calc(1.32rem * var(--an-type-scale, 1));
+  font-size: calc(1.36rem * var(--an-type-scale, 1));
   font-weight: 500;
-  line-height: 1.48;
+  line-height: 1.55;
 }
 
 .an-pad.an-font-mixed .an-pad-text {
-  font-size: calc(1.35rem * var(--an-type-scale, 1));
+  font-size: 1em;
+  line-height: inherit;
+  caret-color: var(--an-caret, #234a7a);
 }
 
 .an-pad.an-font-mixed .an-pad-text.title {
   font-family: var(--an-title-font);
-  font-size: calc(1.45rem * var(--an-type-scale, 1));
+  font-size: 1.12em;
   font-weight: 800;
   letter-spacing: -0.025em;
+  caret-color: var(--an-ink);
 }
 
 .an-pad.an-font-mixed .an-rich-h {
@@ -12187,6 +12218,16 @@ html.yt-split-watching .topbar-inner {
 .an-pad.an-paper-night .an-pad-text,
 .an-pad.an-paper-night .an-rich {
   color: var(--an-ink);
+}
+
+.an-pad.an-paper-night.an-font-hand,
+.an-pad.an-paper-night.an-font-mixed {
+  --an-caret: #8eb6ff;
+}
+
+.an-pad.an-paper-kraft.an-font-hand,
+.an-pad.an-paper-kraft.an-font-mixed {
+  --an-caret: #5a3a18;
 }
 
 .an-pad.an-paper-night .an-pad-text::placeholder {
