@@ -37,7 +37,8 @@ jobs:
         env:
           VITE_APPWRITE_ENDPOINT: https://nyc.cloud.appwrite.io/v1
           VITE_APPWRITE_PROJECT_ID: 69916a1f0034b93fdd9a
-          VITE_APPWRITE_NOTE_BUCKET: player_photos
+          # player_photos display name → bucket $id
+          VITE_APPWRITE_NOTE_BUCKET: 699f53cc002ac8e00a61
           VITE_APPWRITE_API_KEY: ${{ secrets.VITE_APPWRITE_API_KEY }}
         run: |
           set -e
@@ -51,7 +52,7 @@ jobs:
             "$VITE_APPWRITE_ENDPOINT/storage/buckets/$VITE_APPWRITE_NOTE_BUCKET")
           echo "Bucket GET HTTP $CODE"
           if [ "$CODE" = "200" ]; then
-            echo "Appwrite player_photos bucket OK"
+            echo "Appwrite player_photos ($VITE_APPWRITE_NOTE_BUCKET) OK"
             exit 0
           fi
           if [ "$CODE" = "401" ] || [ "$CODE" = "403" ]; then
@@ -59,7 +60,7 @@ jobs:
             exit 1
           fi
           if [ "$CODE" = "404" ]; then
-            echo "::error::Bucket id '$VITE_APPWRITE_NOTE_BUCKET' not found (name may differ from id)."
+            echo "::error::Bucket id '$VITE_APPWRITE_NOTE_BUCKET' not found."
             LIST=$(curl -sS -o /tmp/aw-buckets.json -w "%{http_code}" \
               -H "X-Appwrite-Project: $VITE_APPWRITE_PROJECT_ID" \
               -H "X-Appwrite-Key: $VITE_APPWRITE_API_KEY" \
@@ -96,7 +97,7 @@ PY
           # Non-secret Appwrite Storage defaults (project id = S3 access key id)
           VITE_APPWRITE_ENDPOINT: https://nyc.cloud.appwrite.io/v1
           VITE_APPWRITE_PROJECT_ID: 69916a1f0034b93fdd9a
-          VITE_APPWRITE_NOTE_BUCKET: player_photos
+          VITE_APPWRITE_NOTE_BUCKET: 699f53cc002ac8e00a61
           # Set repo secret VITE_APPWRITE_API_KEY (Appwrite API key secret / S3 secret)
           VITE_APPWRITE_API_KEY: ${{ secrets.VITE_APPWRITE_API_KEY }}
         run: |
