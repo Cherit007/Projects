@@ -40,9 +40,9 @@ type Frame = CaptureFrame
 
 export type CaptureSnipOptions = {
   /**
-   * Keep the YouTube player paused (default true).
-   * Avoids the “video resumes while freezing” glitch when opening From video
-   * from a paused Q&A form.
+   * After freezing, return the player to paused at the same timestamp
+   * (default true). A brief play still runs during the freeze so YouTube
+   * hides the big play button / controls — then we pause again.
    */
   keepPaused?: boolean
 }
@@ -109,10 +109,6 @@ export async function captureFrameForSnip(
     // Hard-guarantee pause after Q&A / snip freeze
     if (keepPaused) forcePlayerPaused()
   }
-}
-
-type CropTargetCtor = {
-  fromElement: (el: Element) => Promise<unknown>
 }
 
 type CroppableTrack = MediaStreamTrack & {
@@ -225,39 +221,32 @@ async function getTabCaptureStream(): Promise<MediaStream> {
   return rememberTabStream(stream)
 }
 
-async function cropTrackToElement(
-  track: CroppableTrack,
-  el: HTMLElement,
-): Promise<boolean> {
-  const CropTarget = (
-    window as unknown as { CropTarget?: CropTargetCtor }
-  ).CropTarget
-  if (!CropTarget?.fromElement || typeof track.cropTo !== 'function') {
-    return false
-  }
-  try {
-    const target = await CropTarget.fromElement(el)
-    await track.cropTo(target)
-    return true
-  } catch {
-    return false
-  }
-}
-
-/** Soft-crop a full-tab freeze to an element's viewport box (fallback). */
+/**
+ * Soft-crop a full-tab freeze to an element's viewport box.
+ * `insetCss` trims Chrome’s blue Element-Capture / share outline.
+ */
 function softCropFrameToElement(
   frame: Frame,
   video: HTMLVideoElement,
   el: HTMLElement,
+  insetCss = 4,
 ): Frame {
   const rect = el.getBoundingClientRect()
   if (rect.width < 8 || rect.height < 8) return frame
   const scaleX = frame.width / Math.max(1, window.innerWidth)
   const scaleY = frame.height / Math.max(1, window.innerHeight)
-  const sx = Math.max(0, Math.round(rect.left * scaleX))
-  const sy = Math.max(0, Math.round(rect.top * scaleY))
-  const sw = Math.min(frame.width - sx, Math.round(rect.width * scaleX))
-  const sh = Math.min(frame.height - sy, Math.round(rect.height * scaleY))
+  const insetX = Math.round(insetCss * scaleX)
+  const insetY = Math.round(insetCss * scaleY)
+  const sx = Math.max(0, Math.round(rect.left * scaleX) + insetX)
+  const sy = Math.max(0, Math.round(rect.top * scaleY) + insetY)
+  const sw = Math.min(
+    frame.width - sx,
+    Math.round(rect.width * scaleX) - insetX * 2,
+  )
+  const sh = Math.min(
+    frame.height - sy,
+    Math.round(rect.height * scaleY) - insetY * 2,
+  )
   if (sw < 8 || sh < 8) return frame
   const c = document.createElement('canvas')
   c.width = sw
@@ -313,38 +302,13 @@ function snapshotPlayerState(): PlayerSnapshot {
 }
 
 /**
- * Capture while staying paused — no play()/resume.
- */
-async function beginPausedPlayerReveal(
-  playerEl: HTMLElement,
-  primed: PlayerSnapshot,
-): Promise<CleanReveal> {
-  document.documentElement.classList.add('yt-frame-capturing')
-  const removeShield = mountHoverShield(playerEl)
-  try {
-    ;(document.activeElement as HTMLElement | null)?.blur?.()
-  } catch {
-    /* ignore */
-  }
-  forcePlayerPaused(primed.timeSec)
-  await delay(180)
-  return {
-    timeSec: primed.timeSec,
-    restore: () => {
-      forcePlayerPaused(primed.timeSec)
-      removeShield()
-      document.documentElement.classList.remove('yt-frame-capturing')
-    },
-  }
-}
-
-/**
- * Keep playback going + steal hover so YouTube hides pause/play chrome.
- * Only used when keepPaused is false.
+ * Brief play + hover steal so YouTube hides the big play button / controls.
+ * Always restores pause (+ seek) afterward when `restorePaused` is set.
  */
 async function beginCleanPlayerReveal(
   playerEl: HTMLElement,
   primed: PlayerSnapshot,
+  restorePaused: boolean,
 ): Promise<CleanReveal> {
   const b = getYouTubePlayerBridge()
   const { PLAYING } = ytPlayerState()
@@ -361,25 +325,23 @@ async function beginCleanPlayerReveal(
   if (b) b.play()
 
   if (b) {
-    const deadline = Date.now() + 2500
+    const deadline = Date.now() + 2200
     while (Date.now() < deadline) {
       if (b.getPlayerState() === PLAYING) break
       b.play()
-      await delay(120)
+      await delay(100)
     }
   }
 
-  await delay(2600)
+  // Desktop YouTube auto-hides chrome ~1.5–2s after hover leaves
+  await delay(2000)
 
   return {
     timeSec: primed.timeSec,
     restore: () => {
       try {
-        if (b && primed.wasPaused) {
-          b.pause()
-          if (Number.isFinite(primed.timeSec) && primed.timeSec >= 0) {
-            b.seekTo(primed.timeSec)
-          }
+        if (restorePaused || primed.wasPaused) {
+          forcePlayerPaused(primed.timeSec)
         }
       } catch {
         /* ignore */
@@ -410,9 +372,12 @@ export async function captureDisplayFrame(): Promise<Frame> {
 }
 
 /**
- * Capture the in-page YouTube player, cropped to the player box.
+ * Capture the in-page YouTube player, soft-cropped to the player box.
  * First call may ask to share this tab; later calls reuse that share.
- * Defaults to keeping the player paused (no auto-resume).
+ *
+ * Briefly plays so YouTube hides the play button / controls, freezes a
+ * clean still, then restores pause when keepPaused (default).
+ * Skips Element Capture `cropTo` (that paints Chrome’s blue restrict ring).
  */
 export async function captureYouTubePlayerFrame(
   opts: CaptureSnipOptions = {},
@@ -426,12 +391,18 @@ export async function captureYouTubePlayerFrame(
   document.documentElement.classList.add('yt-frame-capturing')
 
   const primed = snapshotPlayerState()
-  if (keepPaused) {
-    forcePlayerPaused(primed.timeSec)
-  }
 
   const stream = await getTabCaptureStream()
   const track = stream.getVideoTracks()[0] as CroppableTrack | undefined
+  // Clear any prior Element Capture crop — that API draws the blue outline
+  if (track && typeof track.cropTo === 'function') {
+    try {
+      await track.cropTo(null)
+    } catch {
+      /* ignore */
+    }
+  }
+
   const video = document.createElement('video')
   video.muted = true
   video.playsInline = true
@@ -439,25 +410,21 @@ export async function captureYouTubePlayerFrame(
 
   let restore: (() => void) | null = null
   try {
-    const cropped = track ? await cropTrackToElement(track, el) : false
     await video.play()
     await waitForVideoFrame(video)
 
-    const reveal = keepPaused
-      ? await beginPausedPlayerReveal(el, primed)
-      : await beginCleanPlayerReveal(el, primed)
+    // Always clear YT chrome (play button / CC) with a short play+hover steal
+    const reveal = await beginCleanPlayerReveal(el, primed, keepPaused)
     restore = reveal.restore
 
-    await waitForPaintedFrames(video, keepPaused ? 2 : 4)
-    await delay(keepPaused ? 60 : 120)
-
-    // Re-assert pause right before the freeze (stream grab must not leave YT playing)
-    if (keepPaused) forcePlayerPaused(primed.timeSec)
+    await waitForPaintedFrames(video, 4)
+    await delay(100)
 
     const frozen = freezeVideoElement(video)
     if (!frozen) throw new Error('Could not freeze the player frame')
 
-    const frame = cropped ? frozen : softCropFrameToElement(frozen, video, el)
+    // Soft-crop with inset — avoids Chrome blue share ring in the still
+    const frame = softCropFrameToElement(frozen, video, el, 5)
     return { ...frame, timeSec: primed.timeSec }
   } finally {
     restore?.()
