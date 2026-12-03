@@ -58,6 +58,16 @@ export function markdownToEditorHtml(raw: string): string {
       out.push('<ul>')
       while (i < lines.length) {
         const t = lines[i].trim()
+        if (!t) {
+          // Loose list: blank line between items — keep the list going
+          let j = i + 1
+          while (j < lines.length && !lines[j]!.trim()) j++
+          if (j < lines.length && /^[-*•]\s+/.test(lines[j]!.trim())) {
+            i = j
+            continue
+          }
+          break
+        }
         const b = t.match(/^[-*•]\s+(.*)$/)
         if (!b) break
         out.push(`<li>${inlineMdToHtml(b[1])}</li>`)
@@ -72,6 +82,16 @@ export function markdownToEditorHtml(raw: string): string {
       out.push('<ol>')
       while (i < lines.length) {
         const t = lines[i].trim()
+        if (!t) {
+          // Loose list: blank line between "1." / "2." must not split the <ol>
+          let j = i + 1
+          while (j < lines.length && !lines[j]!.trim()) j++
+          if (j < lines.length && /^\d+\.\s+/.test(lines[j]!.trim())) {
+            i = j
+            continue
+          }
+          break
+        }
         const n = t.match(/^\d+\.\s+(.*)$/)
         if (!n) break
         out.push(`<li>${inlineMdToHtml(n[1])}</li>`)
@@ -411,15 +431,23 @@ function inlineToMd(el: HTMLElement): string {
     s += nodeToInlineMd(node)
   }
   // Keep intentional multi-spaces (study spacing); only normalize NBSP/tabs.
-  return s.replace(/\u00a0/g, ' ').replace(/\t/g, ' ').trim()
+  // Collapse runaway blank lines from nested Enter-divs, keep real breaks.
+  return s
+    .replace(/\u00a0/g, ' ')
+    .replace(/\t/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .trim()
 }
 
 function nodeToInlineMd(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) {
-    // Preserve spaces between words / around highlights; collapse only newlines.
+    // Preserve spaces between words / around highlights; keep soft newlines.
     return (node.textContent || '')
       .replace(/\u00a0/g, ' ')
-      .replace(/[\n\r\t]+/g, ' ')
+      .replace(/\t/g, ' ')
+      .replace(/\r\n?/g, '\n')
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return ''
   const el = node as HTMLElement
@@ -468,8 +496,11 @@ function nodeToInlineMd(node: Node): string {
     return inner
   }
   if (tag === 'div' || tag === 'p') {
-    // Rare inline wrapper from paste — keep CSS emphasis
-    return applyCssInlineMd(el, inlineToMd(el))
+    // Chrome CE inserts nested <div>s on Enter (esp. inside <li>).
+    // Those MUST become markdown newlines or line breaks vanish on save.
+    const inner = applyCssInlineMd(el, inlineToMd(el))
+    if (!inner) return '\n'
+    return `\n${inner}\n`
   }
   if (tag === 'ul' || tag === 'ol') return '' // handled at block level
   return applyCssInlineMd(el, inlineToMd(el))
