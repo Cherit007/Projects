@@ -93,6 +93,15 @@ function collectNoteImages(note: VideoNoteEntry): VideoNoteImage[] {
         map.set(b.image.id, b.image)
       }
     }
+    if (b.type === 'qa') {
+      for (const img of [b.qa.questionImage, b.qa.answerImage]) {
+        if (!img?.id) continue
+        const prev = map.get(img.id)
+        if (!prev || (!prev.dataUrl && img.dataUrl)) {
+          map.set(img.id, img)
+        }
+      }
+    }
   }
   return [...map.values()]
 }
@@ -106,9 +115,27 @@ function applyImageMap(
     if (!images.some((i) => i.id === id)) images.push(img)
   }
   const blocks = note.blocks?.map((b) => {
-    if (b.type !== 'image') return b
-    const filled = byId.get(b.image.id)
-    return filled ? { ...b, image: filled } : b
+    if (b.type === 'image') {
+      const filled = byId.get(b.image.id)
+      return filled ? { ...b, image: filled } : b
+    }
+    if (b.type === 'qa') {
+      const qImg = b.qa.questionImage
+        ? byId.get(b.qa.questionImage.id) ?? b.qa.questionImage
+        : undefined
+      const aImg = b.qa.answerImage
+        ? byId.get(b.qa.answerImage.id) ?? b.qa.answerImage
+        : undefined
+      return {
+        ...b,
+        qa: {
+          ...b.qa,
+          ...(qImg ? { questionImage: qImg } : {}),
+          ...(aImg ? { answerImage: aImg } : {}),
+        },
+      }
+    }
+    return b
   })
   return normalizeVideoNote({ ...note, images, blocks })
 }
@@ -159,11 +186,37 @@ async function cloudSafeNote(note: VideoNoteEntry): Promise<CloudNoteDoc> {
   }
 
   const blocks = n.blocks?.map((b) => {
-    if (b.type !== 'image') return b
-    const stub = uploaded.get(b.image.id)
-    return stub
-      ? { ...b, image: stub }
-      : { ...b, image: stripImagePayload(b.image) }
+    if (b.type === 'image') {
+      const stub = uploaded.get(b.image.id)
+      return stub
+        ? { ...b, image: stub }
+        : { ...b, image: stripImagePayload(b.image) }
+    }
+    if (b.type === 'qa') {
+      return {
+        ...b,
+        qa: {
+          question: b.qa.question,
+          answer: b.qa.answer,
+          ...(b.qa.description ? { description: b.qa.description } : {}),
+          ...(b.qa.questionImage
+            ? {
+                questionImage:
+                  uploaded.get(b.qa.questionImage.id) ??
+                  stripImagePayload(b.qa.questionImage),
+              }
+            : {}),
+          ...(b.qa.answerImage
+            ? {
+                answerImage:
+                  uploaded.get(b.qa.answerImage.id) ??
+                  stripImagePayload(b.qa.answerImage),
+              }
+            : {}),
+        },
+      }
+    }
+    return b
   })
 
   return {

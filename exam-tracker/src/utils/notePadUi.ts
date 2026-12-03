@@ -22,6 +22,7 @@ export type SlashCommandId =
   | 'math'
   | 'shorthand'
   | 'margin'
+  | 'qa'
 
 export type SlashCommand = {
   id: SlashCommandId
@@ -156,6 +157,12 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     label: 'Margin notes',
     hint: 'Show mnemonic & translation margin',
     aliases: ['margin', 'mnemonic', 'hindi', 'meaning'],
+  },
+  {
+    id: 'qa',
+    label: 'Q&A card',
+    hint: 'Insert a reveal-answer question anywhere',
+    aliases: ['qa', 'quiz', 'flashcard', 'ask'],
   },
 ]
 

@@ -70,11 +70,24 @@ export async function pushNoteVersion(input: {
     createdAt: new Date().toISOString(),
     label: input.label,
     body: input.body,
-    blocks: input.blocks.map((b) =>
-      b.type === 'text'
-        ? { ...b }
-        : { ...b, image: { ...b.image } },
-    ),
+    blocks: input.blocks.map((b) => {
+      if (b.type === 'text') return { ...b }
+      if (b.type === 'qa') {
+        return {
+          ...b,
+          qa: {
+            ...b.qa,
+            ...(b.qa.questionImage
+              ? { questionImage: { ...b.qa.questionImage } }
+              : {}),
+            ...(b.qa.answerImage
+              ? { answerImage: { ...b.qa.answerImage } }
+              : {}),
+          },
+        }
+      }
+      return { ...b, image: { ...b.image } }
+    }),
   }
   const db = await openDb()
   const tx = db.transaction(STORE, 'readwrite')

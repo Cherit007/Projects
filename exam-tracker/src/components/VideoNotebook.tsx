@@ -152,22 +152,45 @@ export function VideoNotebook({
 
       <div className="yt-notebook-composer" onPaste={onPaste}>
         <div className="yt-notebook-blocks">
-          {blocks.map((b) =>
-            b.type === 'text' ? (
-              <textarea
-                key={b.id}
-                data-block-id={b.id}
-                rows={compact ? 2 : 3}
-                value={b.text}
-                onFocus={() => setActiveTextId(b.id)}
-                onChange={(e) => setText(b.id, e.target.value)}
-                placeholder={
-                  b.id === firstTextId
-                    ? 'Write a note… paste a screenshot with Ctrl/Cmd+V'
-                    : 'Notes under this screenshot…'
-                }
-              />
-            ) : (
+          {blocks.map((b) => {
+            if (b.type === 'text') {
+              return (
+                <textarea
+                  key={b.id}
+                  data-block-id={b.id}
+                  rows={compact ? 2 : 3}
+                  value={b.text}
+                  onFocus={() => setActiveTextId(b.id)}
+                  onChange={(e) => setText(b.id, e.target.value)}
+                  placeholder={
+                    b.id === firstTextId
+                      ? 'Write a note… paste a screenshot with Ctrl/Cmd+V'
+                      : 'Notes under this screenshot…'
+                  }
+                />
+              )
+            }
+            if (b.type === 'qa') {
+              return (
+                <div key={b.id} className="yt-notebook-qa">
+                  <strong>Q.</strong> {b.qa.question}
+                  <em> A. {b.qa.answer}</em>
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() =>
+                      setBlocks((prev) => {
+                        const next = prev.filter((x) => x.id !== b.id)
+                        return next.length ? next : emptyDraftBlocks()
+                      })
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+              )
+            }
+            return (
               <figure key={b.id} className="yt-notebook-shot">
                 <img src={b.image.dataUrl} alt="" />
                 <button
@@ -183,8 +206,8 @@ export function VideoNotebook({
                   Remove
                 </button>
               </figure>
-            ),
-          )}
+            )
+          })}
         </div>
         <div className="yt-notebook-tools">
           <label>

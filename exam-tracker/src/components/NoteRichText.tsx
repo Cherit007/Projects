@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import type { VideoNoteBlock } from '../utils/videoNotes'
 import { CollapsibleSection } from './CollapsibleSection'
+import { NoteQaCard } from './NoteQaCard'
 import { NoteShotInk } from './NoteShotInk'
 
 type ParsedNode =
@@ -301,6 +302,7 @@ export function NoteBlocksRead({
   className?: string
   tape?: boolean
 }) {
+  let qaIndex = 0
   return (
     <div className={className ?? 'an-blocks-read'}>
       {blocks.map((b) => {
@@ -308,6 +310,17 @@ export function NoteBlocksRead({
           if (!b.text.trim()) return null
           return (
             <NoteRichText key={b.id} text={b.text} tape={tape} collapsible />
+          )
+        }
+        if (b.type === 'qa') {
+          qaIndex += 1
+          return (
+            <NoteQaCard
+              key={b.id}
+              index={qaIndex}
+              qa={b.qa}
+              readOnly
+            />
           )
         }
         if (b.collapsed) {

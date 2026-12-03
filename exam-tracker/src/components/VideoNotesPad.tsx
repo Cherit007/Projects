@@ -61,6 +61,7 @@ import {
   emptyTextBlock,
   formatNoteClock,
   insertImageAfterText,
+  insertQaAfterText,
   loadPadDraft,
   newNoteId,
   noteBlocks,
@@ -69,6 +70,7 @@ import {
   noteTitle,
   parseNoteTime,
   savePadDraft,
+  type NoteQaPayload,
   type VideoNoteBlock,
   type VideoNoteEntry,
   type VideoNoteImage,
@@ -114,6 +116,7 @@ import {
   emptyMarginData,
   type NoteMarginData,
 } from './NoteMarginColumn'
+import { NoteQaCard, NoteQaInsertForm } from './NoteQaCard'
 import { defaultTopicIdForSection } from '../utils/noteStudy'
 import {
   captureYouTubePlayerFrame,
@@ -305,6 +308,7 @@ export function VideoNotesPad({
   const [marginData, setMarginData] = useState<NoteMarginData>(() =>
     emptyMarginData(),
   )
+  const [qaFormOpen, setQaFormOpen] = useState(false)
   const [readProgress, setReadProgress] = useState(0)
   /** YouTube split textbook chrome (cover / margin layout). */
   const ytTextbook = embedded && !studioMode
@@ -792,6 +796,49 @@ export function VideoNotesPad({
 
   const removeBlock = (id: string) => {
     setBlocks((prev) => compactNoteBlocks(prev.filter((b) => b.id !== id)))
+  }
+
+  const setQa = (blockId: string, qa: NoteQaPayload) => {
+    setBlocks((prev) =>
+      prev.map((b) => (b.id === blockId && b.type === 'qa' ? { ...b, qa } : b)),
+    )
+    setPadDirty(true)
+  }
+
+  const insertQaCard = (qa: NoteQaPayload) => {
+    const where = resolvePasteTarget()
+    const split = where.split
+      ? {
+          before: where.split.before.replace(/\s+$/, ''),
+          after: where.split.after.replace(/^\s+/, ''),
+        }
+      : null
+    if (split && where.textBlockId && split.before.trim()) {
+      editorRefs.current.get(where.textBlockId)?.setMarkdown(split.before)
+    }
+    let scrollId: string | null = null
+    setBlocks((prev) => {
+      const result = insertQaAfterText(
+        prev,
+        where.textBlockId,
+        qa,
+        where.caret,
+        split,
+      )
+      scrollId = result.qaBlockId
+      setFocusTextId(result.focusTextId)
+      setActiveTextId(result.focusTextId)
+      return result.blocks
+    })
+    setPadDirty(true)
+    setDismissCoach(true)
+    flash('Q&A card added')
+    window.setTimeout(() => {
+      if (!scrollId || !paperRef.current) return
+      paperRef.current
+        .querySelector(`[data-block-id="${scrollId}"]`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 80)
   }
 
   /** Header pills — persist immediately when the note already exists. */
@@ -1291,10 +1338,14 @@ export function VideoNotesPad({
       if (!searchLower) return true
       const title = noteTitle(n).toLowerCase()
       if (title.includes(searchLower)) return true
-      return noteBlocks(n).some(
-        (b) =>
-          b.type === 'text' && b.text.toLowerCase().includes(searchLower),
-      )
+      return noteBlocks(n).some((b) => {
+        if (b.type === 'text') return b.text.toLowerCase().includes(searchLower)
+        if (b.type === 'qa') {
+          const hay = `${b.qa.question} ${b.qa.answer} ${b.qa.description ?? ''}`
+          return hay.toLowerCase().includes(searchLower)
+        }
+        return false
+      })
     },
     [searchLower],
   )
@@ -1724,6 +1775,10 @@ export function VideoNotesPad({
       setMarginOpen(true)
       return
     }
+    if (cmd.id === 'qa') {
+      setQaFormOpen(true)
+      return
+    }
     if (CALLOUT_SLASH_IDS.has(cmd.id)) {
       const md = calloutMarkdown(cmd.id, '')
       handle.insertMarkdownAtCaret(md)
@@ -1972,11 +2027,17 @@ export function VideoNotesPad({
   const restoreVersion = (v: NoteVersion) => {
     setBlocks(
       compactNoteBlocks(
-        v.blocks.map((b) =>
-          b.type === 'text'
-            ? { ...b }
-            : { ...b, image: { ...b.image, ink: b.image.ink?.map((s) => ({ ...s })) } },
-        ),
+        v.blocks.map((b) => {
+          if (b.type === 'text') return { ...b }
+          if (b.type === 'qa') return { ...b, qa: { ...b.qa } }
+          return {
+            ...b,
+            image: {
+              ...b.image,
+              ink: b.image.ink?.map((s) => ({ ...s })),
+            },
+          }
+        }),
       ),
     )
     setVersionsOpen(false)
@@ -2700,72 +2761,93 @@ export function VideoNotesPad({
                 className="an-blocks-read an-pad-reader-body"
               />
             ) : (
-              blocks.map((b) =>
-                b.type === 'text' ? (
-                  <div
-                    key={b.id}
-                    className="an-pad-edit-wrap"
-                    data-block-id={b.id}
-                  >
-                    <NoteRichEditor
-                      ref={(handle) => {
-                        if (handle) editorRefs.current.set(b.id, handle)
-                        else editorRefs.current.delete(b.id)
-                      }}
-                      className={`${b.id === firstTextId ? 'title' : ''}${
-                        searchLower &&
-                        b.text.toLowerCase().includes(searchLower)
-                          ? ' an-pad-text-hit'
-                          : ''
-                      }`}
-                      value={b.text}
-                      html={b.html}
-                      placeholder={
-                        b.id === firstTextId
-                          ? 'Title'
-                          : 'Notes under this screenshot…'
-                      }
-                      onFocus={() => {
-                        if (blurTimerRef.current) {
-                          window.clearTimeout(blurTimerRef.current)
-                          blurTimerRef.current = null
+              blocks.map((b, bi) => {
+                if (b.type === 'text') {
+                  return (
+                    <div
+                      key={b.id}
+                      className="an-pad-edit-wrap"
+                      data-block-id={b.id}
+                    >
+                      <NoteRichEditor
+                        ref={(handle) => {
+                          if (handle) editorRefs.current.set(b.id, handle)
+                          else editorRefs.current.delete(b.id)
+                        }}
+                        className={`${b.id === firstTextId ? 'title' : ''}${
+                          searchLower &&
+                          b.text.toLowerCase().includes(searchLower)
+                            ? ' an-pad-text-hit'
+                            : ''
+                        }`}
+                        value={b.text}
+                        html={b.html}
+                        placeholder={
+                          b.id === firstTextId
+                            ? 'Title'
+                            : 'Notes under this screenshot…'
                         }
-                        setActiveTextId(b.id)
-                      }}
-                      onBlur={() => {
-                        blurTimerRef.current = window.setTimeout(() => {
-                          setSlashMenu(null)
-                          setSelBubble(null)
-                          blurTimerRef.current = null
-                        }, 180)
-                      }}
-                      onKeyDown={(e) => {
-                        onEditorKeyDown(e)
-                        const el = editorRefs.current.get(b.id)?.el()
-                        if (el) {
-                          // Defer so DOM text is updated
-                          requestAnimationFrame(() => {
+                        onFocus={() => {
+                          if (blurTimerRef.current) {
+                            window.clearTimeout(blurTimerRef.current)
+                            blurTimerRef.current = null
+                          }
+                          setActiveTextId(b.id)
+                        }}
+                        onBlur={() => {
+                          blurTimerRef.current = window.setTimeout(() => {
+                            setSlashMenu(null)
+                            setSelBubble(null)
+                            blurTimerRef.current = null
+                          }, 180)
+                        }}
+                        onKeyDown={(e) => {
+                          onEditorKeyDown(e)
+                          const el = editorRefs.current.get(b.id)?.el()
+                          if (el) {
+                            requestAnimationFrame(() => {
+                              refreshSlash(b.id, el)
+                              refreshSelBubble(b.id, el)
+                            })
+                          }
+                        }}
+                        onSelect={() => {
+                          const el = editorRefs.current.get(b.id)?.el()
+                          if (el) {
                             refreshSlash(b.id, el)
                             refreshSelBubble(b.id, el)
-                          })
-                        }
-                      }}
-                      onSelect={() => {
-                        const el = editorRefs.current.get(b.id)?.el()
-                        if (el) {
-                          refreshSlash(b.id, el)
-                          refreshSelBubble(b.id, el)
-                        }
-                      }}
-                      onChange={(md, html) => {
-                        setText(b.id, md, html)
-                        if (hasContent || md.trim()) setDismissCoach(true)
-                        const el = editorRefs.current.get(b.id)?.el()
-                        if (el) refreshSlash(b.id, el)
-                      }}
-                    />
-                  </div>
-                ) : (
+                          }
+                        }}
+                        onChange={(md, html) => {
+                          setText(b.id, md, html)
+                          if (hasContent || md.trim()) setDismissCoach(true)
+                          const el = editorRefs.current.get(b.id)?.el()
+                          if (el) refreshSlash(b.id, el)
+                        }}
+                      />
+                    </div>
+                  )
+                }
+                if (b.type === 'qa') {
+                  const qaIndex = blocks
+                    .slice(0, bi + 1)
+                    .filter((x) => x.type === 'qa').length
+                  return (
+                    <div
+                      key={b.id}
+                      className="an-pad-qa-wrap"
+                      data-block-id={b.id}
+                    >
+                      <NoteQaCard
+                        index={qaIndex}
+                        qa={b.qa}
+                        onChange={(qa) => setQa(b.id, qa)}
+                        onRemove={() => removeBlock(b.id)}
+                      />
+                    </div>
+                  )
+                }
+                return (
                   <figure
                     key={b.id}
                     className={`an-pad-shot${b.collapsed ? ' is-collapsed' : ''}`}
@@ -2777,7 +2859,6 @@ export function VideoNotesPad({
                         return
                       }
                       const t = e.target as HTMLElement
-                      // Don't steal ink-tool clicks or active draw gestures
                       if (
                         t.closest(
                           '.an-shot-ink-tools, .an-pad-shot-x, .an-pad-shot-collapse, button, a',
@@ -2846,14 +2927,14 @@ export function VideoNotesPad({
                       </>
                     )}
                   </figure>
-                ),
-              )
+                )
+              })
             )}
 
             <div className="an-pad-meta an-pad-hide-reader">
               <p className="an-pad-tip-line an-pad-hide-focus">
                 Header pills link this note into Topics progress · Aa font &
-                paper · ⌂ reader · /shorthand · /margin
+                paper · ⌂ reader · /qa · /shorthand · /margin
               </p>
             </div>
           </div>
@@ -3072,6 +3153,17 @@ export function VideoNotesPad({
           </button>
           <button
             type="button"
+            className="an-pad-float-wide"
+            title="Add Q&A card at cursor (/qa)"
+            onClick={() => setQaFormOpen(true)}
+          >
+            <span className="material-symbols-outlined" aria-hidden>
+              quiz
+            </span>
+            Q&A
+          </button>
+          <button
+            type="button"
             title="Handwriting canvas"
             onClick={() => setHandOpen(true)}
           >
@@ -3173,6 +3265,12 @@ export function VideoNotesPad({
         </div>
         )}
       </div>
+
+      <NoteQaInsertForm
+        open={qaFormOpen && !effectiveReader}
+        onClose={() => setQaFormOpen(false)}
+        onSubmit={insertQaCard}
+      />
 
       {sheetOpen && (
         <div className="an-pad-sheet" role="dialog" aria-label="All notes">

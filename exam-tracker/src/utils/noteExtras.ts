@@ -38,6 +38,24 @@ export function noteToMarkdown(note: VideoNoteEntry): string {
   for (const b of noteBlocks(note)) {
     if (b.type === 'text') {
       lines.push(b.text.trimEnd(), '')
+    } else if (b.type === 'qa') {
+      const qLine = b.qa.question.trim()
+        ? `**Q.** ${b.qa.question}`
+        : b.qa.questionImage
+          ? '**Q.** *(image)*'
+          : '**Q.**'
+      const aLine = b.qa.answer.trim()
+        ? `**A.** ${b.qa.answer}`
+        : b.qa.answerImage
+          ? '**A.** *(image)*'
+          : '**A.**'
+      lines.push(
+        qLine,
+        '',
+        aLine,
+        b.qa.description ? `_${b.qa.description}_` : '',
+        '',
+      )
     } else {
       lines.push(
         `![screenshot](${b.image.dataUrl.slice(0, 48)}…)`,
@@ -66,6 +84,21 @@ export function printNotePdf(note: VideoNoteEntry) {
     .map((b) => {
       if (b.type === 'text') {
         return `<pre style="white-space:pre-wrap;font:inherit">${escapeHtml(b.text)}</pre>`
+      }
+      if (b.type === 'qa') {
+        const qImg = b.qa.questionImage?.dataUrl
+          ? `<img src="${b.qa.questionImage.dataUrl}" style="max-width:100%;margin-top:8px"/>`
+          : ''
+        const aImg = b.qa.answerImage?.dataUrl
+          ? `<img src="${b.qa.answerImage.dataUrl}" style="max-width:100%;margin-top:8px"/>`
+          : ''
+        const qText = b.qa.question.trim()
+          ? escapeHtml(b.qa.question)
+          : ''
+        const aText = b.qa.answer.trim()
+          ? escapeHtml(b.qa.answer)
+          : ''
+        return `<section style="border:1px solid #ccc;border-radius:10px;padding:12px;margin:12px 0"><strong>Q.</strong> ${qText}${qImg}<p><strong>A.</strong> ${aText}</p>${aImg}${b.qa.description ? `<p><em>${escapeHtml(b.qa.description)}</em></p>` : ''}</section>`
       }
       return `<figure><img src="${b.image.dataUrl}" style="max-width:100%"/><figcaption>${escapeHtml(b.image.caption || '')}</figcaption></figure>`
     })
