@@ -1,7 +1,6 @@
 /**
- * Firebase notes sync — text + screenshots.
- * Image bytes live in Storage; Firestore holds markdown blocks + image stubs
- * (caption/ink/storagePath) so notes round-trip across devices.
+ * Firebase notes sync (text + linkage) + Appwrite Storage for screenshots.
+ * Firestore keeps markdown blocks and image stubs; image bytes live in Appwrite.
  */
 
 import {
@@ -12,9 +11,14 @@ import {
   serverTimestamp,
   type Firestore,
 } from 'firebase/firestore'
-import { getBlob, ref, uploadBytes } from 'firebase/storage'
-import { getFirebaseDb, getFirebaseStorage } from '../lib/firebase'
+import { getFirebaseDb } from '../lib/firebase'
 import { getCloudUser } from '../lib/cloudSync'
+import {
+  downloadNoteImageFromAppwrite,
+  isAppwriteNoteImagesConfigured,
+  parseAppwriteStoragePath,
+  uploadNoteImageToAppwrite,
+} from '../lib/appwriteNoteImages'
 import {
   normalizeVideoNote,
   type NoteSourceRef,
@@ -59,58 +63,6 @@ export type CloudNoteDoc = {
 
 let notesSaveTimer: ReturnType<typeof setTimeout> | null = null
 
-async function dataUrlToBlob(dataUrl: string): Promise<Blob | null> {
-  if (!dataUrl?.startsWith('data:')) return null
-  try {
-    const res = await fetch(dataUrl)
-    return await res.blob()
-  } catch {
-    return null
-  }
-}
-
-async function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result || ''))
-    reader.onerror = () => reject(reader.error ?? new Error('read failed'))
-    reader.readAsDataURL(blob)
-  })
-}
-
-function noteImagePath(uid: string, noteId: string, imageId: string): string {
-  return `users/${uid}/notes/${noteId}/${imageId}.jpg`
-}
-
-async function uploadNoteImage(
-  uid: string,
-  noteId: string,
-  img: VideoNoteImage,
-): Promise<string | undefined> {
-  if (!img.dataUrl?.startsWith('data:')) return img.storagePath
-  const storage = getFirebaseStorage()
-  if (!storage) return img.storagePath
-  const blob = await dataUrlToBlob(img.dataUrl)
-  if (!blob) return img.storagePath
-  const path = noteImagePath(uid, noteId, img.id)
-  await uploadBytes(ref(storage, path), blob, {
-    contentType: blob.type || 'image/jpeg',
-  })
-  return path
-}
-
-async function downloadNoteImage(path: string | undefined): Promise<string> {
-  if (!path) return ''
-  const storage = getFirebaseStorage()
-  if (!storage) return ''
-  try {
-    const blob = await getBlob(ref(storage, path))
-    return await blobToDataUrl(blob)
-  } catch {
-    return ''
-  }
-}
-
 function stripImagePayload(
   img: VideoNoteImage,
   storagePath?: string,
@@ -134,7 +86,6 @@ function collectNoteImages(note: VideoNoteEntry): VideoNoteImage[] {
   for (const b of note.blocks ?? []) {
     if (b.type === 'image' && b.image?.id) {
       const prev = map.get(b.image.id)
-      // Prefer the copy that still has pixels
       if (!prev || (!prev.dataUrl && b.image.dataUrl)) {
         map.set(b.image.id, b.image)
       }
@@ -159,14 +110,41 @@ function applyImageMap(
   return normalizeVideoNote({ ...note, images, blocks })
 }
 
-async function cloudSafeNote(
-  uid: string,
-  note: VideoNoteEntry,
-): Promise<CloudNoteDoc> {
+async function uploadNoteImage(
+  img: VideoNoteImage,
+): Promise<string | undefined> {
+  if (!img.dataUrl?.startsWith('data:')) return img.storagePath
+  if (!isAppwriteNoteImagesConfigured()) {
+    console.warn(
+      'Appwrite note images not configured — skipping screenshot upload',
+    )
+    return img.storagePath
+  }
+  try {
+    return await uploadNoteImageToAppwrite(img.id, img.dataUrl)
+  } catch (e) {
+    console.warn('Appwrite note image upload failed', img.id, e)
+    return img.storagePath
+  }
+}
+
+async function downloadNoteImage(path: string | undefined): Promise<string> {
+  if (!path) return ''
+  // Legacy Firebase Storage paths are ignored; only Appwrite refs hydrate
+  if (!parseAppwriteStoragePath(path)) return ''
+  if (!isAppwriteNoteImagesConfigured()) return ''
+  try {
+    return await downloadNoteImageFromAppwrite(path)
+  } catch {
+    return ''
+  }
+}
+
+async function cloudSafeNote(note: VideoNoteEntry): Promise<CloudNoteDoc> {
   const n = normalizeVideoNote(note)
   const uploaded = new Map<string, VideoNoteImage>()
   for (const img of collectNoteImages(n)) {
-    const storagePath = await uploadNoteImage(uid, n.id, img)
+    const storagePath = await uploadNoteImage(img)
     uploaded.set(
       img.id,
       stripImagePayload(
@@ -179,7 +157,9 @@ async function cloudSafeNote(
   const blocks = n.blocks?.map((b) => {
     if (b.type !== 'image') return b
     const stub = uploaded.get(b.image.id)
-    return stub ? { ...b, image: stub } : { ...b, image: stripImagePayload(b.image) }
+    return stub
+      ? { ...b, image: stub }
+      : { ...b, image: stripImagePayload(b.image) }
   })
 
   return {
@@ -333,12 +313,14 @@ export function mergeLocalAndCloudNote(
   )
 }
 
-/** Download any stubbed screenshots from Storage into dataUrls. */
+/** Download any stubbed screenshots from Appwrite into dataUrls. */
 async function hydrateNoteImages(
   note: VideoNoteEntry,
 ): Promise<VideoNoteEntry> {
   const imgs = collectNoteImages(note)
-  if (!imgs.some((i) => !i.dataUrl && i.storagePath)) return note
+  if (!imgs.some((i) => !i.dataUrl && parseAppwriteStoragePath(i.storagePath))) {
+    return note
+  }
 
   const byId = new Map<string, VideoNoteImage>()
   for (const img of imgs) {
@@ -346,7 +328,7 @@ async function hydrateNoteImages(
       byId.set(img.id, img)
       continue
     }
-    if (!img.storagePath) {
+    if (!parseAppwriteStoragePath(img.storagePath)) {
       byId.set(img.id, img)
       continue
     }
@@ -369,7 +351,7 @@ export async function pushNotesToCloud(
   const rows = notes ?? (await listVideoNotes())
   let n = 0
   for (const note of rows) {
-    const payload = await cloudSafeNote(uid, note)
+    const payload = await cloudSafeNote(note)
     await setDoc(
       doc(notesCol(db, uid), note.id),
       {
@@ -387,7 +369,7 @@ export async function pushOneNoteToCloud(note: VideoNoteEntry): Promise<void> {
   const uid = getCloudUser()
   const db = getFirebaseDb()
   if (!uid || !db) return
-  const payload = await cloudSafeNote(uid, note)
+  const payload = await cloudSafeNote(note)
   await setDoc(
     doc(notesCol(db, uid), note.id),
     { ...payload, cloudUpdatedAt: serverTimestamp() },
@@ -433,8 +415,8 @@ export async function syncNotesFromCloud(): Promise<number> {
     const nextImgs = collectNoteImages(next)
     const imagesChanged =
       prevImgs.length !== nextImgs.length ||
-      nextImgs.some((img, i) => {
-        const p = prevImgs.find((x) => x.id === img.id) ?? prevImgs[i]
+      nextImgs.some((img) => {
+        const p = prevImgs.find((x) => x.id === img.id)
         return (
           !p ||
           Boolean(img.dataUrl) !== Boolean(p.dataUrl) ||
@@ -457,7 +439,6 @@ export async function syncNotesFromCloud(): Promise<number> {
     localMap.delete(row.id)
   }
 
-  // Keep purely local notes that never hit cloud — still try to hydrate
   for (const leftover of localMap.values()) {
     merged.push(await hydrateNoteImages(leftover))
   }
