@@ -5050,6 +5050,19 @@ html.yt-frame-capturing .pane-resize-handle {
   pointer-events: none !important;
 }
 
+/*
+ * Steal hover from the YouTube iframe so controls auto-hide, but stay invisible
+ * in the tab capture (opacity: 0 still receives pointer events).
+ */
+.yt-capture-hover-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  opacity: 0;
+  cursor: none;
+  background: transparent;
+}
+
 .yt-player-host,
 .yt-player-host iframe {
   width: 100%;

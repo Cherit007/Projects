@@ -48,6 +48,21 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
 }
 
+function ytPlayerState(): {
+  PLAYING: number
+  PAUSED: number
+} {
+  const YT = (
+    window as unknown as {
+      YT?: { PlayerState?: { PAUSED?: number; PLAYING?: number } }
+    }
+  ).YT
+  return {
+    PLAYING: YT?.PlayerState?.PLAYING ?? 1,
+    PAUSED: YT?.PlayerState?.PAUSED ?? 2,
+  }
+}
+
 async function waitForVideoFrame(video: HTMLVideoElement): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const t = window.setTimeout(
@@ -71,6 +86,31 @@ async function waitForVideoFrame(video: HTMLVideoElement): Promise<void> {
   await new Promise<void>((r) =>
     requestAnimationFrame(() => requestAnimationFrame(() => r())),
   )
+}
+
+/** Prefer a fresh painted frame from the capture stream when the browser supports it. */
+async function waitForPaintedFrames(
+  video: HTMLVideoElement,
+  count: number,
+): Promise<void> {
+  const anyVideo = video as HTMLVideoElement & {
+    requestVideoFrameCallback?: (
+      cb: (now: number, meta: unknown) => void,
+    ) => number
+  }
+  if (typeof anyVideo.requestVideoFrameCallback !== 'function') {
+    await delay(120 * count)
+    return
+  }
+  for (let i = 0; i < count; i++) {
+    await new Promise<void>((resolve) => {
+      const t = window.setTimeout(() => resolve(), 800)
+      anyVideo.requestVideoFrameCallback!(() => {
+        window.clearTimeout(t)
+        resolve()
+      })
+    })
+  }
 }
 
 async function openTabCaptureStream(): Promise<MediaStream> {
@@ -136,56 +176,105 @@ function softCropFrameToElement(
   }
 }
 
+/**
+ * Invisible hit-target over the player so YouTube thinks the mouse left.
+ * Opacity 0 → not visible in the tab capture; pointer-events still steal hover.
+ */
+function mountHoverShield(playerEl: HTMLElement): () => void {
+  const shield = document.createElement('div')
+  shield.className = 'yt-capture-hover-shield'
+  shield.setAttribute('aria-hidden', 'true')
+  const wrap = playerEl.classList.contains('yt-player-wrap')
+    ? playerEl
+    : playerEl.closest('.yt-player-wrap') || playerEl
+  const host = wrap instanceof HTMLElement ? wrap : playerEl
+  const prevPos = host.style.position
+  if (getComputedStyle(host).position === 'static') {
+    host.style.position = 'relative'
+  }
+  host.appendChild(shield)
+  return () => {
+    shield.remove()
+    host.style.position = prevPos
+  }
+}
+
 type CleanReveal = {
   timeSec: number
   restore: () => void
 }
 
 /**
- * Briefly play so YouTube hides pause/play chrome. Caller must capture, then
- * call `restore()` to put the player back where the student paused.
+ * Keep playback going + steal hover so YouTube hides pause/play chrome.
+ * Call `restore()` after the freeze to return to the paused timestamp.
  */
-async function beginCleanPlayerReveal(): Promise<CleanReveal> {
+async function beginCleanPlayerReveal(
+  playerEl: HTMLElement,
+  primed: { timeSec: number; wasPaused: boolean },
+): Promise<CleanReveal> {
   const b = getYouTubePlayerBridge()
-  const timeSec = b?.getCurrentTime() ?? 0
-  if (!b) {
-    return { timeSec, restore: () => undefined }
-  }
-
-  const YT = (
-    window as unknown as {
-      YT?: { PlayerState?: { PAUSED?: number; PLAYING?: number } }
-    }
-  ).YT
-  const pausedCode = YT?.PlayerState?.PAUSED
-  const state = b.getPlayerState()
-  const wasPaused =
-    pausedCode != null ? state === pausedCode : state !== 1 /* PLAYING */
+  const { PLAYING } = ytPlayerState()
 
   document.documentElement.classList.add('yt-frame-capturing')
+  const removeShield = mountHoverShield(playerEl)
 
-  if (wasPaused) {
-    b.play()
-    // YouTube fades overlays shortly after playback resumes
-    await delay(480)
-  } else {
-    await delay(80)
+  // Blur anything focused so the iframe doesn't keep "active" chrome
+  try {
+    ;(document.activeElement as HTMLElement | null)?.blur?.()
+  } catch {
+    /* ignore */
   }
 
+  if (b) b.play()
+
+  // Wait until the API reports PLAYING (playVideo after share-dialog is async)
+  if (b) {
+    const deadline = Date.now() + 2500
+    while (Date.now() < deadline) {
+      if (b.getPlayerState() === PLAYING) break
+      b.play()
+      await delay(120)
+    }
+  }
+
+  // Desktop YouTube keeps controls while hovered; shield steals hover, then
+  // chrome auto-hides after ~1.5–2.5s. Display capture also lags a few frames.
+  await delay(2600)
+
   return {
-    timeSec,
+    timeSec: primed.timeSec,
     restore: () => {
       try {
-        if (wasPaused) {
+        if (b && primed.wasPaused) {
           b.pause()
-          if (Number.isFinite(timeSec) && timeSec >= 0) b.seekTo(timeSec)
+          if (Number.isFinite(primed.timeSec) && primed.timeSec >= 0) {
+            b.seekTo(primed.timeSec)
+          }
         }
       } catch {
         /* ignore */
       }
+      removeShield()
       document.documentElement.classList.remove('yt-frame-capturing')
     },
   }
+}
+
+/** Kick playback immediately (while the click gesture is fresh) before share UI. */
+function primePlayerPlayback(): { timeSec: number; wasPaused: boolean } {
+  const b = getYouTubePlayerBridge()
+  const timeSec = b?.getCurrentTime() ?? 0
+  const { PLAYING, PAUSED } = ytPlayerState()
+  const state = b?.getPlayerState() ?? null
+  const wasPaused = state == null ? true : state === PAUSED || state !== PLAYING
+  if (b) {
+    try {
+      b.play()
+    } catch {
+      /* ignore */
+    }
+  }
+  return { timeSec, wasPaused }
 }
 
 /** Share-this-tab capture — works with YouTube iframes after the user picks the tab. */
@@ -208,7 +297,7 @@ export async function captureDisplayFrame(): Promise<Frame> {
 }
 
 /**
- * One-shot: capture the in-page YouTube player (clean frame, no app chrome),
+ * One-shot: capture the in-page YouTube player without pause/control chrome,
  * cropped to the player box. Needs a one-time "share this tab" click in Chromium.
  */
 export async function captureYouTubePlayerFrame(): Promise<
@@ -218,6 +307,9 @@ export async function captureYouTubePlayerFrame(): Promise<
   if (!el) {
     throw new Error('No YouTube player on this page')
   }
+
+  // Start playing before the share dialog so chrome can begin fading
+  const primed = primePlayerPlayback()
 
   const stream = await openTabCaptureStream()
   const track = stream.getVideoTracks()[0] as CroppableTrack | undefined
@@ -232,24 +324,25 @@ export async function captureYouTubePlayerFrame(): Promise<
     await video.play()
     await waitForVideoFrame(video)
 
-    const reveal = await beginCleanPlayerReveal()
+    const reveal = await beginCleanPlayerReveal(el, primed)
     restore = reveal.restore
-    // Let the clean (chrome-free) frame paint into the capture stream
-    await delay(80)
-    await new Promise<void>((r) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => r())),
-    )
+
+    await waitForPaintedFrames(video, 4)
+    await delay(120)
 
     const frozen = freezeVideoElement(video)
     if (!frozen) throw new Error('Could not freeze the player frame')
 
     const frame = cropped ? frozen : softCropFrameToElement(frozen, video, el)
-    return { ...frame, timeSec: reveal.timeSec }
+    return { ...frame, timeSec: primed.timeSec }
   } finally {
     restore?.()
     stream.getTracks().forEach((t) => t.stop())
     video.srcObject = null
     document.documentElement.classList.remove('yt-frame-capturing')
+    document
+      .querySelectorAll('.yt-capture-hover-shield')
+      .forEach((n) => n.remove())
   }
 }
 

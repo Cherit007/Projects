@@ -1776,7 +1776,7 @@ export function VideoNotesPad({
           timeSec = Math.floor(video.currentTime || timeSec || 0)
         } else {
           // YouTube iframe: share this tab once → crop player → paste at caret
-          flash('Allow “This tab” once — inserting at your cursor…', 3200)
+          flash('Allow “This tab” — hiding player chrome, then inserting…', 4200)
           const frame = await captureYouTubePlayerFrame()
           dataUrl = frame.dataUrl
           width = frame.width
