@@ -249,6 +249,18 @@ export function NoteBlocksRead({
           if (!b.text.trim()) return null
           return <NoteRichText key={b.id} text={b.text} tape={tape} />
         }
+        if (b.collapsed) {
+          return (
+            <figure key={b.id} className="an-block-fig is-collapsed">
+              <div className="an-pad-shot-peek an-pad-shot-peek--static">
+                <img src={b.image.dataUrl} alt="" draggable={false} />
+                <span className="an-pad-shot-peek-label">
+                  {b.image.caption?.trim() || 'Screenshot'}
+                </span>
+              </div>
+            </figure>
+          )
+        }
         return (
           <figure key={b.id} className="an-block-fig">
             <NoteShotInk

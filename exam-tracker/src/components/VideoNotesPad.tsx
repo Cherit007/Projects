@@ -1076,6 +1076,14 @@ export function VideoNotesPad({
     )
   }
 
+  const setImageCollapsed = (blockId: string, collapsed: boolean) => {
+    setBlocks((prev) =>
+      prev.map((b) =>
+        b.id === blockId && b.type === 'image' ? { ...b, collapsed } : b,
+      ),
+    )
+  }
+
   const outline = useMemo(() => extractNoteOutline(blocks), [blocks])
 
   const searchLower = searchQuery.trim().toLowerCase()
@@ -2281,11 +2289,11 @@ export function VideoNotesPad({
                 ) : (
                   <figure
                     key={b.id}
-                    className="an-pad-shot"
+                    className={`an-pad-shot${b.collapsed ? ' is-collapsed' : ''}`}
                     data-block-id={b.id}
-                    draggable={!readerMode}
+                    draggable={!readerMode && !b.collapsed}
                     onDragStart={(e) => {
-                      if (readerMode) {
+                      if (readerMode || b.collapsed) {
                         e.preventDefault()
                         return
                       }
@@ -2293,7 +2301,7 @@ export function VideoNotesPad({
                       // Don't steal ink-tool clicks or active draw gestures
                       if (
                         t.closest(
-                          '.an-shot-ink-tools, .an-pad-shot-x, button, a',
+                          '.an-shot-ink-tools, .an-pad-shot-x, .an-pad-shot-collapse, button, a',
                         ) ||
                         t.closest(
                           '.an-shot-ink.tool-arrow, .an-shot-ink.tool-underline',
@@ -2315,18 +2323,49 @@ export function VideoNotesPad({
                       setDropActive(false)
                     }}
                   >
-                    <NoteShotInk
-                      image={b.image}
-                      onChange={(img) => setImage(b.id, img)}
-                    />
-                    <button
-                      type="button"
-                      className="an-pad-shot-x"
-                      onClick={() => removeBlock(b.id)}
-                      title="Remove screenshot"
-                    >
-                      ×
-                    </button>
+                    {b.collapsed ? (
+                      <button
+                        type="button"
+                        className="an-pad-shot-peek"
+                        onClick={() => setImageCollapsed(b.id, false)}
+                        title="Expand screenshot"
+                      >
+                        <img
+                          src={b.image.dataUrl}
+                          alt=""
+                          draggable={false}
+                        />
+                        <span className="an-pad-shot-peek-label">
+                          {b.image.caption?.trim() || 'Screenshot'}
+                        </span>
+                        <span className="an-pad-shot-peek-chev" aria-hidden>
+                          ▾
+                        </span>
+                      </button>
+                    ) : (
+                      <>
+                        <NoteShotInk
+                          image={b.image}
+                          onChange={(img) => setImage(b.id, img)}
+                        />
+                        <button
+                          type="button"
+                          className="an-pad-shot-collapse"
+                          onClick={() => setImageCollapsed(b.id, true)}
+                          title="Collapse screenshot"
+                        >
+                          ▴
+                        </button>
+                        <button
+                          type="button"
+                          className="an-pad-shot-x"
+                          onClick={() => removeBlock(b.id)}
+                          title="Remove screenshot"
+                        >
+                          ×
+                        </button>
+                      </>
+                    )}
                   </figure>
                 ),
               )

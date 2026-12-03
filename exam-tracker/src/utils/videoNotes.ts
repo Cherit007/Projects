@@ -68,7 +68,13 @@ export type VideoNoteImage = {
 /** Interleaved Apple Notes–style blocks: text, then pic, then notes under it… */
 export type VideoNoteBlock =
   | { id: string; type: 'text'; text: string }
-  | { id: string; type: 'image'; image: VideoNoteImage }
+  | {
+      id: string
+      type: 'image'
+      image: VideoNoteImage
+      /** Compact strip so surrounding notes stay visible */
+      collapsed?: boolean
+    }
 
 export type VideoNoteEntry = {
   id: string
