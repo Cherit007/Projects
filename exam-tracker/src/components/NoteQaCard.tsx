@@ -5,6 +5,16 @@ import {
   type NoteQaPayload,
   type VideoNoteImage,
 } from '../utils/videoNotes'
+import { VideoFrameSnip } from './VideoFrameSnip'
+
+function dataUrlToQaImage(dataUrl: string, caption: string): VideoNoteImage {
+  return {
+    id: newNoteId('img'),
+    dataUrl,
+    createdAt: new Date().toISOString(),
+    caption,
+  }
+}
 
 type CardProps = {
   index: number
@@ -71,6 +81,7 @@ function QaSideFields({
   value,
   onChange,
   autoFocus,
+  allowVideoSnip = true,
 }: {
   label: string
   placeholder: string
@@ -78,8 +89,11 @@ function QaSideFields({
   value: SideDraft
   onChange: (next: SideDraft) => void
   autoFocus?: boolean
+  /** Freeze / crop from the playing video (same whiteboard snip as notes). */
+  allowVideoSnip?: boolean
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
+  const [snipOpen, setSnipOpen] = useState(false)
   const src = imageSrc(value.image)
 
   return (
@@ -110,6 +124,19 @@ function QaSideFields({
             }
           }}
         />
+        {allowVideoSnip ? (
+          <button
+            type="button"
+            className="an-qa-img-btn"
+            title="Freeze and crop from the video"
+            onClick={() => setSnipOpen(true)}
+          >
+            <span className="material-symbols-outlined" aria-hidden>
+              crop
+            </span>
+            From video
+          </button>
+        ) : null}
         <button
           type="button"
           className="an-qa-img-btn"
@@ -118,7 +145,7 @@ function QaSideFields({
           <span className="material-symbols-outlined" aria-hidden>
             image
           </span>
-          {src ? 'Replace image' : 'Add image'}
+          {src ? 'Upload' : 'Upload image'}
         </button>
         {src ? (
           <button
@@ -133,7 +160,21 @@ function QaSideFields({
       {src ? (
         <img className="an-qa-shot an-qa-shot--draft" src={src} alt="" />
       ) : null}
-      <p className="an-qa-side-hint">Text, image, or both</p>
+      <p className="an-qa-side-hint">
+        Text, image from video, upload, or both
+      </p>
+      {snipOpen ? (
+        <VideoFrameSnip
+          onCancel={() => setSnipOpen(false)}
+          onCapture={(dataUrl) => {
+            onChange({
+              ...value,
+              image: dataUrlToQaImage(dataUrl, `${label} snip`),
+            })
+            setSnipOpen(false)
+          }}
+        />
+      ) : null}
     </div>
   )
 }
@@ -352,7 +393,7 @@ export function NoteQaInsertForm({ open, onClose, onSubmit }: FormProps) {
         </header>
         <p className="an-qa-modal-hint">
           Inserts a reveal-answer card at the cursor. Question and answer can
-          each be text, an image, or both.
+          each be text, a video snip, an upload, or both.
         </p>
         <QaSideFields
           label="Question"

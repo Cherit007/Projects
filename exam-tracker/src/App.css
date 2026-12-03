@@ -9621,7 +9621,8 @@ html.yt-split-watching .topbar-inner {
 .an-snip-layer {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  /* Above Q&A insert/edit modal (z-index 100) so From video works mid-form */
+  z-index: 120;
   display: grid;
   place-items: center;
   padding: 1rem;
