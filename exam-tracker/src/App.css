@@ -9445,6 +9445,35 @@ html.yt-split-watching .topbar-inner {
   position: relative;
 }
 
+.an-pad-block-slot--gapless {
+  height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Empty “notes under screenshot” rows: thin until focused */
+.an-pad-block-slot--slim .an-pad-edit-wrap {
+  margin: 0.05rem 0;
+}
+
+.an-pad-block-slot--slim .an-rich-editor.is-empty:not(.title) {
+  min-height: 0.45rem;
+  padding-block: 0;
+  opacity: 0.55;
+}
+
+.an-pad-block-slot--slim:focus-within .an-rich-editor.is-empty:not(.title) {
+  min-height: 1.6rem;
+  opacity: 1;
+}
+
+.an-pad-block-slot--gapless + .an-pad-block-slot .an-pad-shot,
+.an-pad-block-slot--gapless + .an-pad-block-slot .an-pad-qa-wrap {
+  margin-top: 0.25rem;
+}
+
 .an-pad-drop-line {
   height: 3px;
   margin: 0.15rem 0 0.35rem;
@@ -9459,36 +9488,44 @@ html.yt-split-watching .topbar-inner {
   position: absolute;
   top: 0.45rem;
   left: 0.35rem;
-  z-index: 2;
+  z-index: 5;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.35rem;
-  height: 1.35rem;
+  width: 1.5rem;
+  height: 1.5rem;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.96);
   border: 1px solid #cfd6d1;
-  color: #717973;
-  font-size: 0.7rem;
+  color: #414944;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 800;
   letter-spacing: -0.12em;
   line-height: 1;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease;
+  opacity: 0.72;
+  cursor: grab;
+  pointer-events: auto;
+  transition:
+    opacity 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.an-pad-drag-handle:hover,
+.an-pad-drag-handle:focus-visible {
+  opacity: 1;
+  border-color: #1b4332;
+  color: #1b4332;
+}
+
+.an-pad-drag-handle:active {
+  cursor: grabbing;
 }
 
 .an-pad-drag-handle--shot {
   top: 0.55rem;
   left: 0.55rem;
-}
-
-.an-pad-qa-wrap:hover .an-pad-drag-handle,
-.an-pad-qa-wrap:focus-within .an-pad-drag-handle,
-.an-pad-shot:hover .an-pad-drag-handle,
-.an-pad-shot:focus-within .an-pad-drag-handle,
-.an-pad-qa-wrap.is-dragging .an-pad-drag-handle,
-.an-pad-shot.is-dragging .an-pad-drag-handle {
-  opacity: 1;
 }
 
 .an-pad-qa-wrap.is-dragging,
@@ -10381,7 +10418,7 @@ html.yt-split-watching .topbar-inner {
 
 .an-pad-shot {
   position: relative;
-  margin: 0.75rem 0 0.35rem;
+  margin: 0.4rem 0 0.25rem;
   border-radius: 6px;
   overflow: hidden;
   border: 1.5px solid rgba(28, 28, 30, 0.55);
@@ -17104,7 +17141,8 @@ html.np-mode-read .ns-paper-stage .an-pad-canvas-wrap {
 /* ── Note Q&A cards (reveal answer) ─────────────────────────── */
 .an-pad-qa-wrap {
   position: relative;
-  margin: 0.65rem 0 0.85rem;
+  margin: 0.35rem 0 0.55rem;
+  padding-left: 0.15rem;
 }
 
 .an-qa {

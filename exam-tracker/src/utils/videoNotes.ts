@@ -307,6 +307,19 @@ export function blocksHaveContent(blocks: VideoNoteBlock[]): boolean {
   })
 }
 
+/** True when a text block has no visible content (ignores empty HTML shells). */
+export function isBlankTextBlock(b: VideoNoteBlock): boolean {
+  if (b.type !== 'text') return false
+  if (b.text.trim()) return false
+  if (!b.html?.trim()) return true
+  const stripped = b.html
+    .replace(/<br\s*\/?>/gi, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, '')
+  return !stripped
+}
+
 /**
  * Drop blank text that sits immediately before an image (tall empty gap),
  * collapse consecutive blank texts, and keep a notes field under every shot.
@@ -317,8 +330,7 @@ export function compactNoteBlocks(blocks: VideoNoteBlock[]): VideoNoteBlock[] {
     const b = blocks[i]!
     const next = blocks[i + 1]
     if (
-      b.type === 'text' &&
-      !b.text.trim() &&
+      isBlankTextBlock(b) &&
       (next?.type === 'image' || next?.type === 'qa')
     ) {
       continue
@@ -341,12 +353,7 @@ export function compactNoteBlocks(blocks: VideoNoteBlock[]): VideoNoteBlock[] {
   const collapsed: VideoNoteBlock[] = []
   for (const b of ensured) {
     const prev = collapsed[collapsed.length - 1]
-    if (
-      b.type === 'text' &&
-      !b.text.trim() &&
-      prev?.type === 'text' &&
-      !prev.text.trim()
-    ) {
+    if (isBlankTextBlock(b) && prev && isBlankTextBlock(prev)) {
       continue
     }
     collapsed.push(b)

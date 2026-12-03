@@ -65,6 +65,7 @@ import {
   formatNoteClock,
   insertImageAfterText,
   insertQaAfterText,
+  isBlankTextBlock,
   loadPadDraft,
   moveMediaBlockToIndex,
   newNoteId,
@@ -1150,14 +1151,17 @@ export function VideoNotesPad({
   const beginBlockDrag = (
     e: ReactDragEvent,
     blockId: string,
-    opts?: { skipClosest?: string },
+    opts?: { skipClosest?: string; force?: boolean },
   ) => {
     if (effectiveReader) {
       e.preventDefault()
       return
     }
     const t = e.target as HTMLElement
+    const fromHandle = Boolean(t.closest('.an-pad-drag-handle'))
     if (
+      !opts?.force &&
+      !fromHandle &&
       t.closest(
         opts?.skipClosest ||
           '.an-shot-ink-tools, .an-pad-shot-x, .an-pad-shot-collapse, .an-qa-tools, .an-qa-reveal, .an-qa-img-btn, .an-qa-save, .an-qa-cancel, button, a, textarea, input, [contenteditable="true"]',
@@ -2887,8 +2891,32 @@ export function VideoNotesPad({
                   ) : null
 
                 if (b.type === 'text') {
+                  const next = blocks[bi + 1]
+                  const gapBeforeMedia =
+                    isBlankTextBlock(b) &&
+                    next &&
+                    (next.type === 'image' || next.type === 'qa')
+                  // Collapse blank editors that only create white space above shots/cards
+                  if (gapBeforeMedia) {
+                    return (
+                      <div
+                        key={b.id}
+                        className="an-pad-block-slot an-pad-block-slot--gapless"
+                      >
+                        {dropLine}
+                        <div data-block-id={b.id} hidden aria-hidden />
+                      </div>
+                    )
+                  }
+                  const blankUnderMedia =
+                    isBlankTextBlock(b) && b.id !== firstTextId
                   return (
-                    <div key={b.id} className="an-pad-block-slot">
+                    <div
+                      key={b.id}
+                      className={`an-pad-block-slot${
+                        blankUnderMedia ? ' an-pad-block-slot--slim' : ''
+                      }`}
+                    >
                       {dropLine}
                       <div
                         className="an-pad-edit-wrap"
@@ -2966,17 +2994,20 @@ export function VideoNotesPad({
                           dragBlockId === b.id ? ' is-dragging' : ''
                         }`}
                         data-block-id={b.id}
-                        draggable={!effectiveReader}
-                        onDragStart={(e) => beginBlockDrag(e, b.id)}
-                        onDragEnd={() => clearBlockDrag()}
                       >
-                        <span
+                        <button
+                          type="button"
                           className="an-pad-drag-handle"
                           title="Drag to move"
-                          aria-hidden
+                          draggable={!effectiveReader}
+                          onDragStart={(e) => {
+                            e.stopPropagation()
+                            beginBlockDrag(e, b.id, { force: true })
+                          }}
+                          onDragEnd={() => clearBlockDrag()}
                         >
                           ⋮⋮
-                        </span>
+                        </button>
                         <NoteQaCard
                           index={qaIndex}
                           qa={b.qa}
@@ -3008,13 +3039,23 @@ export function VideoNotesPad({
                       }}
                       onDragEnd={() => clearBlockDrag()}
                     >
-                      <span
+                      <button
+                        type="button"
                         className="an-pad-drag-handle an-pad-drag-handle--shot"
                         title="Drag to move"
-                        aria-hidden
+                        draggable={!effectiveReader && !b.collapsed}
+                        onDragStart={(e) => {
+                          e.stopPropagation()
+                          if (b.collapsed) {
+                            e.preventDefault()
+                            return
+                          }
+                          beginBlockDrag(e, b.id, { force: true })
+                        }}
+                        onDragEnd={() => clearBlockDrag()}
                       >
                         ⋮⋮
-                      </span>
+                      </button>
                       {b.collapsed ? (
                         <button
                           type="button"
