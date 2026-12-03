@@ -1,0 +1,10 @@
+---
+description: Git workflow instructions for pushing changes
+globs: 
+alwaysApply: true
+---
+
+# Git Workflow
+- After completing any requested code changes and verifying there are no errors, automatically stage, commit, and push the changes directly to the `main` branch.
+- Write a clear, concise commit message summarizing the changes.
+- Do not create a new branch or open a pull request unless explicitly asked.
