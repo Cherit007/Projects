@@ -103,6 +103,7 @@ import { NoteTopicPills } from './NoteTopicPills'
 import { VideoFrameSnip } from './VideoFrameSnip'
 import { defaultTopicIdForSection } from '../utils/noteStudy'
 import {
+  captureYouTubePlayerFrame,
   findCaptureVideo,
   freezeVideoElement,
 } from '../utils/videoFrameCapture'
@@ -1748,28 +1749,46 @@ export function VideoNotesPad({
     flash('Whiteboard snip pinned')
   }
 
-  /** Capture HTML5 <video> frame at caret + OCR. YouTube iframe → open snip. */
+  /** Capture video frame at caret. YouTube → auto tab/region grab (clean still). */
   const captureVideoFrame = () => {
     const video = findCaptureVideo()
-    const frozen = video ? freezeVideoElement(video) : null
-    if (!frozen || !video) {
-      // YouTube embeds never expose a readable <video> — use snip fallbacks
-      setSnipOpen(true)
-      flash('YouTube blocks direct grab — capture tab or paste a snip', 2600)
-      return
-    }
+    const direct = video ? freezeVideoElement(video) : null
+
     void (async () => {
       try {
-        const stamp = formatNoteClock(
-          Math.floor(video.currentTime || timestampSec || 0),
-        )
+        let dataUrl: string
+        let width: number
+        let height: number
+        let timeSec = timestampSec || 0
+
+        if (direct && video) {
+          dataUrl = direct.dataUrl
+          width = direct.width
+          height = direct.height
+          timeSec = Math.floor(video.currentTime || timeSec || 0)
+        } else {
+          // YouTube iframe: share this tab once → crop player → paste at caret
+          flash('Allow “This tab” once — inserting at your cursor…', 3200)
+          const frame = await captureYouTubePlayerFrame()
+          dataUrl = frame.dataUrl
+          width = frame.width
+          height = frame.height
+          timeSec = Math.floor(frame.timeSec || timeSec || 0)
+        }
+
+        const stamp = formatNoteClock(timeSec)
         const img: VideoNoteImage = {
           id: newNoteId('img'),
-          dataUrl: frozen.dataUrl,
+          dataUrl,
           createdAt: new Date().toISOString(),
           caption: `Frame ${stamp}`,
         }
         const where = resolvePasteTarget()
+        if (where.split && where.textBlockId && where.split.before.trim()) {
+          editorRefs.current
+            .get(where.textBlockId)
+            ?.setMarkdown(where.split.before)
+        }
         setBlocks((prev) => {
           const result = insertImageAfterText(
             prev,
@@ -1786,12 +1805,12 @@ export function VideoNotesPad({
         try {
           const { ocrCanvasToText } = await import('../utils/pdfPageOcr')
           const c = document.createElement('canvas')
-          c.width = frozen.width
-          c.height = frozen.height
+          c.width = width
+          c.height = height
           const ctx = c.getContext('2d')
           if (ctx) {
             const bitmap = await createImageBitmap(
-              await (await fetch(frozen.dataUrl)).blob(),
+              await (await fetch(dataUrl)).blob(),
             )
             ctx.drawImage(bitmap, 0, 0)
             bitmap.close()
@@ -1808,8 +1827,24 @@ export function VideoNotesPad({
         } catch {
           flash('Frame captured (OCR unavailable)')
         }
-      } catch {
-        flash('Could not capture frame', 1800)
+      } catch (e) {
+        const name = e instanceof DOMException || e instanceof Error ? e.name : ''
+        const msg = e instanceof Error ? e.message : ''
+        const canceled = /NotAllowed|Abort|Permission|denied|cancel/i.test(
+          `${name} ${msg}`,
+        )
+        if (canceled) {
+          flash('Capture canceled', 1800)
+          return
+        }
+        // Last resort: snip / paste UI
+        setSnipOpen(true)
+        flash(
+          e instanceof Error
+            ? `${e.message} — paste a screenshot or crop instead`
+            : 'Could not capture — paste a screenshot instead',
+          2800,
+        )
       }
     })()
   }
@@ -2494,7 +2529,7 @@ export function VideoNotesPad({
           {!standalone && (
             <button
               type="button"
-              title="Capture full video frame at caret"
+              title="Capture paused video frame at cursor (clean still)"
               onClick={() => captureVideoFrame()}
             >
               ⧉
