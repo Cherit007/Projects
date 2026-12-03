@@ -181,6 +181,8 @@ export function NotesPage() {
   )
   const [mode, setMode] = useState<DocMode>('edit')
   const [insightsOpen, setInsightsOpen] = useState(true)
+  const [readProgress, setReadProgress] = useState(0)
+  const paperScrollRef = useRef<HTMLDivElement>(null)
   const [tabs, setTabs] = useState<NoteTab[]>(() => loadTabs())
   const cols = useResizableColumns({
     storageKey: 'exampulse-ns-cols-v1',
@@ -207,6 +209,32 @@ export function NotesPage() {
       ? `${noteTitle(current)} · Notes Studio`
       : 'Notes Studio · ExamPulse'
   }, [current])
+
+  // Thin reading-progress line while in Read mode
+  useEffect(() => {
+    if (mode !== 'read') {
+      setReadProgress(0)
+      return
+    }
+    const root = paperScrollRef.current
+    if (!root) return
+    const scroller =
+      (root.querySelector('.an-pad-canvas-wrap') as HTMLElement | null) || root
+    const onScroll = () => {
+      const max = scroller.scrollHeight - scroller.clientHeight
+      const pct =
+        max <= 0 ? 100 : Math.min(100, Math.round((scroller.scrollTop / max) * 100))
+      setReadProgress(pct)
+    }
+    onScroll()
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    return () => scroller.removeEventListener('scroll', onScroll)
+  }, [mode, noteId, current?.updatedAt])
+
+  const noteMastered = Boolean(
+    current?.revision &&
+      (current.revision.reps >= 3 || current.revision.interval >= 21),
+  )
 
   useEffect(() => {
     saveNotesStudioView(view)
@@ -959,7 +987,36 @@ export function NotesPage() {
         )}
 
         <div className="ns-editor-body">
-          <div className="ns-paper-stage">
+          <div className="ns-paper-stage" ref={paperScrollRef}>
+            {mode === 'read' && current ? (
+              <div className="ns-read-chrome" aria-hidden={false}>
+                <div
+                  className="ns-read-progress"
+                  role="progressbar"
+                  aria-valuenow={readProgress}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Reading progress"
+                >
+                  <i style={{ width: `${readProgress}%` }} />
+                </div>
+                <div className="ns-read-cover">
+                  <span className="ns-cover-chip" title="Note cover">
+                    <Icon name="menu_book" />
+                    Cover
+                  </span>
+                  {noteMastered ? (
+                    <span className="ns-mastered-stamp">
+                      <Icon name="task_alt" />
+                      SM-2 Mastered
+                    </span>
+                  ) : current.revision ? (
+                    <span className="ns-pill">SM-2 Active</span>
+                  ) : null}
+                  <span className="ns-read-pct">{readProgress}% read</span>
+                </div>
+              </div>
+            ) : null}
             {!noteId || !current ? (
               <div className="ns-editor-empty">
                 <Icon name="edit_note" />
@@ -986,6 +1043,7 @@ export function NotesPage() {
                 ready={ready}
                 initialNoteId={noteId}
                 embedded
+                studioMode={mode}
                 standalone={
                   !current || isStandaloneNote(current) || padVideoId === STANDALONE_NOTE_VIDEO_ID
                 }
@@ -1051,18 +1109,25 @@ export function NotesPage() {
                   <button
                     type="button"
                     className="ns-new-btn"
-                    disabled={!current}
+                    disabled={!current || noteMastered}
                     onClick={() => {
-                      if (!noteId) return
+                      if (!noteId || !current) return
                       void (async () => {
-                        if (!current?.revision) await scheduleNoteRevision(noteId)
-                        await reviewNoteRevision(noteId, 1)
-                        showToast('Marked revised (SM-2)')
+                        // Complete the SM-2 cycle in one action → Mastered stamp
+                        await updateNote(noteId, {
+                          revision: {
+                            due: current.revision?.due ?? new Date().toISOString().slice(0, 10),
+                            interval: Math.max(21, current.revision?.interval ?? 21),
+                            ease: current.revision?.ease ?? 2.5,
+                            reps: Math.max(3, (current.revision?.reps ?? 0) + 1),
+                          },
+                        })
+                        showToast('SM-2 Mastered')
                       })()
                     }}
                   >
                     <Icon name="task_alt" />
-                    Mark as Revised
+                    {noteMastered ? 'Mastered' : 'Mark Mastered'}
                   </button>
                   <button
                     type="button"

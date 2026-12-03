@@ -152,6 +152,8 @@ type Props = {
   standalone?: boolean
   /** Nest inside Notes Studio / YouTube split (inherit pane height). */
   embedded?: boolean
+  /** Studio Edit/Read/Revise — forces reader chrome when 'read'. */
+  studioMode?: 'edit' | 'read' | 'revise'
   /** Recall Studio grades → spaced revision on the open note. */
   onRecallGrade?: (
     result: 'remembered' | 'partial' | 'forgot',
@@ -200,6 +202,7 @@ export function VideoNotesPad({
   initialNoteId = null,
   standalone = false,
   embedded = false,
+  studioMode,
   onRecallGrade,
   onEnsureLibrary,
   onAdd,
@@ -240,6 +243,13 @@ export function VideoNotesPad({
     loadPadToolsCollapsed(),
   )
   const [readerMode, setReaderMode] = useState(() => loadReaderMode())
+  // Studio Read mode wins over the local reader toggle
+  const effectiveReader = studioMode === 'read' || readerMode
+
+  useEffect(() => {
+    if (studioMode === 'read') setReaderMode(true)
+    else if (studioMode === 'edit') setReaderMode(false)
+  }, [studioMode])
   const [paperTheme, setPaperTheme] = useState<NotePaperTheme>(() =>
     loadPaperTheme(),
   )
@@ -373,7 +383,8 @@ export function VideoNotesPad({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === '.') {
+      // ⌘. is global Quick Scratchpad — Focus uses ⌘⇧F
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault()
         setFocusMode((v) => {
           const next = !v
@@ -404,7 +415,7 @@ export function VideoNotesPad({
           return false
         })
         if (coverOpen) setCoverOpen(false)
-        if (readerMode) {
+        if (effectiveReader) {
           setReaderMode(false)
           saveReaderMode(false)
         }
@@ -412,7 +423,7 @@ export function VideoNotesPad({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [coverOpen, readerMode])
+  }, [coverOpen, effectiveReader])
 
   const resetDraft = useCallback(
     (opts?: { focus?: boolean }) => {
@@ -985,14 +996,14 @@ export function VideoNotesPad({
   }
 
   const onDragEnter = (e: ReactDragEvent) => {
-    if (readerMode || !dragHasImages(e.dataTransfer)) return
+    if (effectiveReader || !dragHasImages(e.dataTransfer)) return
     e.preventDefault()
     dragDepth.current += 1
     setDropActive(true)
   }
 
   const onDragOver = (e: ReactDragEvent) => {
-    if (readerMode || !dragHasImages(e.dataTransfer)) return
+    if (effectiveReader || !dragHasImages(e.dataTransfer)) return
     e.preventDefault()
     e.dataTransfer.dropEffect = Array.from(e.dataTransfer.types || []).includes(
       NOTE_IMAGE_DRAG_MIME,
@@ -1002,13 +1013,13 @@ export function VideoNotesPad({
   }
 
   const onDragLeave = (_e: ReactDragEvent) => {
-    if (readerMode) return
+    if (effectiveReader) return
     dragDepth.current = Math.max(0, dragDepth.current - 1)
     if (dragDepth.current === 0) setDropActive(false)
   }
 
   const onDrop = (e: ReactDragEvent) => {
-    if (readerMode) return
+    if (effectiveReader) return
     if (!dragHasImages(e.dataTransfer)) return
     e.preventDefault()
     e.stopPropagation()
@@ -2041,19 +2052,19 @@ export function VideoNotesPad({
     <div
       className={`an-pad an-font-${fontPreset} an-paper-${paperTheme}${
         focusMode ? ' an-pad-focus' : ''
-      }${readerMode ? ' an-pad-reader' : ''}${
+      }${effectiveReader ? ' an-pad-reader' : ''}${
         embedded ? ' an-pad-embedded' : ''
       }${dropActive ? ' is-drop-target' : ''}`}
       style={{
         ['--an-type-scale' as string]: String(
-          readerMode ? Math.max(typeScale, 1.15) : typeScale,
+          effectiveReader ? Math.max(typeScale, 1.15) : typeScale,
         ),
       }}
-      onPaste={readerMode ? undefined : onPaste}
-      onDragEnter={readerMode ? undefined : onDragEnter}
-      onDragOver={readerMode ? undefined : onDragOver}
-      onDragLeave={readerMode ? undefined : onDragLeave}
-      onDrop={readerMode ? undefined : onDrop}
+      onPaste={effectiveReader ? undefined : onPaste}
+      onDragEnter={effectiveReader ? undefined : onDragEnter}
+      onDragOver={effectiveReader ? undefined : onDragOver}
+      onDragLeave={effectiveReader ? undefined : onDragLeave}
+      onDrop={effectiveReader ? undefined : onDrop}
     >
       {topCollapsed ? (
         <div className="an-pad-chrome-peek" role="banner">
@@ -2138,7 +2149,7 @@ export function VideoNotesPad({
               </button>
               <button
                 type="button"
-                className={`an-pad-icon-btn${readerMode ? ' on' : ''}`}
+                className={`an-pad-icon-btn${effectiveReader ? ' on' : ''}`}
                 title="Reader mode"
                 onClick={() => {
                   setStyleOpen(false)
@@ -2189,7 +2200,7 @@ export function VideoNotesPad({
             </div>
           </header>
 
-          {!readerMode && (
+          {!effectiveReader && (
             <div className="an-pad-topic-bar an-pad-hide-reader">
               <NoteTopicPills
                 value={topicIds}
@@ -2202,7 +2213,7 @@ export function VideoNotesPad({
         </>
       )}
 
-      {findOpen && !readerMode && (
+      {findOpen && !effectiveReader && (
         <div className="an-pad-find-bar" role="search">
           <input
             ref={findInputRef}
@@ -2276,7 +2287,7 @@ export function VideoNotesPad({
         </div>
       )}
 
-      {styleOpen && !readerMode && (
+      {styleOpen && !effectiveReader && (
         <div className="an-pad-style-panel an-pad-hide-focus" role="region" aria-label="Style">
           <div className="an-pad-style-row">
             <button
@@ -2326,7 +2337,7 @@ export function VideoNotesPad({
             <button
               type="button"
               className={`an-pad-icon-btn${focusMode ? ' on' : ''}`}
-              title="Focus mode (⌘.)"
+              title="Focus mode (⌘⇧F)"
               onClick={() => toggleFocus()}
             >
               Focus
@@ -2391,7 +2402,7 @@ export function VideoNotesPad({
       )}
 
       <div className="an-pad-canvas-wrap" ref={canvasRef}>
-        {outline.length > 0 && !readerMode && (
+        {outline.length > 0 && !effectiveReader && (
           <aside
             className={`an-pad-outline${outlineOpen ? '' : ' collapsed'}`}
             aria-label="Outline"
@@ -2418,7 +2429,7 @@ export function VideoNotesPad({
         )}
         <div className="an-pad-canvas" aria-label="Note">
           <div className={`an-pad-paper an-font-${fontPreset}`} ref={paperRef}>
-            {showCoach && !readerMode && (
+            {showCoach && !effectiveReader && (
               <div className="an-pad-coach">
                 {EMPTY_COACH_TIPS.map((tip) => (
                   <p key={tip}>{tip}</p>
@@ -2432,7 +2443,7 @@ export function VideoNotesPad({
                 </button>
               </div>
             )}
-            {readerMode ? (
+            {effectiveReader ? (
               <NoteBlocksRead
                 blocks={blocks}
                 className="an-blocks-read an-pad-reader-body"
@@ -2508,9 +2519,9 @@ export function VideoNotesPad({
                     key={b.id}
                     className={`an-pad-shot${b.collapsed ? ' is-collapsed' : ''}`}
                     data-block-id={b.id}
-                    draggable={!readerMode && !b.collapsed}
+                    draggable={!effectiveReader && !b.collapsed}
                     onDragStart={(e) => {
-                      if (readerMode || b.collapsed) {
+                      if (effectiveReader || b.collapsed) {
                         e.preventDefault()
                         return
                       }
@@ -2597,7 +2608,7 @@ export function VideoNotesPad({
           </div>
         </div>
 
-        {slashMenu && !readerMode && (
+        {slashMenu && !effectiveReader && (
           <div
             className="an-pad-slash"
             style={{ top: slashMenu.top, left: slashMenu.left }}
@@ -2625,7 +2636,7 @@ export function VideoNotesPad({
           </div>
         )}
 
-        {selBubble && !readerMode && (
+        {selBubble && !effectiveReader && (
           <div
             className="an-pad-sel-bubble"
             style={{ top: selBubble.top, left: selBubble.left }}
