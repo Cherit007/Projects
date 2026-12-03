@@ -125,6 +125,7 @@ import {
   freezeVideoElement,
   type CaptureFrame,
 } from '../utils/videoFrameCapture'
+import { getYouTubePlayerBridge } from '../utils/youtubePlayerBridge'
 
 type SelBubble = {
   top: number
@@ -844,6 +845,30 @@ export function VideoNotesPad({
         ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }, 80)
   }
+
+  /** Pause the player and open the Q&A form (no chrome over the still). */
+  const openQaForm = () => {
+    try {
+      getYouTubePlayerBridge()?.pause()
+    } catch {
+      /* ignore */
+    }
+    const video = findCaptureVideo()
+    if (video && !video.paused) {
+      try {
+        video.pause()
+      } catch {
+        /* ignore */
+      }
+    }
+    setQaFormOpen(true)
+  }
+
+  useEffect(() => {
+    const on = qaFormOpen && !effectiveReader
+    document.documentElement.classList.toggle('yt-qa-open', on)
+    return () => document.documentElement.classList.remove('yt-qa-open')
+  }, [qaFormOpen, effectiveReader])
 
   /** Header pills — persist immediately when the note already exists. */
   const handleTopicChange = useCallback(
@@ -1780,7 +1805,7 @@ export function VideoNotesPad({
       return
     }
     if (cmd.id === 'qa') {
-      setQaFormOpen(true)
+      openQaForm()
       return
     }
     if (CALLOUT_SLASH_IDS.has(cmd.id)) {
@@ -3194,7 +3219,7 @@ export function VideoNotesPad({
             type="button"
             className="an-pad-float-wide"
             title="Add Q&A card at cursor (/qa)"
-            onClick={() => setQaFormOpen(true)}
+            onClick={() => openQaForm()}
           >
             <span className="material-symbols-outlined" aria-hidden>
               quiz

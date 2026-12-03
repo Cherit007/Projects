@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   newNoteId,
   qaIsComplete,
@@ -105,6 +106,8 @@ function QaSideFields({
   const openFromVideo = () => {
     if (snipStarting) return
     setSnipStarting(true)
+    // Hide Q&A chrome before tab freeze so the still has no form buttons
+    document.documentElement.classList.add('yt-frame-capturing')
     void (async () => {
       try {
         const frame = await captureFrameForSnip()
@@ -114,6 +117,7 @@ function QaSideFields({
         setSnipFrame(null)
         setSnipOpen(true)
       } finally {
+        document.documentElement.classList.remove('yt-frame-capturing')
         setSnipStarting(false)
       }
     })()
@@ -406,8 +410,9 @@ export function NoteQaInsertForm({ open, onClose, onSubmit }: FormProps) {
   }
   const canSave = qaIsComplete(draft)
 
-  return (
-    <div className="an-qa-modal" role="dialog" aria-label="Add question card">
+  // Portal to <body> so position:fixed is not trapped by the notes pane
+  return createPortal(
+    <div className="an-qa-modal" role="dialog" aria-modal="true" aria-label="Add question card">
       <button
         type="button"
         className="an-qa-modal-backdrop"
@@ -475,6 +480,7 @@ export function NoteQaInsertForm({ open, onClose, onSubmit }: FormProps) {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
