@@ -421,35 +421,37 @@ export function NoteQaInsertForm({ open, onClose, onSubmit }: FormProps) {
             ×
           </button>
         </header>
-        <p className="an-qa-modal-hint">
-          Inserts a reveal-answer card at the cursor. Question and answer can
-          each be text, a video snip, an upload, or both.
-        </p>
-        <QaSideFields
-          label="Question"
-          placeholder="Type the question — or add an image"
-          rows={2}
-          value={question}
-          onChange={setQuestion}
-          autoFocus
-        />
-        <QaSideFields
-          label="Answer"
-          placeholder="Write the answer — or add an image"
-          rows={3}
-          value={answer}
-          onChange={setAnswer}
-        />
-        <label className="an-qa-field">
-          <span>Description (optional)</span>
-          <textarea
+        <div className="an-qa-modal-body">
+          <p className="an-qa-modal-hint">
+            Inserts a reveal-answer card at the cursor. Question and answer can
+            each be text, a video snip, an upload, or both.
+          </p>
+          <QaSideFields
+            label="Question"
+            placeholder="Type the question — or add an image"
             rows={2}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Short hint or context"
+            value={question}
+            onChange={setQuestion}
+            autoFocus
           />
-        </label>
-        <div className="an-qa-edit-actions">
+          <QaSideFields
+            label="Answer"
+            placeholder="Write the answer — or add an image"
+            rows={3}
+            value={answer}
+            onChange={setAnswer}
+          />
+          <label className="an-qa-field">
+            <span>Description (optional)</span>
+            <textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Short hint or context"
+            />
+          </label>
+        </div>
+        <div className="an-qa-edit-actions an-qa-modal-actions">
           <button
             type="button"
             className="an-qa-save"
