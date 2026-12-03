@@ -38,6 +38,14 @@ export function noteToMarkdown(note: VideoNoteEntry): string {
   for (const b of noteBlocks(note)) {
     if (b.type === 'text') {
       lines.push(b.text.trimEnd(), '')
+    } else if (b.type === 'qa') {
+      lines.push(
+        `**Q.** ${b.qa.question}`,
+        '',
+        `**A.** ${b.qa.answer}`,
+        b.qa.description ? `_${b.qa.description}_` : '',
+        '',
+      )
     } else {
       lines.push(
         `![screenshot](${b.image.dataUrl.slice(0, 48)}…)`,
@@ -66,6 +74,9 @@ export function printNotePdf(note: VideoNoteEntry) {
     .map((b) => {
       if (b.type === 'text') {
         return `<pre style="white-space:pre-wrap;font:inherit">${escapeHtml(b.text)}</pre>`
+      }
+      if (b.type === 'qa') {
+        return `<section style="border:1px solid #ccc;border-radius:10px;padding:12px;margin:12px 0"><strong>Q.</strong> ${escapeHtml(b.qa.question)}<p><strong>A.</strong> ${escapeHtml(b.qa.answer)}</p>${b.qa.description ? `<p><em>${escapeHtml(b.qa.description)}</em></p>` : ''}</section>`
       }
       return `<figure><img src="${b.image.dataUrl}" style="max-width:100%"/><figcaption>${escapeHtml(b.image.caption || '')}</figcaption></figure>`
     })

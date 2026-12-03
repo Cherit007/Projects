@@ -226,14 +226,18 @@ export function duplicateNoteContent(note: VideoNoteEntry): {
   blocks: ReturnType<typeof noteBlocks>
   body: string
 } {
-  const blocks = noteBlocks(note).map((b) =>
-    b.type === 'text'
-      ? { ...b, id: `${b.id}_copy`, text: b.text }
-      : {
-          ...b,
-          id: `${b.id}_copy`,
-          image: { ...b.image, id: `${b.image.id}_copy` },
-        },
-  )
+  const blocks = noteBlocks(note).map((b) => {
+    if (b.type === 'text') {
+      return { ...b, id: `${b.id}_copy`, text: b.text }
+    }
+    if (b.type === 'qa') {
+      return { ...b, id: `${b.id}_copy`, qa: { ...b.qa } }
+    }
+    return {
+      ...b,
+      id: `${b.id}_copy`,
+      image: { ...b.image, id: `${b.image.id}_copy` },
+    }
+  })
   return { blocks, body: blocksToBody(blocks) }
 }

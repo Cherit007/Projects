@@ -67,6 +67,14 @@ export type VideoNoteImage = {
   storagePath?: string
 }
 
+/** Self-check Q&A card interleaved like a screenshot. */
+export type NoteQaPayload = {
+  question: string
+  answer: string
+  /** Optional short hint / explanation under the answer */
+  description?: string
+}
+
 /** Interleaved Apple Notes–style blocks: text, then pic, then notes under it… */
 export type VideoNoteBlock =
   | {
@@ -86,6 +94,11 @@ export type VideoNoteBlock =
       image: VideoNoteImage
       /** Compact strip so surrounding notes stay visible */
       collapsed?: boolean
+    }
+  | {
+      id: string
+      type: 'qa'
+      qa: NoteQaPayload
     }
 
 export type VideoNoteEntry = {
@@ -188,6 +201,18 @@ export function imageBlock(image: VideoNoteImage): VideoNoteBlock {
   return { id: newNoteId('blk'), type: 'image', image }
 }
 
+export function qaBlock(qa: NoteQaPayload): VideoNoteBlock {
+  return {
+    id: newNoteId('blk'),
+    type: 'qa',
+    qa: {
+      question: qa.question.trim(),
+      answer: qa.answer.trim(),
+      description: qa.description?.trim() || undefined,
+    },
+  }
+}
+
 /** Fresh draft: one empty text block ready to type. */
 export function emptyDraftBlocks(): VideoNoteBlock[] {
   return [emptyTextBlock()]
@@ -235,15 +260,19 @@ export function noteTitle(note: VideoNoteEntry): string {
       .slice(0, 72)
     if (line) return line
   }
-  return note.images.length || noteBlocks(note).some((b) => b.type === 'image')
-    ? 'Photo note'
-    : 'Untitled'
+  if (note.images.length || noteBlocks(note).some((b) => b.type === 'image')) {
+    return 'Photo note'
+  }
+  if (noteBlocks(note).some((b) => b.type === 'qa')) return 'Q&A note'
+  return 'Untitled'
 }
 
 export function blocksHaveContent(blocks: VideoNoteBlock[]): boolean {
-  return blocks.some((b) =>
-    b.type === 'image' ? true : b.text.trim().length > 0,
-  )
+  return blocks.some((b) => {
+    if (b.type === 'image') return true
+    if (b.type === 'qa') return Boolean(b.qa.question.trim() && b.qa.answer.trim())
+    return b.text.trim().length > 0
+  })
 }
 
 /**
@@ -258,7 +287,7 @@ export function compactNoteBlocks(blocks: VideoNoteBlock[]): VideoNoteBlock[] {
     if (
       b.type === 'text' &&
       !b.text.trim() &&
-      next?.type === 'image'
+      (next?.type === 'image' || next?.type === 'qa')
     ) {
       continue
     }
@@ -270,7 +299,7 @@ export function compactNoteBlocks(blocks: VideoNoteBlock[]): VideoNoteBlock[] {
     const b = stripped[i]!
     ensured.push(b)
     if (
-      b.type === 'image' &&
+      (b.type === 'image' || b.type === 'qa') &&
       (i === stripped.length - 1 || stripped[i + 1]?.type !== 'text')
     ) {
       ensured.push(emptyTextBlock())
@@ -387,6 +416,83 @@ export function insertImageAfterText(
     focusTextId: focus,
     imageBlockId: imgBlocks[0]?.id ?? null,
   }
+}
+
+/**
+ * Insert a Q&A card at the caret (same split rules as screenshots).
+ */
+export function insertQaAfterText(
+  blocks: VideoNoteBlock[],
+  textBlockId: string | null,
+  qa: NoteQaPayload,
+  caret?: number | null,
+  split?: { before: string; after: string } | null,
+): { blocks: VideoNoteBlock[]; focusTextId: string; qaBlockId: string | null } {
+  const card = qaBlock(qa)
+  if (card.type !== 'qa' || !card.qa.question || !card.qa.answer) {
+    return {
+      blocks: compactNoteBlocks(blocks),
+      focusTextId:
+        textBlockId || (blocks.find((b) => b.type === 'text')?.id ?? ''),
+      qaBlockId: null,
+    }
+  }
+
+  const idx = textBlockId
+    ? blocks.findIndex((b) => b.id === textBlockId)
+    : -1
+
+  if (idx < 0 || blocks[idx]?.type !== 'text') {
+    let end = blocks.length
+    while (end > 0) {
+      const b = blocks[end - 1]
+      if (b?.type === 'text' && !b.text.trim()) end--
+      else break
+    }
+    const under = emptyTextBlock()
+    const next = compactNoteBlocks([
+      ...blocks.slice(0, end),
+      card,
+      under,
+    ])
+    const focus =
+      next.find((b) => b.type === 'text' && b.id === under.id)?.id ??
+      [...next].reverse().find((b) => b.type === 'text')?.id ??
+      ''
+    return { blocks: next, focusTextId: focus, qaBlockId: card.id }
+  }
+
+  const textBlock = blocks[idx] as Extract<VideoNoteBlock, { type: 'text' }>
+  let before: string
+  let after: string
+  if (split) {
+    before = split.before.replace(/\s+$/, '')
+    after = split.after.replace(/^\s+/, '')
+  } else {
+    const at =
+      caret == null
+        ? textBlock.text.length
+        : Math.max(0, Math.min(textBlock.text.length, Math.floor(caret)))
+    before = textBlock.text.slice(0, at).replace(/\s+$/, '')
+    after = textBlock.text.slice(at).replace(/^\s+/, '')
+  }
+  const under = emptyTextBlock(after)
+  const head: VideoNoteBlock | null = before.trim()
+    ? { ...textBlock, text: before }
+    : null
+
+  const next = compactNoteBlocks([
+    ...blocks.slice(0, idx),
+    ...(head ? [head] : []),
+    card,
+    under,
+    ...blocks.slice(idx + 1),
+  ])
+  const focus =
+    next.find((b) => b.type === 'text' && b.id === under.id)?.id ??
+    [...next].reverse().find((b) => b.type === 'text')?.id ??
+    ''
+  return { blocks: next, focusTextId: focus, qaBlockId: card.id }
 }
 
 /** Wrap selected textarea text, or place marker pair with caret between. */
@@ -542,26 +648,38 @@ export function clearPadDraft(videoId: string): void {
 /** Clone blocks so edits don't mutate IndexedDB objects. */
 export function cloneNoteBlocks(note: VideoNoteEntry): VideoNoteBlock[] {
   return compactNoteBlocks(
-    noteBlocks(note).map((b) =>
-      b.type === 'text'
-        ? {
-            id: b.id,
-            type: 'text' as const,
-            text: b.text,
-            // Keep exact editor HTML so Enter/layout survives reload
-            ...(b.html ? { html: b.html } : {}),
-          }
-        : {
-            id: b.id,
-            type: 'image' as const,
-            collapsed: b.collapsed,
-            image: {
-              ...b.image,
-              storagePath: b.image.storagePath,
-              ink: b.image.ink?.map((s) => ({ ...s })),
-            },
+    noteBlocks(note).map((b) => {
+      if (b.type === 'text') {
+        return {
+          id: b.id,
+          type: 'text' as const,
+          text: b.text,
+          // Keep exact editor HTML so Enter/layout survives reload
+          ...(b.html ? { html: b.html } : {}),
+        }
+      }
+      if (b.type === 'qa') {
+        return {
+          id: b.id,
+          type: 'qa' as const,
+          qa: {
+            question: b.qa.question,
+            answer: b.qa.answer,
+            ...(b.qa.description ? { description: b.qa.description } : {}),
           },
-    ),
+        }
+      }
+      return {
+        id: b.id,
+        type: 'image' as const,
+        collapsed: b.collapsed,
+        image: {
+          ...b.image,
+          storagePath: b.image.storagePath,
+          ink: b.image.ink?.map((s) => ({ ...s })),
+        },
+      }
+    }),
   )
 }
 
