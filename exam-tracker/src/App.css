@@ -16467,3 +16467,261 @@ html.np-mode-read .ns-paper-stage .an-pad-canvas-wrap {
   scroll-behavior: smooth;
 }
 
+
+/* ── Quick shorthand (Tidy) ─────────────────────────────────── */
+.an-shorthand {
+  margin: 0.35rem 0 0.85rem;
+  padding: 0.7rem 0.75rem 0.75rem;
+  border-radius: 14px;
+  border: 1px solid #d5dbd6;
+  background: #f3f4f1;
+  animation: an-fold-in 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.an-shorthand-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.an-shorthand-label {
+  font-family: 'Lato', 'Figtree', system-ui, sans-serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #414944;
+  letter-spacing: 0.01em;
+}
+
+.an-shorthand-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.an-shorthand-tidy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.32rem 0.7rem;
+  border: 1px solid #163528;
+  border-radius: 999px;
+  background: #1b4332;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition:
+    background-color 160ms cubic-bezier(0.2, 0, 0, 1),
+    transform 120ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 160ms cubic-bezier(0.2, 0, 0, 1);
+  box-shadow: 0 2px 8px rgba(27, 67, 50, 0.2);
+}
+
+.an-shorthand-tidy .material-symbols-outlined {
+  font-size: 0.95rem;
+}
+
+.an-shorthand-tidy:hover:not(:disabled) {
+  background: #143628;
+}
+
+.an-shorthand-tidy:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.an-shorthand-tidy:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.an-shorthand-close {
+  width: 1.55rem;
+  height: 1.55rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #717973;
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.an-shorthand-close:hover {
+  background: rgba(27, 67, 50, 0.08);
+  color: #1a1c1a;
+}
+
+.an-shorthand-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.8rem;
+  resize: vertical;
+  padding: 0.55rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid #cfd6d1;
+  background: #fafbf8;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: #1a1c1a;
+  outline: none;
+  transition:
+    border-color 160ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.an-shorthand-input:focus {
+  border-color: #1b4332;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(27, 67, 50, 0.12);
+}
+
+.an-shorthand-flash {
+  margin: 0.4rem 0 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #1b6e43;
+}
+
+/* ── Textbook margin column ─────────────────────────────────── */
+.an-pad-paper-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  max-width: 40rem;
+  margin: 0 auto;
+  align-items: start;
+}
+
+.an-pad-paper-row.has-margin {
+  max-width: min(54rem, 100%);
+  grid-template-columns: minmax(0, 1fr) minmax(10.5rem, 12.5rem);
+}
+
+.an-pad-paper-row .an-pad-paper {
+  max-width: none;
+  margin: 0;
+  width: 100%;
+}
+
+.an-margin {
+  position: sticky;
+  top: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.15rem 0.1rem 0.5rem;
+  font-family: 'Lato', 'Figtree', system-ui, sans-serif;
+  animation: an-fold-in 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.an-margin-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: #5f6761;
+  font-size: 0.72rem;
+  letter-spacing: 0.01em;
+}
+
+.an-margin-head .material-symbols-outlined {
+  font-size: 0.95rem;
+}
+
+.an-margin-head strong {
+  font-weight: 800;
+  color: #414944;
+}
+
+.an-margin-card {
+  border-radius: 12px;
+  border: 1px solid #d0d7d1;
+  padding: 0.55rem 0.65rem 0.6rem;
+  box-shadow: 0 1px 0 rgba(26, 28, 26, 0.03);
+}
+
+.an-margin-card h4,
+.an-margin-label-input {
+  margin: 0 0 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.an-margin-card p {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #1a1c1a;
+  white-space: pre-wrap;
+}
+
+.an-margin-card--mnemonic {
+  background: #e4efe7;
+  border-color: #b7cfbf;
+}
+
+.an-margin-card--mnemonic h4 {
+  color: #1b4332;
+}
+
+.an-margin-card--meaning {
+  background: #f3f4f1;
+  border-color: #d5dbd6;
+}
+
+.an-margin-card--meaning h4,
+.an-margin-label-input {
+  color: #414944;
+}
+
+.an-margin-label-input {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 800;
+  outline: none;
+}
+
+.an-margin-input {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  min-height: 3.4rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.45);
+  padding: 0.35rem 0.4rem;
+  font: inherit;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #1a1c1a;
+  outline: none;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.an-margin-input:focus {
+  border-color: rgba(27, 67, 50, 0.28);
+  background: #fff;
+}
+
+@media (max-width: 820px) {
+  .an-pad-paper-row.has-margin {
+    grid-template-columns: 1fr;
+    max-width: 40rem;
+  }
+
+  .an-margin {
+    position: static;
+    order: 2;
+  }
+}
