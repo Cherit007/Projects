@@ -56,13 +56,15 @@ export type NoteInkStroke = {
 
 export type VideoNoteImage = {
   id: string
-  /** Compressed JPEG data URL */
+  /** Compressed JPEG data URL (local / after cloud hydrate) */
   dataUrl: string
   createdAt: string
   /** Optional arrow / underline markup */
   ink?: NoteInkStroke[]
   /** Caption / description under the shot */
   caption?: string
+  /** Firebase Storage path when synced across devices */
+  storagePath?: string
 }
 
 /** Interleaved Apple Notes–style blocks: text, then pic, then notes under it… */
@@ -533,6 +535,7 @@ export function cloneNoteBlocks(note: VideoNoteEntry): VideoNoteBlock[] {
             collapsed: b.collapsed,
             image: {
               ...b.image,
+              storagePath: b.image.storagePath,
               ink: b.image.ink?.map((s) => ({ ...s })),
             },
           },
