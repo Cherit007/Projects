@@ -49,6 +49,7 @@ import {
   extractKeyTermsFromNotes,
   extractNoteStamps,
 } from '../utils/noteStudyExtras'
+import { buildRevisionSheet } from '../utils/notePipeline'
 import {
   blocksHaveContent,
   clearPadDraft,
@@ -174,6 +175,7 @@ type Props = {
     topicIds?: string[]
     fontPreset?: NoteFontPreset
     marginNotes?: VideoNoteEntry['marginNotes']
+    kind?: VideoNoteEntry['kind']
   }) => Promise<VideoNoteEntry>
   onUpdate: (
     id: string,
@@ -303,6 +305,9 @@ export function VideoNotesPad({
   const [marginData, setMarginData] = useState<NoteMarginData>(() =>
     emptyMarginData(),
   )
+  const [readProgress, setReadProgress] = useState(0)
+  /** YouTube split textbook chrome (cover / margin layout). */
+  const ytTextbook = embedded && !studioMode
   /** User chose Fresh note — don't auto-open the newest existing sheet. */
   const preferFreshRef = useRef(false)
   /** Prevent re-hydrate when `notes` updates from cloud sync mid-edit. */
@@ -337,6 +342,55 @@ export function VideoNotesPad({
       notes.find((n) => n.id === editingId)
     return hit ? noteTitle(hit) : 'Fresh note'
   }, [editingId, notes, switcherNotes])
+
+  const openNote = useMemo(
+    () =>
+      editingId
+        ? notes.find((n) => n.id === editingId) ||
+          switcherNotes.find((n) => n.id === editingId) ||
+          null
+        : null,
+    [editingId, notes, switcherNotes],
+  )
+
+  const noteMastered = Boolean(
+    openNote?.revision &&
+      (openNote.revision.reps >= 3 || openNote.revision.interval >= 21),
+  )
+
+  const topicLabels = useMemo(() => {
+    return topicIds
+      .map((id) => TOPICS.find((t) => t.id === id)?.title)
+      .filter(Boolean) as string[]
+  }, [topicIds])
+
+  useEffect(() => {
+    if (!ytTextbook) {
+      setReadProgress(0)
+      return
+    }
+    const root = canvasRef.current
+    const scroller =
+      (root?.querySelector('.an-pad-canvas') as HTMLElement | null) || root
+    if (!scroller) return
+    const onScroll = () => {
+      const max = scroller.scrollHeight - scroller.clientHeight
+      const pct =
+        max <= 0 ? 100 : Math.min(100, Math.round((scroller.scrollTop / max) * 100))
+      setReadProgress(pct)
+    }
+    onScroll()
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    return () => scroller.removeEventListener('scroll', onScroll)
+  }, [ytTextbook, editingId, blocks.length])
+
+  useEffect(() => {
+    if (!ytTextbook) return
+    if (paperTheme === 'day') {
+      setPaperTheme('lined')
+      savePaperTheme('lined')
+    }
+  }, [ytTextbook, paperTheme])
 
   const firstTextId = blocks.find((b) => b.type === 'text')?.id
   const hasContent = blocksHaveContent(blocks)
@@ -1710,6 +1764,33 @@ export function VideoNotesPad({
     flash('Shorthand tidied')
   }
 
+  const sendToPracticeDrill = async () => {
+    const excerpt =
+      openNoteLabel !== 'Fresh note'
+        ? openNoteLabel
+        : blocks
+            .filter((b) => b.type === 'text')
+            .map((b) => (b.type === 'text' ? b.text : ''))
+            .join('\n')
+            .trim()
+            .slice(0, 180) || 'Vocab drill'
+    try {
+      const n = await onAdd({
+        videoId,
+        section: section || 'Notes',
+        libraryVideoId,
+        blocks: [emptyTextBlock(buildRevisionSheet(excerpt))],
+        topicIds: topicIds.length ? topicIds : undefined,
+        kind: 'revision',
+      })
+      preferFreshRef.current = false
+      loadNote(n)
+      flash('Sent to Practice Drill')
+    } catch (e) {
+      flash(e instanceof Error ? e.message : 'Could not create drill')
+    }
+  }
+
   const insertTimestampAtSelection = () => {
     const stamp = formatNoteClock(
       parseNoteTime(timeDraft) ?? timestampSec ?? 0,
@@ -2137,7 +2218,9 @@ export function VideoNotesPad({
         focusMode ? ' an-pad-focus' : ''
       }${effectiveReader ? ' an-pad-reader' : ''}${
         embedded ? ' an-pad-embedded' : ''
-      }${dropActive ? ' is-drop-target' : ''}`}
+      }${ytTextbook ? ' an-pad-yt-textbook' : ''}${
+        dropActive ? ' is-drop-target' : ''
+      }`}
       style={{
         ['--an-type-scale' as string]: String(
           effectiveReader ? Math.max(typeScale, 1.15) : typeScale,
@@ -2176,27 +2259,30 @@ export function VideoNotesPad({
         </div>
       ) : (
         <>
-          <header className="an-pad-top">
-            <button
-              type="button"
-              className="an-pad-back"
-              title={`${folderTitle} · ${section}`}
-              onClick={() => {
-                setStyleOpen(false)
-                setSheetTab('list')
-                setSheetOpen(true)
-              }}
-            >
-              ‹ Notes
-              {videoNotes.length > 0 ? (
-                <span className="an-pad-count">{videoNotes.length}</span>
-              ) : null}
-            </button>
+          <header className={`an-pad-top${ytTextbook ? ' an-pad-top--yt' : ''}`}>
+            {!ytTextbook ? (
+              <button
+                type="button"
+                className="an-pad-back"
+                title={`${folderTitle} · ${section}`}
+                onClick={() => {
+                  setStyleOpen(false)
+                  setSheetTab('list')
+                  setSheetOpen(true)
+                }}
+              >
+                ‹ Notes
+                {videoNotes.length > 0 ? (
+                  <span className="an-pad-count">{videoNotes.length}</span>
+                ) : null}
+              </button>
+            ) : null}
             <NoteContinueMenu
               currentId={editingId}
               currentLabel={openNoteLabel}
               videoId={videoId}
               notes={switcherNotes}
+              showActionPills={ytTextbook}
               onContinue={(n) => {
                 preferFreshRef.current = false
                 loadNote(n)
@@ -2208,18 +2294,20 @@ export function VideoNotesPad({
                 flash('Fresh note')
               }}
             />
-            <p
-              className="an-pad-status-chip"
-              title={`${folderTitle} · ${draftStats.words} words · ~${draftStats.readingMinutes} min`}
-            >
-              {status || saveStatus}
-              {hasContent ? (
-                <span className="an-pad-word-stats">
-                  {' '}
-                  · {draftStats.words}w · {draftStats.readingMinutes}m
-                </span>
-              ) : null}
-            </p>
+            {!ytTextbook ? (
+              <p
+                className="an-pad-status-chip"
+                title={`${folderTitle} · ${draftStats.words} words · ~${draftStats.readingMinutes} min`}
+              >
+                {status || saveStatus}
+                {hasContent ? (
+                  <span className="an-pad-word-stats">
+                    {' '}
+                    · {draftStats.words}w · {draftStats.readingMinutes}m
+                  </span>
+                ) : null}
+              </p>
+            ) : null}
             <div className="an-pad-top-actions">
               <button
                 type="button"
@@ -2531,6 +2619,60 @@ export function VideoNotesPad({
             className={`an-pad-paper-row${marginOpen ? ' has-margin' : ''}`}
           >
           <div className={`an-pad-paper an-font-${fontPreset}`} ref={paperRef}>
+            {ytTextbook ? (
+              <div className="an-yt-cover" aria-label="Note cover">
+                <div
+                  className="an-yt-progress"
+                  role="progressbar"
+                  aria-valuenow={readProgress}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Reading progress"
+                >
+                  <i style={{ width: `${readProgress}%` }} />
+                </div>
+                <div className="an-yt-cover-row">
+                  <span className="an-yt-cover-chip">
+                    <span className="material-symbols-outlined" aria-hidden>
+                      menu_book
+                    </span>
+                    {section?.trim() || 'Vocab'} Cover
+                  </span>
+                  {noteMastered ? (
+                    <span className="an-yt-mastered">
+                      <span className="material-symbols-outlined" aria-hidden>
+                        task_alt
+                      </span>
+                      SM-2 Mastered
+                    </span>
+                  ) : openNote?.revision ? (
+                    <span className="an-yt-sm2">SM-2 Active</span>
+                  ) : null}
+                  <span className="an-yt-read-pct">{readProgress}% read</span>
+                </div>
+                <div className="an-yt-meta-row">
+                  <div className="an-yt-tags">
+                    {(openNote?.tags ?? []).slice(0, 3).map((t) => (
+                      <span key={t} className="an-yt-tag">
+                        #{t.replace(/^#/, '')}
+                      </span>
+                    ))}
+                    {topicLabels.slice(0, 2).map((t) => (
+                      <span key={t} className="an-yt-tag soft">
+                        {t}
+                      </span>
+                    ))}
+                    {!openNote?.tags?.length && !topicLabels.length ? (
+                      <span className="an-yt-tag soft">{section || 'Notes'}</span>
+                    ) : null}
+                  </div>
+                  <span className="an-yt-saved">
+                    {status || saveStatus}
+                    {hasContent ? ` · ${draftStats.words}w` : ''}
+                  </span>
+                </div>
+              </div>
+            ) : null}
             {showCoach && !effectiveReader && (
               <div className="an-pad-coach">
                 {EMPTY_COACH_TIPS.map((tip) => (
@@ -2980,6 +3122,29 @@ export function VideoNotesPad({
             onClick={() => exportCurrentPdf()}
           >
             PDF
+          </button>
+          <span className="an-pad-float-sep" />
+          <button
+            type="button"
+            className={`an-pad-float-wide${marginOpen ? ' on' : ''}`}
+            title="Toggle margin notes"
+            onClick={() => setMarginOpen((v) => !v)}
+          >
+            <span className="material-symbols-outlined" aria-hidden>
+              sticky_note_2
+            </span>
+            Margin
+          </button>
+          <button
+            type="button"
+            className="an-pad-float-wide an-pad-float-drill"
+            title="Send to Practice Drill"
+            onClick={() => void sendToPracticeDrill()}
+          >
+            <span className="material-symbols-outlined" aria-hidden>
+              quiz
+            </span>
+            Send to Practice Drill
           </button>
           <input
             ref={fileRef}
