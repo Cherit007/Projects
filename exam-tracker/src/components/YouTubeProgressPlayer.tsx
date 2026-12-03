@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { normalizePlaybackRate, youtubeWatchUrl } from '../utils/videoLibrary'
+import { registerYouTubePlayerBridge } from '../utils/youtubePlayerBridge'
 
 type YTPlayer = {
   destroy: () => void
@@ -120,6 +121,7 @@ export function YouTubeProgressPlayer({
   onPlaybackRateChange,
   onProgress,
 }: Props) {
+  const wrapRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const playerRef = useRef<YTPlayer | null>(null)
   const peakRef = useRef(0)
@@ -345,8 +347,51 @@ export function YouTubeProgressPlayer({
     }
   }, [pauseRequest])
 
+  useEffect(() => {
+    const wrap = wrapRef.current
+    registerYouTubePlayerBridge({
+      getHostEl: () => wrapRef.current ?? wrap,
+      getCurrentTime: () => {
+        try {
+          return playerRef.current?.getCurrentTime() ?? 0
+        } catch {
+          return 0
+        }
+      },
+      getPlayerState: () => {
+        try {
+          return playerRef.current?.getPlayerState() ?? null
+        } catch {
+          return null
+        }
+      },
+      play: () => {
+        try {
+          playerRef.current?.playVideo()
+        } catch {
+          /* ignore */
+        }
+      },
+      pause: () => {
+        try {
+          playerRef.current?.pauseVideo?.()
+        } catch {
+          /* ignore */
+        }
+      },
+      seekTo: (seconds) => {
+        try {
+          playerRef.current?.seekTo(Math.max(0, seconds), true)
+        } catch {
+          /* ignore */
+        }
+      },
+    })
+    return () => registerYouTubePlayerBridge(null)
+  }, [videoId])
+
   return (
-    <div className="yt-player-wrap">
+    <div className="yt-player-wrap" ref={wrapRef}>
       <div ref={hostRef} className="yt-player-host" />
       <noscript>
         <a href={youtubeWatchUrl(videoId)} target="_blank" rel="noopener noreferrer">

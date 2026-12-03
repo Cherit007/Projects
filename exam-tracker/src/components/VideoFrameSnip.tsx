@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { compressNoteImage } from '../utils/videoNotes'
 import {
-  captureDisplayFrame,
+  captureYouTubePlayerFrame,
   findCaptureVideo,
   frameFromImageSource,
   freezeVideoElement,
@@ -90,9 +90,9 @@ export function VideoFrameSnip({ onCancel, onCapture }: Props) {
 
   const shareTab = async () => {
     setSharing(true)
-    setHint('Pick this browser tab in the share dialog…')
+    setHint('Allow “This tab”, then we’ll freeze a clean player frame…')
     try {
-      const frame = await captureDisplayFrame()
+      const frame = await captureYouTubePlayerFrame()
       applyFrame(frame)
     } catch (e) {
       const msg =
@@ -172,8 +172,24 @@ export function VideoFrameSnip({ onCancel, onCapture }: Props) {
     startRef.current = null
   }
 
+  const commitFull = useCallback(async () => {
+    if (!frameUrl) return
+    setBusy(true)
+    try {
+      const res = await fetch(frameUrl)
+      const blob = await res.blob()
+      const dataUrl = await compressNoteImage(blob, 1280, 0.82)
+      onCapture(dataUrl)
+    } catch {
+      setHint('Could not pin that frame')
+      setBusy(false)
+    }
+  }, [frameUrl, onCapture])
+
   const commit = useCallback(async () => {
-    if (!frameUrl || !drag || drag.w < 8 || drag.h < 8 || !stageRef.current) {
+    if (!frameUrl || !stageRef.current) return
+    if (!drag || drag.w < 8 || drag.h < 8) {
+      await commitFull()
       return
     }
     setBusy(true)
@@ -207,7 +223,7 @@ export function VideoFrameSnip({ onCancel, onCapture }: Props) {
       setHint('Could not crop that area')
       setBusy(false)
     }
-  }, [drag, frameUrl, natural.h, natural.w, onCapture])
+  }, [commitFull, drag, frameUrl, natural.h, natural.w, onCapture])
 
   return (
     <div
@@ -244,7 +260,7 @@ export function VideoFrameSnip({ onCancel, onCapture }: Props) {
               disabled={sharing}
               onClick={() => void shareTab()}
             >
-              {sharing ? 'Waiting for tab…' : 'Capture this tab'}
+              {sharing ? 'Waiting for tab…' : 'Grab clean player frame'}
             </button>
             <button
               type="button"
@@ -315,11 +331,19 @@ export function VideoFrameSnip({ onCancel, onCapture }: Props) {
               </button>
               <button
                 type="button"
+                className="yt-ghost-btn"
+                disabled={busy}
+                onClick={() => void commitFull()}
+              >
+                Pin full frame
+              </button>
+              <button
+                type="button"
                 className="btn primary"
                 disabled={busy || !drag || drag.w < 8 || drag.h < 8}
                 onClick={() => void commit()}
               >
-                {busy ? 'Pinning…' : 'Pin to note'}
+                {busy ? 'Pinning…' : 'Pin crop'}
               </button>
             </footer>
           </>

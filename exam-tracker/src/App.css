@@ -5040,6 +5040,16 @@ html.yt-split-watching .bottom-nav {
   box-shadow: none;
 }
 
+/* Hide app chrome over the player while freezing a clean YouTube still */
+html.yt-frame-capturing .yt-stage-progress,
+html.yt-frame-capturing .toast-host,
+html.yt-frame-capturing .an-snip-layer,
+html.yt-frame-capturing .pane-resize-handle {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
 .yt-player-host,
 .yt-player-host iframe {
   width: 100%;
