@@ -410,12 +410,16 @@ function inlineToMd(el: HTMLElement): string {
   for (const node of Array.from(el.childNodes)) {
     s += nodeToInlineMd(node)
   }
-  return s.replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').trim()
+  // Keep intentional multi-spaces (study spacing); only normalize NBSP/tabs.
+  return s.replace(/\u00a0/g, ' ').replace(/\t/g, ' ').trim()
 }
 
 function nodeToInlineMd(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) {
-    return (node.textContent || '').replace(/\s+/g, ' ')
+    // Preserve spaces between words / around highlights; collapse only newlines.
+    return (node.textContent || '')
+      .replace(/\u00a0/g, ' ')
+      .replace(/[\n\r\t]+/g, ' ')
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return ''
   const el = node as HTMLElement

@@ -26,7 +26,7 @@ import {
   type VideoNoteEntry,
   type VideoNoteImage,
 } from './videoNotes'
-import { listVideoNotes, putVideoNotesBulk } from './videoNotesDb'
+import { listVideoNotes, putVideoNote, putVideoNotesBulk } from './videoNotesDb'
 
 export type CloudNoteDoc = {
   id: string
@@ -113,6 +113,7 @@ function applyImageMap(
 async function uploadNoteImage(
   img: VideoNoteImage,
 ): Promise<string | undefined> {
+  if (parseAppwriteStoragePath(img.storagePath)) return img.storagePath
   if (!img.dataUrl?.startsWith('data:')) return img.storagePath
   if (!isAppwriteNoteImagesConfigured()) {
     console.warn(
@@ -360,9 +361,38 @@ export async function pushNotesToCloud(
       },
       { merge: true },
     )
+    try {
+      await rememberUploadedPaths(note, payload)
+    } catch (e) {
+      console.warn('Could not persist Appwrite storage paths locally', e)
+    }
     n += 1
   }
   return n
+}
+
+/** Persist Appwrite storagePath stubs back into IndexedDB so we don't re-upload. */
+async function rememberUploadedPaths(
+  note: VideoNoteEntry,
+  payload: CloudNoteDoc,
+): Promise<void> {
+  const pathById = new Map(
+    (payload.images ?? [])
+      .filter((i) => i.storagePath)
+      .map((i) => [i.id, i.storagePath!]),
+  )
+  if (!pathById.size) return
+  const local = collectNoteImages(note)
+  let changed = false
+  const byId = new Map<string, VideoNoteImage>()
+  for (const img of local) {
+    const storagePath = pathById.get(img.id) || img.storagePath
+    if (storagePath && storagePath !== img.storagePath) changed = true
+    byId.set(img.id, { ...img, storagePath })
+  }
+  if (!changed) return
+  const next = applyImageMap(note, byId)
+  await putVideoNote(next)
 }
 
 export async function pushOneNoteToCloud(note: VideoNoteEntry): Promise<void> {
@@ -375,6 +405,11 @@ export async function pushOneNoteToCloud(note: VideoNoteEntry): Promise<void> {
     { ...payload, cloudUpdatedAt: serverTimestamp() },
     { merge: true },
   )
+  try {
+    await rememberUploadedPaths(note, payload)
+  } catch (e) {
+    console.warn('Could not persist Appwrite storage paths locally', e)
+  }
 }
 
 export function scheduleNotesCloudSave(note?: VideoNoteEntry) {

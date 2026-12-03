@@ -144,9 +144,12 @@ export async function ensureNoteImagesBucket(): Promise<void> {
   await bucketReady
 }
 
+/** Dedupe concurrent uploads of the same file id (avoids 409 storms). */
+const inflightUploads = new Map<string, Promise<string>>()
+
 /**
  * Upload a note screenshot. Returns storagePath for Firestore stub.
- * If the file id already exists, Appwrite overwrites / updates in place.
+ * Existing file ids (409) are treated as already synced — safe for re-save.
  */
 export async function uploadNoteImageToAppwrite(
   imageId: string,
@@ -155,38 +158,38 @@ export async function uploadNoteImageToAppwrite(
   await ensureNoteImagesBucket()
   const { endpoint, bucketId } = readConfig()
   const fileId = toAppwriteFileId(imageId)
-  const file = await dataUrlToFile(dataUrl, fileId)
-  if (!file) throw new Error('Invalid image data URL')
+  const key = `${bucketId}/${fileId}`
+  const pending = inflightUploads.get(key)
+  if (pending) return pending
 
-  const form = new FormData()
-  form.append('fileId', fileId)
-  form.append('file', file)
+  const run = (async () => {
+    const file = await dataUrlToFile(dataUrl, fileId)
+    if (!file) throw new Error('Invalid image data URL')
 
-  // Try create; on conflict, delete + recreate (simple replace)
-  let res = await fetch(`${endpoint}/storage/buckets/${bucketId}/files`, {
-    method: 'POST',
-    headers: headers(),
-    body: form,
-  })
-  if (res.status === 409) {
-    await fetch(`${endpoint}/storage/buckets/${bucketId}/files/${fileId}`, {
-      method: 'DELETE',
-      headers: headers(),
-    })
-    const form2 = new FormData()
-    form2.append('fileId', fileId)
-    form2.append('file', file)
-    res = await fetch(`${endpoint}/storage/buckets/${bucketId}/files`, {
+    const form = new FormData()
+    form.append('fileId', fileId)
+    form.append('file', file)
+
+    const res = await fetch(`${endpoint}/storage/buckets/${bucketId}/files`, {
       method: 'POST',
       headers: headers(),
-      body: form2,
+      body: form,
     })
-  }
-  if (!res.ok) {
-    const text = await res.text()
-    throw new Error(`Appwrite upload failed: ${res.status} ${text}`)
-  }
-  return encodeAppwriteStoragePath(bucketId, fileId)
+    // Already uploaded on a prior sync / parallel save — keep existing object
+    if (res.status === 409) {
+      return encodeAppwriteStoragePath(bucketId, fileId)
+    }
+    if (!res.ok) {
+      const text = await res.text()
+      throw new Error(`Appwrite upload failed: ${res.status} ${text}`)
+    }
+    return encodeAppwriteStoragePath(bucketId, fileId)
+  })().finally(() => {
+    inflightUploads.delete(key)
+  })
+
+  inflightUploads.set(key, run)
+  return run
 }
 
 /** Download a note screenshot to a data URL. */

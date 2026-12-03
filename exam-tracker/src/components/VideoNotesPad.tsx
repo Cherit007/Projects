@@ -327,7 +327,9 @@ export function VideoNotesPad({
     [blocks, topicIds, fontPreset, timeDraft],
   )
   const [lastSavedSig, setLastSavedSig] = useState('')
-  const unsaved = hasContent && contentSig !== lastSavedSig
+  /** True after any editor edit — even when markdown normalizes equal (spaces). */
+  const [padDirty, setPadDirty] = useState(false)
+  const unsaved = padDirty || (hasContent && contentSig !== lastSavedSig)
   const busyRef = useRef(false)
   const unsavedRef = useRef(unsaved)
   unsavedRef.current = unsaved
@@ -423,6 +425,7 @@ export function VideoNotesPad({
           timeDraft: time,
         }),
       )
+      setPadDirty(false)
       clearPadDraft(videoId)
     },
     [timestampSec, videoId, defaultTopicIds, fontPreset, section, standalone],
@@ -452,6 +455,7 @@ export function VideoNotesPad({
           timeDraft: time,
         }),
       )
+      setPadDirty(false)
       const first = copy.find((b) => b.type === 'text')
       setActiveTextId(first?.id ?? null)
       setFocusTextId(first?.id ?? null)
@@ -668,6 +672,7 @@ export function VideoNotesPad({
   }, [sheetOpen])
 
   const setText = (id: string, text: string) => {
+    setPadDirty(true)
     setBlocks((prev) =>
       prev.map((b) => (b.id === id && b.type === 'text' ? { ...b, text } : b)),
     )
@@ -1302,6 +1307,7 @@ export function VideoNotesPad({
             }),
           )
         }
+        setPadDirty(false)
         clearPadDraft(videoId)
         setSavedAtMs(Date.now())
         rememberContinue(saved)
