@@ -41,12 +41,21 @@ type Frame = CaptureFrame
 /**
  * Freeze a local <video> or (YouTube) grab this tab — call from a click
  * handler so the crop UI can open straight on the frame.
+ * Hides app chrome (Q&A modal, notes pad, snip UI) for a clean still.
  */
 export async function captureFrameForSnip(): Promise<CaptureFrame> {
-  const video = findCaptureVideo()
-  const direct = video ? freezeVideoElement(video) : null
-  if (direct) return direct
-  return captureYouTubePlayerFrame()
+  document.documentElement.classList.add('yt-frame-capturing')
+  try {
+    const video = findCaptureVideo()
+    const direct = video ? freezeVideoElement(video) : null
+    if (direct) return direct
+    return await captureYouTubePlayerFrame()
+  } finally {
+    document.documentElement.classList.remove('yt-frame-capturing')
+    document
+      .querySelectorAll('.yt-capture-hover-shield')
+      .forEach((n) => n.remove())
+  }
 }
 
 type CropTargetCtor = {
@@ -320,6 +329,9 @@ export async function captureYouTubePlayerFrame(): Promise<
   if (!el) {
     throw new Error('No YouTube player on this page')
   }
+
+  // Hide app overlays before the share picker so the still has no buttons
+  document.documentElement.classList.add('yt-frame-capturing')
 
   // Start playing before the share dialog so chrome can begin fading
   const primed = primePlayerPlayback()
