@@ -4,6 +4,10 @@ import { useAuth } from '../auth/AuthContext'
 import { useProgress } from '../hooks/useProgress'
 import { AppNavLink } from './AppNavLink'
 import { AuthBar } from './AuthBar'
+import {
+  QuickScratchpad,
+  useQuickScratchpadShortcut,
+} from './QuickScratchpad'
 import { ScrollToTop } from './ScrollToTop'
 import { ToastHost } from './ToastHost'
 import { WeeklyDigestHost } from './WeeklyDigestHost'
@@ -89,6 +93,8 @@ export function Layout() {
   const moreId = useId()
   const moreRef = useRef<HTMLDetailsElement>(null)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [scratchOpen, setScratchOpen] = useState(false)
+  useQuickScratchpadShortcut(scratchOpen, setScratchOpen)
 
   const notesPad =
     location.pathname.startsWith('/notes/workspace') ||
@@ -149,6 +155,10 @@ export function Layout() {
         <main className="main notes-pad-main">
           <Outlet />
         </main>
+        <QuickScratchpad
+          open={scratchOpen}
+          onClose={() => setScratchOpen(false)}
+        />
         <ToastHost />
       </div>
     )
@@ -214,6 +224,19 @@ export function Layout() {
               </span>
             </div>
             <AuthBar />
+            <button
+              type="button"
+              className={`qs-launch${scratchOpen ? ' on' : ''}`}
+              title="Quick Scratchpad (⌘.)"
+              aria-label="Quick Scratchpad"
+              aria-pressed={scratchOpen}
+              onClick={() => setScratchOpen((v) => !v)}
+            >
+              <span className="qs-launch-bolt" aria-hidden>
+                ⚡
+              </span>
+              <kbd>⌘.</kbd>
+            </button>
             {studioShell ? (
               <span className="ns-sync-pill" title="Cloud sync">
                 Synced
@@ -234,6 +257,10 @@ export function Layout() {
       <main className="main">
         <Outlet />
       </main>
+      <QuickScratchpad
+        open={scratchOpen}
+        onClose={() => setScratchOpen(false)}
+      />
       <nav className="bottom-nav" aria-label="Primary">
         {BOTTOM.map((item) => (
           <AppNavLink key={item.to} to={item.to} end={item.end} className="bottom-nav-link">
