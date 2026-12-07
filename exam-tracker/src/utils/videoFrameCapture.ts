@@ -7,7 +7,10 @@ import {
 
 export function findCaptureVideo(): HTMLVideoElement | null {
   const videos = Array.from(document.querySelectorAll('video')).filter(
-    (v): v is HTMLVideoElement => v instanceof HTMLVideoElement,
+    (v): v is HTMLVideoElement =>
+      v instanceof HTMLVideoElement &&
+      // Ignore ephemeral tab-capture <video> elements we create ourselves
+      !v.dataset.ytTabCapture,
   )
   const ready = videos.find((v) => v.readyState >= 2 && v.videoWidth > 0)
   if (ready) return ready
@@ -49,6 +52,8 @@ export type CaptureSnipOptions = {
 
 /** Live tab-share stream — reused so Allow is only needed once per session. */
 let cachedTabStream: MediaStream | null = null
+/** In-flight Allow so parallel click handlers share one prompt. */
+let pendingTabStream: Promise<MediaStream> | null = null
 
 function liveTabTrack(): MediaStreamTrack | null {
   const track = cachedTabStream?.getVideoTracks()[0]
@@ -95,11 +100,31 @@ export async function captureFrameForSnip(
   opts: CaptureSnipOptions = {},
 ): Promise<CaptureFrame> {
   const keepPaused = opts.keepPaused !== false
+  // Kick off tab-share ASAP while the click gesture is still live.
+  // (YouTube path needs it; local <video> ignores the result.)
+  const streamPromise = getTabCaptureStream().catch((err) => err as unknown)
+
   document.documentElement.classList.add('yt-frame-capturing')
   try {
     const video = findCaptureVideo()
     const direct = video ? freezeVideoElement(video) : null
     if (direct) return direct
+
+    const streamOrErr = await streamPromise
+    if (streamOrErr instanceof MediaStream) {
+      return await captureYouTubePlayerFrame({
+        keepPaused,
+        stream: streamOrErr,
+      })
+    }
+    const denied =
+      streamOrErr instanceof DOMException || streamOrErr instanceof Error
+        ? /NotAllowed|Abort|Permission|denied|cancel/i.test(
+            `${streamOrErr.name} ${streamOrErr.message}`,
+          )
+        : false
+    if (denied) throw streamOrErr
+    // Preferred constraints failed — plain prompt path inside getTabCaptureStream
     return await captureYouTubePlayerFrame({ keepPaused })
   } finally {
     document.documentElement.classList.remove('yt-frame-capturing')
@@ -109,10 +134,6 @@ export async function captureFrameForSnip(
     // Hard-guarantee pause after Q&A / snip freeze
     if (keepPaused) forcePlayerPaused()
   }
-}
-
-type CroppableTrack = MediaStreamTrack & {
-  cropTo?: (target: unknown) => Promise<void>
 }
 
 function delay(ms: number): Promise<void> {
@@ -201,7 +222,7 @@ async function openTabCaptureStream(): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getDisplayMedia) {
     throw new Error('Tab capture is not supported in this browser')
   }
-  const opts: DisplayMediaStreamOptions & Record<string, unknown> = {
+  const preferred: DisplayMediaStreamOptions & Record<string, unknown> = {
     video: true,
     audio: false,
     // Chromium: skip the full picker and prefer this tab
@@ -210,20 +231,36 @@ async function openTabCaptureStream(): Promise<MediaStream> {
     surfaceSwitching: 'exclude',
     monitorTypeSurfaces: 'exclude',
   }
-  return navigator.mediaDevices.getDisplayMedia(opts)
+  try {
+    return await navigator.mediaDevices.getDisplayMedia(preferred)
+  } catch (err) {
+    // Older browsers / denied preferred constraints — plain prompt
+    const name = err instanceof DOMException ? err.name : ''
+    if (name === 'NotAllowedError' || name === 'AbortError') throw err
+    return navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: false,
+    })
+  }
 }
 
 /** Return a live tab stream — prompts Allow only when none is cached. */
-async function getTabCaptureStream(): Promise<MediaStream> {
+export async function getTabCaptureStream(): Promise<MediaStream> {
   const live = liveTabTrack()
   if (live && cachedTabStream) return cachedTabStream
-  const stream = await openTabCaptureStream()
-  return rememberTabStream(stream)
+  if (pendingTabStream) return pendingTabStream
+  pendingTabStream = openTabCaptureStream()
+    .then((stream) => rememberTabStream(stream))
+    .finally(() => {
+      pendingTabStream = null
+    })
+  return pendingTabStream
 }
 
 /**
  * Soft-crop a full-tab freeze to an element's viewport box.
- * `insetCss` trims Chrome’s blue Element-Capture / share outline.
+ * Draws from the live capture <video> at the same resolution as `frame`.
+ * `insetCss` trims Chrome’s blue share outline when present.
  */
 function softCropFrameToElement(
   frame: Frame,
@@ -253,11 +290,41 @@ function softCropFrameToElement(
   c.height = sh
   const ctx = c.getContext('2d')
   if (!ctx) return frame
-  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh)
+  try {
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh)
+  } catch {
+    return frame
+  }
   return {
     dataUrl: c.toDataURL('image/jpeg', 0.92),
     width: sw,
     height: sh,
+  }
+}
+
+/** True when the live capture <video> is painting near-black frames. */
+function captureLooksBlank(video: HTMLVideoElement): boolean {
+  try {
+    if (video.videoWidth < 2 || video.videoHeight < 2) return true
+    const c = document.createElement('canvas')
+    const w = 64
+    const h = 36
+    c.width = w
+    c.height = h
+    const ctx = c.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return false
+    ctx.drawImage(video, 0, 0, w, h)
+    const data = ctx.getImageData(0, 0, w, h).data
+    let sum = 0
+    let samples = 0
+    for (let i = 0; i < data.length; i += 16) {
+      sum += data[i]! + data[i + 1]! + data[i + 2]!
+      samples += 1
+    }
+    const avg = samples ? sum / (samples * 3) : 0
+    return avg < 6
+  } catch {
+    return false
   }
 }
 
@@ -304,6 +371,8 @@ function snapshotPlayerState(): PlayerSnapshot {
 /**
  * Brief play + hover steal so YouTube hides the big play button / controls.
  * Always restores pause (+ seek) afterward when `restorePaused` is set.
+ * Keeps `yt-frame-capturing` on for the whole reveal — restore does NOT
+ * clear it (caller clears after the freeze).
  */
 async function beginCleanPlayerReveal(
   playerEl: HTMLElement,
@@ -334,7 +403,7 @@ async function beginCleanPlayerReveal(
   }
 
   // Desktop YouTube auto-hides chrome ~1.5–2s after hover leaves
-  await delay(2000)
+  await delay(1800)
 
   return {
     timeSec: primed.timeSec,
@@ -347,18 +416,24 @@ async function beginCleanPlayerReveal(
         /* ignore */
       }
       removeShield()
-      document.documentElement.classList.remove('yt-frame-capturing')
+      // Do not remove yt-frame-capturing here — freeze may still be in flight
     },
   }
+}
+
+function bindCaptureVideo(stream: MediaStream): HTMLVideoElement {
+  const video = document.createElement('video')
+  video.dataset.ytTabCapture = '1'
+  video.muted = true
+  video.playsInline = true
+  video.srcObject = stream
+  return video
 }
 
 /** Share-this-tab capture — works with YouTube iframes after the user picks the tab. */
 export async function captureDisplayFrame(): Promise<Frame> {
   const stream = await getTabCaptureStream()
-  const video = document.createElement('video')
-  video.muted = true
-  video.playsInline = true
-  video.srcObject = stream
+  const video = bindCaptureVideo(stream)
   try {
     await video.play()
     await waitForVideoFrame(video)
@@ -371,6 +446,11 @@ export async function captureDisplayFrame(): Promise<Frame> {
   }
 }
 
+type CaptureYtOptions = CaptureSnipOptions & {
+  /** Pre-acquired stream (keeps Allow tied to the click gesture). */
+  stream?: MediaStream
+}
+
 /**
  * Capture the in-page YouTube player, soft-cropped to the player box.
  * First call may ask to share this tab; later calls reuse that share.
@@ -380,7 +460,7 @@ export async function captureDisplayFrame(): Promise<Frame> {
  * Skips Element Capture `cropTo` (that paints Chrome’s blue restrict ring).
  */
 export async function captureYouTubePlayerFrame(
-  opts: CaptureSnipOptions = {},
+  opts: CaptureYtOptions = {},
 ): Promise<Frame & { timeSec: number }> {
   const keepPaused = opts.keepPaused !== false
   const el = findYouTubePlayerElement()
@@ -392,21 +472,14 @@ export async function captureYouTubePlayerFrame(
 
   const primed = snapshotPlayerState()
 
-  const stream = await getTabCaptureStream()
-  const track = stream.getVideoTracks()[0] as CroppableTrack | undefined
-  // Clear any prior Element Capture crop — that API draws the blue outline
-  if (track && typeof track.cropTo === 'function') {
-    try {
-      await track.cropTo(null)
-    } catch {
-      /* ignore */
-    }
+  let stream = opts.stream ?? (await getTabCaptureStream())
+  if (!liveTabTrack()) {
+    // Cached track died between calls
+    releaseTabCaptureStream()
+    stream = await getTabCaptureStream()
   }
 
-  const video = document.createElement('video')
-  video.muted = true
-  video.playsInline = true
-  video.srcObject = stream
+  const video = bindCaptureVideo(stream)
 
   let restore: (() => void) | null = null
   try {
@@ -418,7 +491,27 @@ export async function captureYouTubePlayerFrame(
     restore = reveal.restore
 
     await waitForPaintedFrames(video, 4)
-    await delay(100)
+    await delay(80)
+
+    // Stale/black cached share → wait, then drop cache and re-prompt once
+    if (captureLooksBlank(video)) {
+      await waitForPaintedFrames(video, 3)
+    }
+    if (captureLooksBlank(video) && !opts.stream) {
+      restore?.()
+      restore = null
+      releaseTabCaptureStream()
+      stream = await getTabCaptureStream()
+      video.srcObject = stream
+      await video.play()
+      await waitForVideoFrame(video)
+      const reveal2 = await beginCleanPlayerReveal(el, primed, keepPaused)
+      restore = reveal2.restore
+      await waitForPaintedFrames(video, 4)
+    }
+    if (captureLooksBlank(video)) {
+      throw new Error('Tab share returned a blank frame — try Allow again')
+    }
 
     const frozen = freezeVideoElement(video)
     if (!frozen) throw new Error('Could not freeze the player frame')
