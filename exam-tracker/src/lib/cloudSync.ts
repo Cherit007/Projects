@@ -15,14 +15,43 @@ import {
 let cloudUid: string | null = null
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let lastSavedJson = ''
+/** True while login/sync pull is running — blocks debounced pushes of stale local. */
+let cloudHydrating = false
+/** Latest progress snapshot queued for cloud (avoid closed-over stale saves). */
+let queuedState: AppState | null = null
+let lifecycleBound = false
 
 export function setCloudUser(uid: string | null) {
   cloudUid = uid
-  if (!uid) lastSavedJson = ''
+  if (!uid) {
+    lastSavedJson = ''
+    queuedState = null
+  }
 }
 
 export function getCloudUser() {
   return cloudUid
+}
+
+/** Call around pull+merge so empty mobile localStorage cannot overwrite cloud mid-hydrate. */
+export function beginCloudHydrate() {
+  cloudHydrating = true
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
+}
+
+export function endCloudHydrate() {
+  cloudHydrating = false
+  // Resume any snapshot queued while pull was in flight
+  if (queuedState && cloudUid) {
+    scheduleCloudSave(queuedState)
+  }
+}
+
+export function isCloudHydrating() {
+  return cloudHydrating
 }
 
 function asStringArray(v: unknown): string[] {
@@ -188,10 +217,15 @@ export async function pushCloudState(
 
 export function scheduleCloudSave(state: AppState) {
   if (!cloudUid) return
+  // During hydrate, keep the newest snapshot but do not push until merge finishes
+  queuedState = state
+  if (cloudHydrating) return
   if (saveTimer) clearTimeout(saveTimer)
   const uid = cloudUid
   saveTimer = setTimeout(() => {
-    void pushCloudState(uid, state).catch((err) => {
+    const next = queuedState
+    if (!next || !cloudUid) return
+    void pushCloudState(uid, next).catch((err) => {
       console.warn('Cloud sync failed', err)
     })
   }, 700)
@@ -206,5 +240,28 @@ export async function flushCloudSave(
     clearTimeout(saveTimer)
     saveTimer = null
   }
+  queuedState = state
   await pushCloudState(cloudUid, state, meta)
+}
+
+/**
+ * Flush pending progress when mobile Chrome backgrounds the tab
+ * (debounced saves otherwise die with the page).
+ */
+export function bindCloudSaveLifecycle(getState: () => AppState) {
+  if (typeof window === 'undefined' || lifecycleBound) return
+  lifecycleBound = true
+  const flush = () => {
+    if (!cloudUid || cloudHydrating) return
+    const state = queuedState ?? getState()
+    if (saveTimer) {
+      clearTimeout(saveTimer)
+      saveTimer = null
+    }
+    void pushCloudState(cloudUid, state).catch(() => undefined)
+  }
+  window.addEventListener('pagehide', flush)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flush()
+  })
 }

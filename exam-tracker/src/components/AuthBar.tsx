@@ -82,7 +82,7 @@ export function AuthBar() {
         type="button"
         className="ghost auth-sync"
         disabled={syncing}
-        title="Pull notes, videos, and PDFs from cloud onto this device"
+        title="Pull YouTube library, notes, and PDFs from cloud onto this phone"
         onClick={() => void syncNow()}
       >
         {syncing ? 'Syncing…' : 'Sync'}

@@ -76,6 +76,21 @@ function headers(json = false): HeadersInit {
   return h
 }
 
+/** Mobile networks can hang forever on Appwrite — fail soft with a deadline. */
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  ms: number,
+): Promise<Response> {
+  const ctrl = new AbortController()
+  const t = window.setTimeout(() => ctrl.abort(), ms)
+  try {
+    return await fetch(input, { ...init, signal: ctrl.signal })
+  } finally {
+    window.clearTimeout(t)
+  }
+}
+
 async function dataUrlToFile(dataUrl: string, fileId: string): Promise<File | null> {
   if (!dataUrl.startsWith('data:')) return null
   try {
@@ -108,30 +123,36 @@ export async function ensureNoteImagesBucket(): Promise<void> {
   if (!bucketReady) {
     bucketReady = (async () => {
       const { endpoint, bucketId } = readConfig()
-      const get = await fetch(`${endpoint}/storage/buckets/${bucketId}`, {
-        headers: headers(),
-      })
+      const get = await fetchWithTimeout(
+        `${endpoint}/storage/buckets/${bucketId}`,
+        { headers: headers() },
+        12_000,
+      )
       if (get.ok) return
       if (get.status !== 404) {
         const text = await get.text()
         throw new Error(`Appwrite bucket check failed: ${get.status} ${text}`)
       }
-      const create = await fetch(`${endpoint}/storage/buckets`, {
-        method: 'POST',
-        headers: headers(true),
-        body: JSON.stringify({
-          bucketId,
-          name: 'Note screenshots',
-          permissions: ['read("any")', 'write("any")'],
-          fileSecurity: false,
-          enabled: true,
-          maximumFileSize: 8 * 1024 * 1024,
-          allowedFileExtensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'],
-          compression: 'none',
-          encryption: false,
-          antivirus: false,
-        }),
-      })
+      const create = await fetchWithTimeout(
+        `${endpoint}/storage/buckets`,
+        {
+          method: 'POST',
+          headers: headers(true),
+          body: JSON.stringify({
+            bucketId,
+            name: 'Note screenshots',
+            permissions: ['read("any")', 'write("any")'],
+            fileSecurity: false,
+            enabled: true,
+            maximumFileSize: 8 * 1024 * 1024,
+            allowedFileExtensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'],
+            compression: 'none',
+            encryption: false,
+            antivirus: false,
+          }),
+        },
+        12_000,
+      )
       if (!create.ok && create.status !== 409) {
         const text = await create.text()
         throw new Error(`Appwrite create bucket failed: ${create.status} ${text}`)
@@ -170,11 +191,15 @@ export async function uploadNoteImageToAppwrite(
     form.append('fileId', fileId)
     form.append('file', file)
 
-    const res = await fetch(`${endpoint}/storage/buckets/${bucketId}/files`, {
-      method: 'POST',
-      headers: headers(),
-      body: form,
-    })
+    const res = await fetchWithTimeout(
+      `${endpoint}/storage/buckets/${bucketId}/files`,
+      {
+        method: 'POST',
+        headers: headers(),
+        body: form,
+      },
+      45_000,
+    )
     // Already uploaded on a prior sync / parallel save — keep existing object
     if (res.status === 409) {
       return encodeAppwriteStoragePath(bucketId, fileId)
@@ -200,9 +225,10 @@ export async function downloadNoteImageFromAppwrite(
   if (!parsed) return ''
   if (!isAppwriteNoteImagesConfigured()) return ''
   const { endpoint } = readConfig()
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `${endpoint}/storage/buckets/${parsed.bucketId}/files/${parsed.fileId}/view`,
     { headers: headers() },
+    30_000,
   )
   if (!res.ok) return ''
   const blob = await res.blob()

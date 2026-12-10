@@ -1,7 +1,9 @@
 import {
   GoogleAuthProvider,
+  browserLocalPersistence,
   getRedirectResult,
   onAuthStateChanged,
+  setPersistence,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -13,10 +15,13 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
 import {
+  beginCloudHydrate,
+  endCloudHydrate,
   flushCloudSave,
   getCloudUser,
   mergeAppState,
@@ -64,28 +69,39 @@ function prefersRedirectAuth(): boolean {
 
 async function runCloudHydrate(next: User): Promise<void> {
   setCloudUser(next.uid)
-  const cloud = await pullCloudState(next.uid)
-  const local = exportProgressSnapshot()
-  const merged: AppState = cloud ? mergeAppState(local, cloud) : local
-  replaceProgressState(merged)
-  await flushCloudSave(merged, {
-    email: next.email,
-    displayName: next.displayName,
-  })
-  // Progress + YouTube library live in `app` above.
-  // Reconcile PDFs, notes/links, notebooks, and practice bank into IDB.
+  beginCloudHydrate()
   try {
-    const r = await reconcileAllCloud(next.uid)
-    emitCloudReconciled({
-      uid: next.uid,
-      notesPulled: r.notes.pulled,
-      notebooksPulled: r.notebooks.pulled,
-      pdfsPulled: r.pdfs.pulled,
+    const cloud = await pullCloudState(next.uid)
+    const local = exportProgressSnapshot()
+    const merged: AppState = cloud ? mergeAppState(local, cloud) : local
+    // Apply YouTube library / progress before ending hydrate lock
+    replaceProgressState(merged)
+    endCloudHydrate()
+    await flushCloudSave(merged, {
+      email: next.email,
+      displayName: next.displayName,
     })
-  } catch (e) {
-    console.warn('Cloud collections reconcile failed', e)
-    // Still notify hooks so they re-read whatever local state exists
-    emitCloudReconciled({ uid: next.uid })
+    // Progress + YouTube library live in `app` above.
+    // Reconcile PDFs, notes/links, notebooks, and practice bank into IDB
+    // (each collection isolated so one failure cannot blank the rest).
+    try {
+      const r = await reconcileAllCloud(next.uid)
+      emitCloudReconciled({
+        uid: next.uid,
+        notesPulled: r.notes.pulled,
+        notebooksPulled: r.notebooks.pulled,
+        pdfsPulled: r.pdfs.pulled,
+      })
+      if (r.errors.length) {
+        console.warn('Partial cloud reconcile', r.errors)
+      }
+    } catch (e) {
+      console.warn('Cloud collections reconcile failed', e)
+      // Still notify hooks so they re-read whatever local state exists
+      emitCloudReconciled({ uid: next.uid })
+    }
+  } finally {
+    endCloudHydrate()
   }
 }
 
@@ -95,12 +111,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [syncing, setSyncing] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const lastHydrateAt = useRef(0)
+
   useEffect(() => {
     const auth = getFirebaseAuth()
     if (!auth) {
       setLoading(false)
       return
     }
+
+    // Persist session across mobile Chrome process kills / tab discards
+    void setPersistence(auth, browserLocalPersistence).catch(() => undefined)
 
     // Surface redirect sign-in failures (mobile Chrome path)
     void getRedirectResult(auth).catch((e) => {
@@ -122,11 +143,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSyncing(true)
         try {
           await runCloudHydrate(next)
+          lastHydrateAt.current = Date.now()
         } catch (e) {
           console.warn(e)
           setError(
-            'Could not sync your cloud progress. Using this device for now.',
+            'Could not sync your cloud progress. Tap Sync or check your connection.',
           )
+          // Ensure hooks still refresh local IDB even if pull failed
+          emitCloudReconciled({ uid: next.uid })
         } finally {
           setSyncing(false)
           setLoading(false)
@@ -134,7 +158,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })()
     })
 
-    return () => unsub()
+    // Mobile Chrome often suspends the tab — re-pull when returning if stale
+    const onVis = () => {
+      if (document.visibilityState !== 'visible') return
+      const u = auth.currentUser
+      if (!u) return
+      const age = Date.now() - lastHydrateAt.current
+      if (age < 45_000) return
+      void (async () => {
+        setSyncing(true)
+        try {
+          await runCloudHydrate(u)
+          lastHydrateAt.current = Date.now()
+          setError(null)
+        } catch (e) {
+          console.warn('Resume cloud hydrate failed', e)
+        } finally {
+          setSyncing(false)
+        }
+      })()
+    }
+    document.addEventListener('visibilitychange', onVis)
+
+    return () => {
+      unsub()
+      document.removeEventListener('visibilitychange', onVis)
+    }
   }, [])
 
   const signInWithGoogle = useCallback(async () => {
