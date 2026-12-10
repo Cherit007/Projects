@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { EXAMS, examTopicIds, examsSharingTopic } from '../data/exams'
 import { TOPICS } from '../data/topics'
-import { scheduleCloudSave } from '../lib/cloudSync'
+import { bindCloudSaveLifecycle, scheduleCloudSave } from '../lib/cloudSync'
 import {
   dueRevisions,
   reviewCard,
@@ -201,6 +201,11 @@ function readStorage(): AppState {
 let memoryCache: AppState =
   typeof localStorage !== 'undefined' ? readStorage() : { ...EMPTY }
 const listeners = new Set<() => void>()
+
+// Flush progress/YouTube library when mobile Chrome backgrounds the tab
+if (typeof window !== 'undefined') {
+  bindCloudSaveLifecycle(() => memoryCache)
+}
 
 function emit() {
   listeners.forEach((l) => l())

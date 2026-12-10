@@ -580,14 +580,89 @@ export async function syncNotesFromCloud(): Promise<number> {
   return changed
 }
 
-/** Full reconcile: pull cloud → merge IDB → push local-newer back. */
+/**
+ * Push notes that are missing on cloud, newer locally, or still have
+ * unuploaded screenshot bytes. Skips rewriting every stub on mobile login.
+ */
+export async function pushNotesNeedingCloud(): Promise<number> {
+  const uid = getCloudUser()
+  const db = getFirebaseDb()
+  if (!uid || !db) return 0
+  const snap = await getDocs(notesCol(db, uid))
+  const cloudUpdated = new Map<string, string>()
+  for (const row of snap.docs) {
+    const data = row.data() as CloudNoteDoc
+    if (data.deleted) continue
+    cloudUpdated.set(row.id, data.updatedAt || '')
+  }
+  const local = await listVideoNotes()
+  let n = 0
+  for (const note of local) {
+    const remoteAt = cloudUpdated.get(note.id)
+    const needsImageUpload = collectNoteImages(note).some(
+      (img) =>
+        Boolean(img.dataUrl?.startsWith('data:')) &&
+        !parseAppwriteStoragePath(img.storagePath),
+    )
+    if (
+      remoteAt != null &&
+      remoteAt >= note.updatedAt &&
+      !needsImageUpload
+    ) {
+      continue
+    }
+    await pushOneNoteToCloud(note)
+    n += 1
+  }
+  return n
+}
+
+/** Full reconcile: pull cloud → merge IDB → push local-newer / pending images. */
 export async function reconcileNotesCloud(): Promise<{
   pulled: number
   pushed: number
 }> {
   const pulled = await syncNotesFromCloud()
-  const pushed = await pushNotesToCloud()
+  const pushed = await pushNotesNeedingCloud()
   return { pulled, pushed }
+}
+
+/** Flush queued note uploads when the tab backgrounds (mobile Chrome). */
+export function flushNotesCloudSave() {
+  if (!getCloudUser()) return
+  if (notesSaveTimer) {
+    clearTimeout(notesSaveTimer)
+    notesSaveTimer = null
+  }
+  const ids = [...pendingCloudNoteIds]
+  const deletes = [...pendingCloudDeletes]
+  if (!ids.length && !deletes.length) return
+  pendingCloudNoteIds.clear()
+  pendingCloudDeletes.clear()
+  void (async () => {
+    try {
+      for (const id of deletes) await tombstoneNoteInCloud(id)
+      if (!ids.length) return
+      const all = await listVideoNotes()
+      const byId = new Map(all.map((n) => [n.id, n]))
+      for (const id of ids) {
+        const row = byId.get(id)
+        if (row) await pushOneNoteToCloud(row)
+      }
+    } catch (e) {
+      for (const id of ids) pendingCloudNoteIds.add(id)
+      for (const id of deletes) pendingCloudDeletes.add(id)
+      console.warn('Notes cloud flush failed', e)
+    }
+  })()
+}
+
+if (typeof window !== 'undefined') {
+  const onHide = () => flushNotesCloudSave()
+  window.addEventListener('pagehide', onHide)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') onHide()
+  })
 }
 
 /** @deprecated Prefer reconcileNotesCloud / pushNotesToCloud */

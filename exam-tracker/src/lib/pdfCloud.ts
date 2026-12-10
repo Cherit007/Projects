@@ -111,11 +111,18 @@ async function pullOne(
 export async function syncPdfsFromCloud(uid: string): Promise<number> {
   const db = getFirebaseDb()
   if (!db) return 0
-  const snap = await getDocs(collection(db, 'users', uid, 'pdfDocs'))
+  let snap
+  try {
+    snap = await getDocs(collection(db, 'users', uid, 'pdfDocs'))
+  } catch (e) {
+    console.warn('PDF cloud list failed', e)
+    return 0
+  }
   const local = await listPdfDocs()
   const localMap = new Map(local.map((d) => [d.id, d]))
   let imported = 0
 
+  // Sequential pulls — parallel getBlob on mobile can OOM / stall the tab
   for (const row of snap.docs) {
     const data = row.data() as CloudPdfMeta
     if (data.deleted) continue
