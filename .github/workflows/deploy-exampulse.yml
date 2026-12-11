@@ -55,6 +55,11 @@ jobs:
             echo "Appwrite player_photos ($VITE_APPWRITE_NOTE_BUCKET) OK"
             exit 0
           fi
+          # Paused project only degrades note screenshots — don't block the deploy
+          if grep -q '"project_paused"' /tmp/aw-bucket.json 2>/dev/null; then
+            echo "::warning::Appwrite project is paused for inactivity — restore it in the Appwrite console. Note screenshots won't sync until then."
+            exit 0
+          fi
           if [ "$CODE" = "401" ] || [ "$CODE" = "403" ]; then
             echo "::error::Appwrite rejected the API key (HTTP $CODE). Grant buckets.read, files.read, files.write"
             exit 1
