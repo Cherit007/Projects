@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { runSyncCheck } from '../lib/syncCheck'
+import { showToast } from '../utils/toastBus'
 
 export function AuthBar() {
   const {
@@ -88,7 +90,22 @@ export function AuthBar() {
         className="ghost auth-sync"
         disabled={syncing}
         title="Pull YouTube library, notes, and PDFs from cloud onto this phone"
-        onClick={() => void syncNow()}
+        onClick={() => {
+          void (async () => {
+            await syncNow()
+            try {
+              const r = await runSyncCheck()
+              const c = (n: number | null) => (n == null ? '?' : n)
+              showToast(
+                `Here: ${r.local.videos} videos · ${r.local.notes} notes · ${r.local.pdfs} PDFs — Cloud: ${c(r.cloud.videos)} · ${c(r.cloud.notes)} · ${c(r.cloud.pdfs)}${
+                  r.errors.length ? ' — tap Sync issue / Prep lab for details' : ''
+                }`,
+              )
+            } catch {
+              /* summary is best-effort */
+            }
+          })()
+        }}
       >
         {syncing ? 'Syncing…' : 'Sync'}
       </button>

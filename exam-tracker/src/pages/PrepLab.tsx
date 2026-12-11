@@ -9,6 +9,7 @@ import { EXAMS } from '../data/exams'
 import { TOPICS } from '../data/topics'
 import { useProgress } from '../hooks/useProgress'
 import { isFirebaseConfigured } from '../lib/firebase'
+import { formatSyncCheck, runSyncCheck } from '../lib/syncCheck'
 import {
   SECTION_LABELS,
   mockTrend,
@@ -73,6 +74,8 @@ export function PrepLab() {
   } = useAuth()
 
   const docsDone = DOC_ITEMS.filter((d) => docs[d.id]).length
+  const [checking, setChecking] = useState(false)
+  const [checkReport, setCheckReport] = useState('')
 
   const [minutes, setMinutes] = useState(60)
   const [note, setNote] = useState('')
@@ -668,6 +671,41 @@ export function PrepLab() {
                 )}
               </div>
               {authError && <p className="auth-error-block">{authError}</p>}
+              <div className="backup-actions">
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={checking}
+                  onClick={() => {
+                    setChecking(true)
+                    void runSyncCheck()
+                      .then((r) => setCheckReport(formatSyncCheck(r)))
+                      .catch((e) =>
+                        setCheckReport(
+                          `Sync check failed: ${e instanceof Error ? e.message : String(e)}`,
+                        ),
+                      )
+                      .finally(() => setChecking(false))
+                  }}
+                >
+                  {checking ? 'Checking…' : 'Run sync check'}
+                </button>
+                {checkReport && (
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => {
+                      void navigator.clipboard
+                        ?.writeText(checkReport)
+                        .then(() => showToast('Sync report copied'))
+                        .catch(() => showToast('Copy failed — screenshot instead'))
+                    }}
+                  >
+                    Copy report
+                  </button>
+                )}
+              </div>
+              {checkReport && <pre className="sync-check-report">{checkReport}</pre>}
             </>
           ) : (
             <p>
