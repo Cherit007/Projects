@@ -51,20 +51,14 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
-/** Popups are unreliable on mobile / in-app browsers — use redirect there. */
-function prefersRedirectAuth(): boolean {
-  if (typeof window === 'undefined') return false
-  const ua = navigator.userAgent || ''
-  if (/Android|iPhone|iPad|iPod|Mobile|CriOS|FxiOS/i.test(ua)) return true
-  // Touch-first narrow viewports (phones / small tablets)
-  try {
-    if (window.matchMedia('(max-width: 820px) and (pointer: coarse)').matches) {
-      return true
-    }
-  } catch {
-    /* ignore */
-  }
-  return false
+/**
+ * In-app webviews (Instagram, Facebook, Gmail…) cannot open the Google popup.
+ * Redirect is no fallback either: the app (github.io) and the Firebase
+ * authDomain (firebaseapp.com) differ, so partitioned storage drops the result.
+ */
+function isInAppWebView(): boolean {
+  if (typeof navigator === 'undefined') return false
+  return /FBAN|FBAV|Instagram|Line\/|; wv\)|GSA\//i.test(navigator.userAgent || '')
 }
 
 async function runCloudHydrate(next: User): Promise<void> {
@@ -196,25 +190,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setError(null)
     setSyncing(true)
+    if (isInAppWebView()) {
+      setError(
+        'Open ExamPulse in Chrome (⋮ → Open in Chrome) to sign in — in-app browsers block Google login.',
+      )
+      setSyncing(false)
+      return
+    }
+    const provider = new GoogleAuthProvider()
+    provider.setCustomParameters({ prompt: 'select_account' })
     try {
-      const provider = new GoogleAuthProvider()
-      provider.setCustomParameters({ prompt: 'select_account' })
-      if (prefersRedirectAuth()) {
-        // Full-page redirect — syncing stays true until return (auth state change)
-        await signInWithRedirect(auth, provider)
-        return
-      }
+      // Popup on every device: mobile Chrome opens it as a tab and returns
+      // the result via postMessage, which survives cross-site storage partitioning.
       await signInWithPopup(auth, provider)
     } catch (e) {
+      const code = (e as { code?: string })?.code ?? ''
       const msg = e instanceof Error ? e.message : 'Sign-in failed'
-      // Popup blocked → fall back to redirect once
-      if (
-        /popup|blocked|cancelled|canceled/i.test(msg) &&
-        !prefersRedirectAuth()
-      ) {
+      if (code === 'auth/popup-blocked') {
         try {
-          const provider = new GoogleAuthProvider()
-          provider.setCustomParameters({ prompt: 'select_account' })
           await signInWithRedirect(auth, provider)
           return
         } catch (e2) {
@@ -222,6 +215,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setSyncing(false)
           return
         }
+      }
+      if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request'
+      ) {
+        setSyncing(false)
+        return
       }
       setError(msg)
       setSyncing(false)

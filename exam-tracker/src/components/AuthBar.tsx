@@ -50,9 +50,14 @@ export function AuthBar() {
           </span>
         </button>
         {error && (
-          <span className="auth-error" title={error}>
+          <button
+            type="button"
+            className="auth-error"
+            title={error}
+            onClick={() => window.alert(error)}
+          >
             Sign-in issue
-          </span>
+          </button>
         )}
       </div>
     )
@@ -91,9 +96,14 @@ export function AuthBar() {
         Sign out
       </button>
       {error && (
-        <span className="auth-error" title={error}>
+        <button
+          type="button"
+          className="auth-error"
+          title={error}
+          onClick={() => window.alert(error)}
+        >
           Sync issue
-        </span>
+        </button>
       )}
     </div>
   )
