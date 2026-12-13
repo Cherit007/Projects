@@ -9375,6 +9375,29 @@ html.notes-studio-active .footer {
   display: none;
 }
 
+/* /notes only — pin chrome and scroll inside panes (not page) */
+html.notes-studio-page,
+html.notes-studio-page body {
+  height: 100%;
+  overflow: hidden;
+}
+
+html.notes-studio-page .app-shell {
+  height: 100dvh;
+  max-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+html.notes-studio-page .main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
 /* YouTube split watch — edge-to-edge under topbar, no page scroll */
 html.yt-split-watching,
 html.yt-split-watching body {
@@ -12200,16 +12223,21 @@ html.yt-split-watching .topbar-inner {
 .an-pad-canvas-wrap {
   display: flex;
   flex-direction: row;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .an-pad-outline {
   width: 8.5rem;
   flex-shrink: 0;
+  align-self: stretch;
   border-right: 1px solid rgba(55, 55, 70, 0.1);
   background: rgba(255, 255, 255, 0.72);
   padding: 0.45rem 0.35rem;
   overflow: auto;
-  max-height: 100%;
+  max-height: none;
 }
 
 .an-pad-outline.collapsed {
@@ -12264,8 +12292,11 @@ html.yt-split-watching .topbar-inner {
 }
 
 .an-pad-canvas {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* Paper theme picker */
@@ -12569,11 +12600,13 @@ html.yt-split-watching .topbar-inner {
 
 .an-shot-ink-stage {
   position: relative;
-  touch-action: none;
+  /* Allow note/canvas pan-scroll unless a draw tool is active */
+  touch-action: pan-y;
 }
 
 .an-shot-ink.tool-arrow .an-shot-ink-stage,
 .an-shot-ink.tool-underline .an-shot-ink-stage {
+  touch-action: none;
   cursor: crosshair;
 }
 
@@ -15288,13 +15321,23 @@ html.np-mode-revise mark.an-ed-mark {
   font-family: var(--ns-font);
   position: relative;
   background: var(--ns-bg);
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
 }
 
 .ns-studio {
   display: grid;
   grid-template-columns: minmax(14rem, 16%) minmax(16rem, 24%) minmax(0, 1fr);
-  min-height: calc(100vh - 3.75rem);
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
   margin: 0;
+  overflow: hidden;
   background: var(--ns-bg);
 }
 
@@ -16291,9 +16334,15 @@ html.np-mode-revise mark.an-ed-mark {
 }
 
 @media (max-width: 760px) {
+  html.notes-studio-page .main {
+    /* Fixed bottom nav overlays content — keep studio scroll clear of it */
+    padding-bottom: 5.25rem;
+  }
+
   .ns-studio {
     grid-template-columns: 1fr;
-    min-height: calc(100vh - 7.5rem);
+    height: 100%;
+    min-height: 0;
   }
 
   .ns-library {

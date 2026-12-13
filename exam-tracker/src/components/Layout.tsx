@@ -104,15 +104,22 @@ export function Layout() {
     location.pathname === '/notes' ||
     location.pathname === '/youtube' ||
     location.pathname === '/youtube/notes'
+  const notesStudioPage = location.pathname === '/notes'
 
   useEffect(() => {
     document.documentElement.classList.toggle('notes-pad-active', notesPad)
     document.documentElement.classList.toggle('notes-studio-active', studioShell)
+    // Viewport-locked scroll only on /notes (not YouTube library chrome)
+    document.documentElement.classList.toggle(
+      'notes-studio-page',
+      notesStudioPage,
+    )
     return () => {
       document.documentElement.classList.remove('notes-pad-active')
       document.documentElement.classList.remove('notes-studio-active')
+      document.documentElement.classList.remove('notes-studio-page')
     }
-  }, [notesPad, studioShell])
+  }, [notesPad, studioShell, notesStudioPage])
 
   const moreActive = MORE.some(
     (item) =>

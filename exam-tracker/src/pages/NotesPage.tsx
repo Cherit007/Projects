@@ -219,7 +219,9 @@ export function NotesPage() {
     const root = paperScrollRef.current
     if (!root) return
     const scroller =
-      (root.querySelector('.an-pad-canvas-wrap') as HTMLElement | null) || root
+      (root.querySelector('.an-pad-canvas') as HTMLElement | null) ||
+      (root.querySelector('.an-pad-canvas-wrap') as HTMLElement | null) ||
+      root
     const onScroll = () => {
       const max = scroller.scrollHeight - scroller.clientHeight
       const pct =
