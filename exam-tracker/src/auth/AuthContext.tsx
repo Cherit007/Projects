@@ -12,6 +12,7 @@ import {
   captureGoogleAccessToken,
   clearGoogleAccessToken,
   createGoogleProvider,
+  ensureDriveAccessForSync,
 } from '../lib/googleDriveAuth'
 import {
   createContext,
@@ -233,8 +234,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSyncing(false)
       return
     }
-    // drive.file so note screenshots + PDFs sync via the user's Google Drive
-    const provider = createGoogleProvider()
+    // Include drive.file once at sign-in; token is cached so Sync stays quiet
+    const provider = createGoogleProvider({ pickAccount: true })
     try {
       // Popup on every device: mobile Chrome opens it as a tab and returns
       // the result via postMessage, which survives cross-site storage partitioning.
@@ -275,6 +276,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null)
     setSyncing(true)
     try {
+      // At most one Drive permission popup per Sync (token then reused)
+      await ensureDriveAccessForSync()
       const warn = await runCloudHydrate(next)
       lastHydrateAt.current = Date.now()
       setError(

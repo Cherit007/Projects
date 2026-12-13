@@ -36,24 +36,45 @@ export function isGdriveOrAppwritePath(path: string | undefined): boolean {
   return path.startsWith('gdrive:') || path.startsWith('appwrite:')
 }
 
+let consentRetryUsed = false
+
 async function driveFetch(
   url: string,
   init: RequestInit = {},
   timeoutMs = 60_000,
   retriedConsent = false,
 ): Promise<Response> {
-  const token = await getGoogleDriveAccessToken()
+  // Non-interactive: never open a login popup from background sync / parallel uploads
+  const token = await getGoogleDriveAccessToken({ interactive: false })
   const ctrl = new AbortController()
   const t = window.setTimeout(() => ctrl.abort(), timeoutMs)
   try {
     const headers = new Headers(init.headers)
     headers.set('Authorization', `Bearer ${token}`)
     const res = await fetch(url, { ...init, headers, signal: ctrl.signal })
-    // Expired token or missing Drive scope (common after first enable) — re-consent once
-    if ((res.status === 401 || res.status === 403) && !retriedConsent) {
+    if (res.status === 401 && !retriedConsent) {
       clearGoogleAccessToken()
-      await getGoogleDriveAccessToken({ forceConsent: true })
-      return driveFetch(url, init, timeoutMs, true)
+      // Soft fail — caller falls back; user Sync can grant again once
+      return res
+    }
+    if (res.status === 403 && !retriedConsent && !consentRetryUsed) {
+      const body = await res.clone().text().catch(() => '')
+      // API not enabled / quota — do not pop login
+      if (/accessNotConfigured|has not been used|API_KEY/i.test(body)) {
+        return res
+      }
+      // Missing drive.file scope — one interactive grant per page load max
+      consentRetryUsed = true
+      clearGoogleAccessToken()
+      try {
+        await getGoogleDriveAccessToken({
+          interactive: true,
+          forceConsent: true,
+        })
+        return driveFetch(url, init, timeoutMs, true)
+      } catch {
+        return res
+      }
     }
     return res
   } finally {
@@ -312,7 +333,7 @@ export async function deleteFromDrive(storagePath: string): Promise<void> {
 export async function googleDriveStatus(): Promise<string> {
   try {
     if (!peekGoogleAccessToken()) {
-      return 'needs Google sign-in with Drive access (granted on next Sync upload)'
+      return 'token idle — tap Sync once to connect Drive (then stays quiet ~1h)'
     }
     const folderId = await ensureExamPulseFolder()
     return `ok (ExamPulse folder …${folderId.slice(-6)})`
