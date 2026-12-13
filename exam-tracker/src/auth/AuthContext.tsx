@@ -109,6 +109,17 @@ async function runCloudHydrate(next: User): Promise<string | null> {
       if (r.errors.length) {
         warnings.push(...r.errors)
         console.warn('Partial cloud reconcile', r.errors)
+      } else if (
+        r.notes.pulled === 0 &&
+        r.notes.pushed === 0 &&
+        r.pdfs.pulled === 0 &&
+        r.pdfs.pushed === 0
+      ) {
+        // Not an error — helps debug "other device empty" when nothing moved
+        console.info(
+          'Cloud reconcile: nothing to pull/push (already in sync or both empty)',
+          r,
+        )
       }
     } catch (e) {
       console.warn('Cloud collections reconcile failed', e)

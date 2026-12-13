@@ -79,6 +79,9 @@ function stripUndefinedDeep<T>(value: T): T {
   if (Array.isArray(value)) {
     return value.map((item) => stripUndefinedDeep(item)) as T
   }
+  // Never walk FieldValue / Timestamp / Date — Object.entries corrupts them
+  const proto = Object.getPrototypeOf(value)
+  if (proto !== Object.prototype && proto !== null) return value
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
     if (v === undefined) continue
@@ -694,6 +697,7 @@ export async function pushNotesNeedingCloud(
   }
   const local = await listVideoNotes()
   let n = 0
+  const errors: string[] = []
   for (const note of local) {
     const remoteAt = cloudUpdated.get(note.id)
     const needsImageUpload = collectNoteImages(note).some(
@@ -708,29 +712,26 @@ export async function pushNotesNeedingCloud(
     ) {
       continue
     }
-    await pushOneNoteToCloud(note)
-    n += 1
+    try {
+      await pushOneNoteToCloud(note)
+      n += 1
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      errors.push(`${note.id}: ${msg}`)
+      console.warn('Note cloud push failed', note.id, e)
+    }
+  }
+  if (errors.length && n === 0) {
+    throw new Error(errors.slice(0, 2).join(' · '))
+  }
+  if (errors.length) {
+    console.warn('Some notes failed to upload', errors)
   }
   return n
 }
 
-/** Full reconcile: pull cloud → merge IDB → push local-newer / pending images. */
-export async function reconcileNotesCloud(): Promise<{
-  pulled: number
-  pushed: number
-}> {
-  const uid = getCloudUser()
-  const db = getFirebaseDb()
-  if (!uid || !db) return { pulled: 0, pushed: 0 }
-  // One list read shared by pull + push — was two identical getDocs before
-  const snap = await getDocs(notesCol(db, uid))
-  const pulled = await syncNotesFromCloud(snap)
-  const pushed = await pushNotesNeedingCloud(snap)
-  return { pulled, pushed }
-}
-
-/** Flush queued note uploads when the tab backgrounds (mobile Chrome). */
-export function flushNotesCloudSave() {
+/** Awaitable flush of queued note uploads (used before Sync reconcile). */
+export async function flushNotesCloudSaveAsync(): Promise<void> {
   if (!getCloudUser()) return
   if (notesSaveTimer) {
     clearTimeout(notesSaveTimer)
@@ -741,22 +742,48 @@ export function flushNotesCloudSave() {
   if (!ids.length && !deletes.length) return
   pendingCloudNoteIds.clear()
   pendingCloudDeletes.clear()
-  void (async () => {
-    try {
-      for (const id of deletes) await tombstoneNoteInCloud(id)
-      if (!ids.length) return
-      const all = await listVideoNotes()
-      const byId = new Map(all.map((n) => [n.id, n]))
-      for (const id of ids) {
-        const row = byId.get(id)
-        if (row) await pushOneNoteToCloud(row)
+  try {
+    for (const id of deletes) await tombstoneNoteInCloud(id)
+    if (!ids.length) return
+    const all = await listVideoNotes()
+    const byId = new Map(all.map((n) => [n.id, n]))
+    for (const id of ids) {
+      const row = byId.get(id)
+      if (!row) continue
+      try {
+        await pushOneNoteToCloud(row)
+      } catch (e) {
+        pendingCloudNoteIds.add(id)
+        console.warn('Note flush push failed', id, e)
       }
-    } catch (e) {
-      for (const id of ids) pendingCloudNoteIds.add(id)
-      for (const id of deletes) pendingCloudDeletes.add(id)
-      console.warn('Notes cloud flush failed', e)
     }
-  })()
+  } catch (e) {
+    for (const id of ids) pendingCloudNoteIds.add(id)
+    for (const id of deletes) pendingCloudDeletes.add(id)
+    console.warn('Notes cloud flush failed', e)
+  }
+}
+
+/** Full reconcile: pull cloud → merge IDB → push local-newer / pending images. */
+export async function reconcileNotesCloud(): Promise<{
+  pulled: number
+  pushed: number
+}> {
+  const uid = getCloudUser()
+  const db = getFirebaseDb()
+  if (!uid || !db) return { pulled: 0, pushed: 0 }
+  // Upload any debounced edits first so the other device can pull them
+  await flushNotesCloudSaveAsync()
+  // Fresh list after flush — shared by pull + push
+  const snap = await getDocs(notesCol(db, uid))
+  const pulled = await syncNotesFromCloud(snap)
+  const pushed = await pushNotesNeedingCloud(snap)
+  return { pulled, pushed }
+}
+
+/** Flush queued note uploads when the tab backgrounds (mobile Chrome). */
+export function flushNotesCloudSave() {
+  void flushNotesCloudSaveAsync()
 }
 
 if (typeof window !== 'undefined') {

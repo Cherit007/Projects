@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useAuth } from '../auth/AuthContext'
 import { onCloudReconciled } from '../lib/cloudEvents'
 import {
   reviewCard,
@@ -39,6 +40,7 @@ import {
 } from '../utils/notesCloudSync'
 
 export function useVideoNotes() {
+  const { user, syncing } = useAuth()
   const [notes, setNotes] = useState<VideoNoteEntry[]>([])
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
@@ -66,8 +68,7 @@ export function useVideoNotes() {
     }
   }, [refresh])
 
-  // Login / Sync now writes cloud notes into IDB after this hook's first load —
-  // re-read so mobile (and fresh desktop sessions) actually show them.
+  // Login / Sync writes cloud notes into IDB — re-read so the other device shows them.
   useEffect(() => {
     return onCloudReconciled(() => {
       void refresh().catch(() => {
@@ -75,6 +76,13 @@ export function useVideoNotes() {
       })
     })
   }, [refresh])
+
+  // When Sync finishes (or user signs in), always re-read IDB even if the
+  // reconcile event fired before this hook subscribed.
+  useEffect(() => {
+    if (!user || syncing) return
+    void refresh().catch(() => undefined)
+  }, [user, syncing, refresh])
 
   const addNote = useCallback(
     async (input: {

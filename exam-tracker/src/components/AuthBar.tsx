@@ -7,10 +7,20 @@ async function reportAfterSync() {
   try {
     const r = await runSyncCheck()
     const c = (n: number | null) => (n == null ? '?' : n)
+    const cloudEmpty =
+      (r.cloud.notes === 0 && r.local.notes > 0) ||
+      (r.cloud.pdfs === 0 && r.local.pdfs > 0)
+    const localBehind =
+      (typeof r.cloud.notes === 'number' &&
+        r.cloud.notes > r.local.notes) ||
+      (typeof r.cloud.pdfs === 'number' && r.cloud.pdfs > r.local.pdfs)
+    let hint = ''
+    if (r.errors.length) hint = ' — tap Sync issue'
+    else if (cloudEmpty)
+      hint = ' — cloud empty: Sync again on the device that has the files'
+    else if (localBehind) hint = ' — pull done; open Notes/PDFs to refresh list'
     showToast(
-      `Here: ${r.local.videos} videos · ${r.local.notes} notes · ${r.local.pdfs} PDFs — Cloud: ${c(r.cloud.videos)} · ${c(r.cloud.notes)} · ${c(r.cloud.pdfs)}${
-        r.errors.length ? ' — see Sync issue for details' : ''
-      }`,
+      `Here: ${r.local.videos} videos · ${r.local.notes} notes · ${r.local.pdfs} PDFs — Cloud: ${c(r.cloud.videos)} · ${c(r.cloud.notes)} · ${c(r.cloud.pdfs)}${hint}`,
     )
     return r
   } catch {

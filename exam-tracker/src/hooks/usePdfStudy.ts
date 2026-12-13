@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useAuth } from '../auth/AuthContext'
 import {
   deletePdfFromCloud,
   ensureLocalPdfBlob,
@@ -50,6 +51,7 @@ export function usePdfStudy(
   uid?: string | null,
   opts: UsePdfStudyOpts = {},
 ) {
+  const { syncing } = useAuth()
   const syncOnMount = opts.syncOnMount === true
   const [docs, setDocs] = useState<PdfDocMeta[]>([])
   const [ready, setReady] = useState(false)
@@ -101,6 +103,11 @@ export function usePdfStudy(
       void refresh().catch(() => undefined)
     })
   }, [refresh])
+
+  useEffect(() => {
+    if (!uid || syncing) return
+    void refresh().catch(() => undefined)
+  }, [uid, syncing, refresh])
 
   const addPdf = useCallback(
     async (file: File, extras?: { folder?: string; tags?: string[] }) => {
