@@ -73,17 +73,32 @@ let notesSaveTimer: ReturnType<typeof setTimeout> | null = null
 const pendingCloudNoteIds = new Set<string>()
 const pendingCloudDeletes = new Set<string>()
 
+/** Firestore rejects `undefined` anywhere in the payload. */
+function stripUndefinedDeep<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as T
+  }
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (v === undefined) continue
+    out[k] = stripUndefinedDeep(v)
+  }
+  return out as T
+}
+
 function stripImagePayload(
   img: VideoNoteImage,
   storagePath?: string,
 ): VideoNoteImage {
+  const path = storagePath || img.storagePath
   return {
     id: img.id,
     dataUrl: '',
     createdAt: img.createdAt,
-    caption: img.caption,
-    ink: img.ink,
-    storagePath: storagePath || img.storagePath,
+    ...(img.caption ? { caption: img.caption } : {}),
+    ...(img.ink ? { ink: img.ink } : {}),
+    ...(path ? { storagePath: path } : {}),
   }
 }
 
@@ -238,13 +253,13 @@ async function cloudSafeNote(note: VideoNoteEntry): Promise<CloudNoteDoc> {
     return b
   })
 
-  return {
+  return stripUndefinedDeep({
     id: n.id,
     videoId: n.videoId,
     libraryVideoId: n.libraryVideoId,
     section: n.section,
     body: n.body,
-    timestampSec: n.timestampSec,
+    ...(typeof n.timestampSec === 'number' ? { timestampSec: n.timestampSec } : {}),
     blocks,
     images: [...uploaded.values()],
     topicIds: n.topicIds,
@@ -268,7 +283,7 @@ async function cloudSafeNote(note: VideoNoteEntry): Promise<CloudNoteDoc> {
     createdAt: n.createdAt,
     updatedAt: n.updatedAt,
     deleted: false,
-  }
+  })
 }
 
 /** @deprecated kept for callers that only need stubs without upload */
@@ -474,10 +489,10 @@ export async function pushNotesToCloud(
     const payload = await cloudSafeNote(note)
     await setDoc(
       doc(notesCol(db, uid), note.id),
-      {
+      stripUndefinedDeep({
         ...payload,
         cloudUpdatedAt: serverTimestamp(),
-      },
+      }),
       { merge: true },
     )
     try {
@@ -535,7 +550,7 @@ export async function pushOneNoteToCloud(note: VideoNoteEntry): Promise<void> {
   const payload = await cloudSafeNote(note)
   await setDoc(
     doc(notesCol(db, uid), note.id),
-    { ...payload, cloudUpdatedAt: serverTimestamp() },
+    stripUndefinedDeep({ ...payload, cloudUpdatedAt: serverTimestamp() }),
     { merge: true },
   )
   try {

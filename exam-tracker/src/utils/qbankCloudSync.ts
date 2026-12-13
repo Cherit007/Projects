@@ -61,11 +61,33 @@ async function uploadImage(
   if (!storage) return undefined
   const blob = await dataUrlToBlob(dataUrl)
   if (!blob) return undefined
+  // Rules require image/* — empty/octet-stream blobs get storage/unknown
+  const contentType =
+    blob.type && blob.type.startsWith('image/')
+      ? blob.type
+      : 'image/jpeg'
   const path = `users/${uid}/qbank/${questionId}/${kind}`
-  await uploadBytes(ref(storage, path), blob, {
-    contentType: blob.type || 'image/jpeg',
-  })
-  return path
+  try {
+    await uploadBytes(ref(storage, path), blob, { contentType })
+    return path
+  } catch (e) {
+    console.warn('Qbank Storage upload failed', path, e)
+    return undefined
+  }
+}
+
+/** Firestore rejects `undefined` field values. */
+function stripUndefinedDeep<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as T
+  }
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (v === undefined) continue
+    out[k] = stripUndefinedDeep(v)
+  }
+  return out as T
 }
 
 async function downloadImage(path: string | undefined): Promise<string> {
@@ -89,30 +111,35 @@ export async function pushQuestionsToCloud(
   const list = questions ?? (await listQuestions())
   let n = 0
   for (const q of list) {
-    const imagePath =
-      (await uploadImage(uid, q.id, 'image', q.imageDataUrl)) || undefined
-    const solutionImagePath =
-      (await uploadImage(uid, q.id, 'solution', q.solutionImageDataUrl)) ||
-      undefined
+    const imagePath = await uploadImage(uid, q.id, 'image', q.imageDataUrl)
+    const solutionImagePath = await uploadImage(
+      uid,
+      q.id,
+      'solution',
+      q.solutionImageDataUrl,
+    )
     const {
       imageDataUrl: _i,
       solutionImageDataUrl: _s,
       ...meta
     } = q
+    // Text meta still syncs even if Storage upload fails (rules / CORS)
     await setDoc(
       doc(db, 'users', uid, 'questions', q.id),
-      {
+      stripUndefinedDeep({
         ...meta,
-        imagePath,
-        solutionImagePath,
+        ...(imagePath ? { imagePath } : {}),
+        ...(solutionImagePath ? { solutionImagePath } : {}),
         // Keep tiny text-only payloads; never write megabyte dataURLs
-        imageDataUrl: q.imageDataUrl?.startsWith('data:') ? '' : q.imageDataUrl || '',
+        imageDataUrl: q.imageDataUrl?.startsWith('data:')
+          ? ''
+          : q.imageDataUrl || '',
         solutionImageDataUrl: q.solutionImageDataUrl?.startsWith('data:')
           ? ''
           : q.solutionImageDataUrl || '',
         deleted: false,
         cloudUpdatedAt: serverTimestamp(),
-      },
+      }),
       { merge: true },
     )
     n += 1
@@ -131,7 +158,7 @@ export async function pushAttemptsToCloud(
   for (const a of list) {
     await setDoc(
       doc(db, 'users', uid, 'attempts', a.id),
-      { ...a, cloudUpdatedAt: serverTimestamp() },
+      stripUndefinedDeep({ ...a, cloudUpdatedAt: serverTimestamp() }),
       { merge: true },
     )
     n += 1
