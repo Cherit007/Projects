@@ -236,24 +236,31 @@ export async function ensureLocalPdfBlob(
   return blob
 }
 
-export async function syncPdfsFromCloud(uid: string): Promise<number> {
+export async function syncPdfsFromCloud(uid: string): Promise<{
+  imported: number
+  /** remote updatedAt by doc id — reused so push skips per-doc getDoc */
+  cloudUpdated: Map<string, string>
+}> {
+  const empty = { imported: 0, cloudUpdated: new Map<string, string>() }
   const db = getFirebaseDb()
-  if (!db) return 0
+  if (!db) return empty
   let snap
   try {
     snap = await getDocs(collection(db, 'users', uid, 'pdfDocs'))
   } catch (e) {
     console.warn('PDF cloud list failed', e)
-    return 0
+    return empty
   }
   const local = await listPdfDocs()
   const localMap = new Map(local.map((d) => [d.id, d]))
+  const cloudUpdated = new Map<string, string>()
   let imported = 0
 
-  // Sequential pulls — parallel downloads on mobile can OOM / stall the tab
+  // Sequential meta stubs — no Drive downloads during list sync
   for (const row of snap.docs) {
     const data = row.data() as CloudPdfMeta
     if (data.deleted) continue
+    cloudUpdated.set(row.id, data.updatedAt || '')
     const existing = localMap.get(row.id)
     if (existing && existing.updatedAt >= (data.updatedAt || '')) continue
     try {
@@ -263,7 +270,7 @@ export async function syncPdfsFromCloud(uid: string): Promise<number> {
       console.warn('PDF cloud pull failed', row.id, e)
     }
   }
-  return imported
+  return { imported, cloudUpdated }
 }
 
 export async function deletePdfFromCloud(
@@ -298,12 +305,17 @@ export async function deletePdfFromCloud(
 }
 
 /** Push every local PDF that is missing or older on cloud (file + marks). */
-export async function pushLocalPdfsToCloud(uid: string): Promise<number> {
+export async function pushLocalPdfsToCloud(
+  uid: string,
+  cloudUpdated?: Map<string, string>,
+): Promise<number> {
   const local = await listPdfDocs()
   let n = 0
   for (const meta of local) {
     // Cloud stubs (mobile hydrate) have no bytes — never upload/Drive-hit those
     if (meta.blobMissing) continue
+    const remoteAt = cloudUpdated?.get(meta.id)
+    if (remoteAt != null && remoteAt >= meta.updatedAt) continue
     const blob = await getPdfBlob(meta.id)
     if (!blob) continue
     const strokes = await getPdfInk(meta.id)
@@ -315,6 +327,7 @@ export async function pushLocalPdfsToCloud(uid: string): Promise<number> {
       strokes,
       bookmarks,
       notes,
+      { knownRemoteUpdatedAt: remoteAt },
     )
     if (result === 'ok') n += 1
   }
@@ -326,9 +339,9 @@ export async function reconcilePdfsCloud(uid: string): Promise<{
   pulled: number
   pushed: number
 }> {
-  const pulled = await syncPdfsFromCloud(uid)
-  const pushed = await pushLocalPdfsToCloud(uid)
-  return { pulled, pushed }
+  const { imported, cloudUpdated } = await syncPdfsFromCloud(uid)
+  const pushed = await pushLocalPdfsToCloud(uid, cloudUpdated)
+  return { pulled: imported, pushed }
 }
 
 export async function ensurePdfCloudBackup(
@@ -337,6 +350,7 @@ export async function ensurePdfCloudBackup(
   strokes: PdfStroke[],
   bookmarks: PdfBookmark[],
   notes?: PdfStickyNote[],
+  opts?: { knownRemoteUpdatedAt?: string },
 ): Promise<'ok' | 'skipped' | 'error'> {
   try {
     const meta = (await listPdfDocs()).find((d) => d.id === docId)
@@ -344,14 +358,20 @@ export async function ensurePdfCloudBackup(
     const blob = await getPdfBlob(docId)
     if (!blob) return 'skipped'
     const noteList = notes ?? (await getPdfNotes(docId))
+    if (
+      opts?.knownRemoteUpdatedAt != null &&
+      opts.knownRemoteUpdatedAt >= meta.updatedAt
+    ) {
+      return 'skipped'
+    }
     const mr = metaDoc(uid, docId)
-    if (mr) {
+    if (mr && opts?.knownRemoteUpdatedAt == null) {
       const snap = await getDoc(mr)
       if (snap.exists()) {
         const remote = snap.data() as CloudPdfMeta
+        // Already current on cloud — do NOT rewrite marks on every Sync/resume
         if (!remote.deleted && (remote.updatedAt || '') >= meta.updatedAt) {
-          await pushPdfMarksToCloud(uid, meta, strokes, bookmarks, noteList)
-          return 'ok'
+          return 'skipped'
         }
       }
     }

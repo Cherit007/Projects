@@ -600,11 +600,13 @@ export function scheduleNotesCloudDelete(noteId: string) {
   scheduleNotesCloudSave()
 }
 
-export async function syncNotesFromCloud(): Promise<number> {
+export async function syncNotesFromCloud(
+  existingSnap?: Awaited<ReturnType<typeof getDocs>>,
+): Promise<number> {
   const uid = getCloudUser()
   const db = getFirebaseDb()
   if (!uid || !db) return 0
-  const snap = await getDocs(notesCol(db, uid))
+  const snap = existingSnap ?? (await getDocs(notesCol(db, uid)))
   if (snap.empty) return 0
 
   const local = await listVideoNotes()
@@ -662,11 +664,13 @@ export async function syncNotesFromCloud(): Promise<number> {
  * Push notes that are missing on cloud, newer locally, or still have
  * unuploaded screenshot bytes. Skips rewriting every stub on mobile login.
  */
-export async function pushNotesNeedingCloud(): Promise<number> {
+export async function pushNotesNeedingCloud(
+  existingSnap?: Awaited<ReturnType<typeof getDocs>>,
+): Promise<number> {
   const uid = getCloudUser()
   const db = getFirebaseDb()
   if (!uid || !db) return 0
-  const snap = await getDocs(notesCol(db, uid))
+  const snap = existingSnap ?? (await getDocs(notesCol(db, uid)))
   const cloudUpdated = new Map<string, string>()
   for (const row of snap.docs) {
     const data = row.data() as CloudNoteDoc
@@ -700,8 +704,13 @@ export async function reconcileNotesCloud(): Promise<{
   pulled: number
   pushed: number
 }> {
-  const pulled = await syncNotesFromCloud()
-  const pushed = await pushNotesNeedingCloud()
+  const uid = getCloudUser()
+  const db = getFirebaseDb()
+  if (!uid || !db) return { pulled: 0, pushed: 0 }
+  // One list read shared by pull + push — was two identical getDocs before
+  const snap = await getDocs(notesCol(db, uid))
+  const pulled = await syncNotesFromCloud(snap)
+  const pushed = await pushNotesNeedingCloud(snap)
   return { pulled, pushed }
 }
 

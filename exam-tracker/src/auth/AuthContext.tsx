@@ -190,13 +190,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })()
     })
 
-    // Mobile Chrome often suspends the tab — re-pull when returning if stale
+    // Mobile Chrome suspends tabs — occasional re-pull when returning.
+    // 5 min floor so flipping apps does not re-hit every Firestore collection.
     const onVis = () => {
       if (document.visibilityState !== 'visible') return
       const u = auth.currentUser
       if (!u) return
       const age = Date.now() - lastHydrateAt.current
-      if (age < 45_000) return
+      if (age < 5 * 60_000) return
       void (async () => {
         setSyncing(true)
         try {

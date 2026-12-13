@@ -67,9 +67,11 @@ export function usePdfStudy(
         await requestPersistentStorage()
         if (syncOnMount && uid) {
           try {
-            const n = await syncPdfsFromCloud(uid)
-            if (!cancelled && n > 0) {
-              setCloudNote(`Restored ${n} PDF${n === 1 ? '' : 's'} from cloud`)
+            const { imported } = await syncPdfsFromCloud(uid)
+            if (!cancelled && imported > 0) {
+              setCloudNote(
+                `Restored ${imported} PDF${imported === 1 ? '' : 's'} from cloud`,
+              )
             }
           } catch (e) {
             console.warn(e)
