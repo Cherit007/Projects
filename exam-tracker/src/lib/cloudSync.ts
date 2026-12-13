@@ -193,6 +193,23 @@ export async function pullCloudState(uid: string): Promise<AppState | null> {
   return normalizeCloudState(data.app ?? data)
 }
 
+/** Firestore rejects `undefined` anywhere; JSON.stringify would hide them. */
+function stripUndefinedDeep<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as T
+  }
+  // Preserve FieldValue / Timestamp sentinels
+  const proto = Object.getPrototypeOf(value)
+  if (proto !== Object.prototype && proto !== null) return value
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (v === undefined) continue
+    out[k] = stripUndefinedDeep(v)
+  }
+  return out as T
+}
+
 export async function pushCloudState(
   uid: string,
   state: AppState,
@@ -200,17 +217,19 @@ export async function pushCloudState(
 ): Promise<void> {
   const db = getFirebaseDb()
   if (!db) return
-  const json = JSON.stringify(state)
+  // Normalize so videoLibrary optional fields are consistent, then drop undefined
+  const cleaned = stripUndefinedDeep(normalizeCloudState(state) ?? state)
+  const json = JSON.stringify(cleaned)
   // Same progress payload — skip write (even when login passes email/name)
   if (json === lastSavedJson) return
   await setDoc(
     doc(db, 'users', uid),
-    {
-      app: state,
+    stripUndefinedDeep({
+      app: cleaned,
       ...(meta?.email ? { email: meta.email } : {}),
       ...(meta?.displayName ? { displayName: meta.displayName } : {}),
       updatedAt: serverTimestamp(),
-    },
+    }),
     { merge: true },
   )
   lastSavedJson = json
