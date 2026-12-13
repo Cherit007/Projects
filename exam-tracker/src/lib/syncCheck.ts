@@ -119,7 +119,7 @@ export function formatSyncCheck(r: SyncCheckReport): string {
     `Videos  — this device ${r.local.videos} · cloud ${c(r.cloud.videos)}`,
     `Notes   — this device ${r.local.notes} · cloud ${c(r.cloud.notes)}`,
     `PDFs    — this device ${r.local.pdfs} · cloud ${c(r.cloud.pdfs)}`,
-    `Appwrite (screenshots): ${r.appwrite}`,
+    `Appwrite (screenshots + PDFs): ${r.appwrite}`,
     ...(r.errors.length ? ['Errors:', ...r.errors.map((e) => `  ${e}`)] : []),
     `Checked ${r.checkedAt}`,
     r.userAgent,

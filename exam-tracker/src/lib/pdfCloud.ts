@@ -14,6 +14,13 @@ import {
   listPdfDocs,
   putPdfDoc,
 } from '../utils/pdfStudyDb'
+import {
+  deletePdfFromAppwrite,
+  downloadPdfFromAppwrite,
+  isAppwritePdfsConfigured,
+  uploadPdfToAppwrite,
+} from './appwritePdfStorage'
+import { parseAppwriteStoragePath } from './appwriteNoteImages'
 import { getFirebaseDb, getFirebaseStorage } from './firebase'
 
 type CloudPdfMeta = PdfDocMeta & {
@@ -21,6 +28,8 @@ type CloudPdfMeta = PdfDocMeta & {
   bookmarks?: PdfBookmark[]
   notes?: PdfStickyNote[]
   deleted?: boolean
+  /** `appwrite:bucket/fileId` when binary lives in Appwrite; omit for legacy Firebase Storage. */
+  storagePath?: string
 }
 
 function metaDoc(uid: string, docId: string) {
@@ -35,6 +44,43 @@ function fileRef(uid: string, docId: string) {
   return ref(storage, `users/${uid}/pdfs/${docId}/file.pdf`)
 }
 
+async function uploadPdfBinary(
+  uid: string,
+  docId: string,
+  blob: Blob,
+): Promise<{ storagePath?: string }> {
+  if (isAppwritePdfsConfigured()) {
+    try {
+      const storagePath = await uploadPdfToAppwrite(uid, docId, blob)
+      return { storagePath }
+    } catch (e) {
+      console.warn('Appwrite PDF upload failed; falling back to Firebase', e)
+    }
+  }
+  const fr = fileRef(uid, docId)
+  if (!fr) throw new Error('Cloud PDF storage unavailable')
+  await uploadBytes(fr, blob, { contentType: 'application/pdf' })
+  return {}
+}
+
+async function downloadPdfBinary(
+  uid: string,
+  docId: string,
+  storagePath?: string,
+): Promise<Blob | null> {
+  if (parseAppwriteStoragePath(storagePath)) {
+    const blob = await downloadPdfFromAppwrite(storagePath!)
+    if (blob) return blob
+  }
+  const fr = fileRef(uid, docId)
+  if (!fr) return null
+  try {
+    return await getBlob(fr)
+  } catch {
+    return null
+  }
+}
+
 export async function pushPdfToCloud(
   uid: string,
   meta: PdfDocMeta,
@@ -43,17 +89,20 @@ export async function pushPdfToCloud(
   bookmarks: PdfBookmark[],
   notes: PdfStickyNote[] = [],
 ): Promise<void> {
-  const fr = fileRef(uid, meta.id)
   const mr = metaDoc(uid, meta.id)
-  if (!fr || !mr) throw new Error('Cloud PDF storage unavailable')
+  if (!mr) throw new Error('Cloud PDF storage unavailable')
+
+  const { storagePath } = await uploadPdfBinary(uid, meta.id, blob)
 
   // Avoid huge Firestore docs — strip cover from cloud meta
-  const { coverDataUrl: _c, ...cloudMeta } = meta
-  await uploadBytes(fr, blob, { contentType: 'application/pdf' })
+  const { coverDataUrl: _c, storagePath: _s, ...cloudMeta } = meta as PdfDocMeta & {
+    storagePath?: string
+  }
   await setDoc(
     mr,
     {
       ...cloudMeta,
+      ...(storagePath ? { storagePath } : {}),
       strokes,
       bookmarks,
       notes,
@@ -72,7 +121,9 @@ export async function pushPdfMarksToCloud(
 ): Promise<void> {
   const mr = metaDoc(uid, meta.id)
   if (!mr) throw new Error('Cloud PDF storage unavailable')
-  const { coverDataUrl: _c, ...cloudMeta } = meta
+  const { coverDataUrl: _c, storagePath: _s, ...cloudMeta } = meta as PdfDocMeta & {
+    storagePath?: string
+  }
   await setDoc(
     mr,
     {
@@ -92,11 +143,16 @@ async function pullOne(
   data: CloudPdfMeta,
 ): Promise<boolean> {
   if (data.deleted) return false
-  const fr = fileRef(uid, docId)
-  if (!fr) return false
-  const blob = await getBlob(fr)
-  const { strokes = [], bookmarks = [], notes = [], deleted: _d, ...rest } =
-    data
+  const blob = await downloadPdfBinary(uid, docId, data.storagePath)
+  if (!blob) return false
+  const {
+    strokes = [],
+    bookmarks = [],
+    notes = [],
+    deleted: _d,
+    storagePath: _sp,
+    ...rest
+  } = data
   const meta = rest as PdfDocMeta
   await putPdfDoc(
     meta,
@@ -122,7 +178,7 @@ export async function syncPdfsFromCloud(uid: string): Promise<number> {
   const localMap = new Map(local.map((d) => [d.id, d]))
   let imported = 0
 
-  // Sequential pulls — parallel getBlob on mobile can OOM / stall the tab
+  // Sequential pulls — parallel downloads on mobile can OOM / stall the tab
   for (const row of snap.docs) {
     const data = row.data() as CloudPdfMeta
     if (data.deleted) continue
@@ -143,14 +199,26 @@ export async function deletePdfFromCloud(
   docId: string,
 ): Promise<void> {
   const mr = metaDoc(uid, docId)
-  const fr = fileRef(uid, docId)
+  let storagePath: string | undefined
   if (mr) {
+    try {
+      const snap = await getDoc(mr)
+      if (snap.exists()) {
+        storagePath = (snap.data() as CloudPdfMeta).storagePath
+      }
+    } catch {
+      /* ignore */
+    }
     try {
       await deleteDoc(mr)
     } catch {
       await setDoc(mr, { deleted: true }, { merge: true })
     }
   }
+  if (parseAppwriteStoragePath(storagePath)) {
+    await deletePdfFromAppwrite(storagePath!).catch(() => undefined)
+  }
+  const fr = fileRef(uid, docId)
   if (fr) await deleteObject(fr).catch(() => undefined)
 }
 
