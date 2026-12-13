@@ -15,8 +15,29 @@ const DRIVE_API = 'https://www.googleapis.com/drive/v3'
 const DRIVE_UPLOAD = 'https://www.googleapis.com/upload/drive/v3'
 const FOLDER_NAME = 'ExamPulse'
 const FOLDER_LS_KEY = 'exampulse-gdrive-folder'
+/** Firebase project number — Drive API must be enabled here (not Appwrite). */
+export const DRIVE_API_ENABLE_URL =
+  'https://console.developers.google.com/apis/api/drive.googleapis.com/overview?project=89705982194'
 
 export type GdriveRef = { fileId: string }
+
+/** When Drive API is disabled, stop all further calls this session. */
+let driveDisabledUntil = 0
+let folderEnsureInflight: Promise<string> | null = null
+
+function assertDriveEnabled() {
+  if (Date.now() < driveDisabledUntil) {
+    throw new Error(
+      `Google Drive API is disabled — enable it at ${DRIVE_API_ENABLE_URL} then hard-refresh and Sync`,
+    )
+  }
+}
+
+function tripDriveDisabled(detail?: string) {
+  // Don't hammer the API — wait 10 minutes (or until reload)
+  driveDisabledUntil = Date.now() + 10 * 60 * 1000
+  console.warn('Google Drive API disabled for this session', detail || '')
+}
 
 export function encodeGdriveStoragePath(fileId: string): string {
   return `gdrive:${fileId}`
@@ -44,6 +65,7 @@ async function driveFetch(
   timeoutMs = 60_000,
   retriedConsent = false,
 ): Promise<Response> {
+  assertDriveEnabled()
   // Non-interactive: never open a login popup from background sync / parallel uploads
   const token = await getGoogleDriveAccessToken({ interactive: false })
   const ctrl = new AbortController()
@@ -57,23 +79,28 @@ async function driveFetch(
       // Soft fail — caller falls back; user Sync can grant again once
       return res
     }
-    if (res.status === 403 && !retriedConsent && !consentRetryUsed) {
+    if (res.status === 403) {
       const body = await res.clone().text().catch(() => '')
-      // API not enabled / quota — do not pop login
-      if (/accessNotConfigured|has not been used|API_KEY/i.test(body)) {
+      // API not enabled — trip circuit breaker; do NOT pop login or retry
+      if (
+        /accessNotConfigured|SERVICE_DISABLED|has not been used/i.test(body)
+      ) {
+        tripDriveDisabled(body.slice(0, 200))
         return res
       }
-      // Missing drive.file scope — one interactive grant per page load max
-      consentRetryUsed = true
-      clearGoogleAccessToken()
-      try {
-        await getGoogleDriveAccessToken({
-          interactive: true,
-          forceConsent: true,
-        })
-        return driveFetch(url, init, timeoutMs, true)
-      } catch {
-        return res
+      if (!retriedConsent && !consentRetryUsed) {
+        // Missing drive.file scope — one interactive grant per page load max
+        consentRetryUsed = true
+        clearGoogleAccessToken()
+        try {
+          await getGoogleDriveAccessToken({
+            interactive: true,
+            forceConsent: true,
+          })
+          return driveFetch(url, init, timeoutMs, true)
+        } catch {
+          return res
+        }
       }
     }
     return res
@@ -83,6 +110,10 @@ async function driveFetch(
 }
 
 async function ensureExamPulseFolder(): Promise<string> {
+  assertDriveEnabled()
+  if (folderEnsureInflight) return folderEnsureInflight
+
+  folderEnsureInflight = (async () => {
   const cached = localStorage.getItem(FOLDER_LS_KEY)
   if (cached) {
     const check = await driveFetch(
@@ -107,9 +138,10 @@ async function ensureExamPulseFolder(): Promise<string> {
   )
   if (!list.ok) {
     const text = await list.text()
-    if (list.status === 403 && /accessNotConfigured|has not been used/i.test(text)) {
+    if (list.status === 403 && /accessNotConfigured|SERVICE_DISABLED|has not been used/i.test(text)) {
+      tripDriveDisabled(text.slice(0, 200))
       throw new Error(
-        'Google Drive API is not enabled for this project — enable it in Google Cloud Console, then Sync again',
+        `Enable Google Drive API for ExamPulse (project 89705982194): ${DRIVE_API_ENABLE_URL}`,
       )
     }
     throw new Error(`Drive folder list failed: ${list.status} ${text}`)
@@ -142,6 +174,11 @@ async function ensureExamPulseFolder(): Promise<string> {
   const created = (await create.json()) as { id: string }
   localStorage.setItem(FOLDER_LS_KEY, created.id)
   return created.id
+  })().finally(() => {
+    folderEnsureInflight = null
+  })
+
+  return folderEnsureInflight
 }
 
 async function findFileByName(
@@ -332,6 +369,9 @@ export async function deleteFromDrive(storagePath: string): Promise<void> {
 /** Lightweight status for Sync check. */
 export async function googleDriveStatus(): Promise<string> {
   try {
+    if (Date.now() < driveDisabledUntil) {
+      return `API DISABLED — enable then wait 2–5 min: ${DRIVE_API_ENABLE_URL}`
+    }
     if (!peekGoogleAccessToken()) {
       return 'token idle — tap Sync once to connect Drive (then stays quiet ~1h)'
     }
@@ -339,6 +379,6 @@ export async function googleDriveStatus(): Promise<string> {
     return `ok (ExamPulse folder …${folderId.slice(-6)})`
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
-    return msg.slice(0, 120)
+    return msg.slice(0, 160)
   }
 }
