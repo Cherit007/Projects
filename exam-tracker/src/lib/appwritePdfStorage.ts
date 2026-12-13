@@ -1,119 +1,41 @@
 /**
- * PDF files via Appwrite Storage (same project as note screenshots).
- * Firestore still holds pdfDocs metadata; only the binary moves to Appwrite.
+ * PDF files via Appwrite Storage — same free-plan bucket as note screenshots
+ * (player_photos / VITE_APPWRITE_NOTE_BUCKET). A second bucket is not allowed.
  *
  *   VITE_APPWRITE_ENDPOINT / PROJECT_ID / API_KEY  (shared with notes)
- *   VITE_APPWRITE_PDF_BUCKET  (default exam_pdfs — created on first upload)
+ *   VITE_APPWRITE_PDF_BUCKET  optional override; defaults to note bucket
  */
 
 import {
-  encodeAppwriteStoragePath,
+  appwriteFetchWithTimeout,
+  appwriteFileExists,
+  appwriteStorageHeaders,
+  ensureSharedAppwriteBucket,
   isAppwriteNoteImagesConfigured,
   parseAppwriteStoragePath,
+  readAppwriteStorageConfig,
+  recallAppwritePath,
+  rememberAppwritePath,
   toAppwriteFileId,
 } from './appwriteNoteImages'
 
-const DEFAULT_ENDPOINT = 'https://nyc.cloud.appwrite.io/v1'
-const DEFAULT_PROJECT = '69916a1f0034b93fdd9a'
-const DEFAULT_PDF_BUCKET = 'exam_pdfs'
 const MAX_PDF_BYTES = 210 * 1024 * 1024
 
-function readConfig() {
-  const endpoint = String(
-    import.meta.env.VITE_APPWRITE_ENDPOINT || DEFAULT_ENDPOINT,
-  )
-    .trim()
-    .replace(/\/$/, '')
-  const projectId = String(
-    import.meta.env.VITE_APPWRITE_PROJECT_ID || DEFAULT_PROJECT,
+function pdfBucketId(): string {
+  const override = String(
+    import.meta.env.VITE_APPWRITE_PDF_BUCKET || '',
   ).trim()
-  const apiKey = String(import.meta.env.VITE_APPWRITE_API_KEY || '').trim()
-  const bucketId = String(
-    import.meta.env.VITE_APPWRITE_PDF_BUCKET || DEFAULT_PDF_BUCKET,
-  ).trim()
-  return { endpoint, projectId, apiKey, bucketId }
+  // Prefer explicit override only when set; otherwise the shared note bucket
+  return override || readAppwriteStorageConfig().bucketId
 }
 
 export function isAppwritePdfsConfigured(): boolean {
-  // Same credentials as note images; PDF bucket is separate
-  return isAppwriteNoteImagesConfigured() && Boolean(readConfig().bucketId)
+  return isAppwriteNoteImagesConfigured() && Boolean(pdfBucketId())
 }
-
-function headers(json = false): HeadersInit {
-  const { projectId, apiKey } = readConfig()
-  const h: Record<string, string> = {
-    'X-Appwrite-Project': projectId,
-    'X-Appwrite-Key': apiKey,
-  }
-  if (json) h['Content-Type'] = 'application/json'
-  return h
-}
-
-async function fetchWithTimeout(
-  input: RequestInfo | URL,
-  init: RequestInit | undefined,
-  ms: number,
-): Promise<Response> {
-  const ctrl = new AbortController()
-  const t = window.setTimeout(() => ctrl.abort(), ms)
-  try {
-    return await fetch(input, { ...init, signal: ctrl.signal })
-  } finally {
-    window.clearTimeout(t)
-  }
-}
-
-let bucketReady: Promise<void> | null = null
 
 export async function ensurePdfBucket(): Promise<void> {
-  if (!isAppwritePdfsConfigured()) {
-    throw new Error('Appwrite PDF storage is not configured')
-  }
-  if (!bucketReady) {
-    bucketReady = (async () => {
-      const { endpoint, bucketId } = readConfig()
-      const get = await fetchWithTimeout(
-        `${endpoint}/storage/buckets/${bucketId}`,
-        { headers: headers() },
-        12_000,
-      )
-      if (get.ok) return
-      if (get.status !== 404) {
-        const text = await get.text()
-        throw new Error(`Appwrite PDF bucket check failed: ${get.status} ${text}`)
-      }
-      const create = await fetchWithTimeout(
-        `${endpoint}/storage/buckets`,
-        {
-          method: 'POST',
-          headers: headers(true),
-          body: JSON.stringify({
-            bucketId,
-            name: 'ExamPulse PDFs',
-            permissions: ['read("any")', 'write("any")'],
-            fileSecurity: false,
-            enabled: true,
-            maximumFileSize: MAX_PDF_BYTES,
-            allowedFileExtensions: ['pdf'],
-            compression: 'none',
-            encryption: false,
-            antivirus: false,
-          }),
-        },
-        12_000,
-      )
-      if (!create.ok && create.status !== 409) {
-        const text = await create.text()
-        throw new Error(
-          `Appwrite create PDF bucket failed: ${create.status} ${text}`,
-        )
-      }
-    })().catch((e) => {
-      bucketReady = null
-      throw e
-    })
-  }
-  await bucketReady
+  // Widens player_photos for pdf + 210MB (cannot create a second bucket)
+  await ensureSharedAppwriteBucket()
 }
 
 /** Stable Appwrite file id for a user's PDF doc (≤36 chars). */
@@ -125,7 +47,7 @@ const inflightUploads = new Map<string, Promise<string>>()
 
 /**
  * Upload a PDF blob. Returns `appwrite:bucket/fileId` for Firestore meta.
- * 409 = already uploaded — treat as success.
+ * Existing files are skipped (GET / 409) so re-sync does not storm.
  */
 export async function uploadPdfToAppwrite(
   uid: string,
@@ -133,9 +55,12 @@ export async function uploadPdfToAppwrite(
   blob: Blob,
 ): Promise<string> {
   await ensurePdfBucket()
-  const { endpoint, bucketId } = readConfig()
+  const { endpoint } = readAppwriteStorageConfig()
+  const bucketId = pdfBucketId()
   const fileId = pdfAppwriteFileId(uid, docId)
   const key = `${bucketId}/${fileId}`
+  const cached = recallAppwritePath(bucketId, fileId)
+  if (cached) return cached
   const pending = inflightUploads.get(key)
   if (pending) return pending
 
@@ -143,6 +68,10 @@ export async function uploadPdfToAppwrite(
     if (blob.size > MAX_PDF_BYTES) {
       throw new Error('PDF is larger than 210MB')
     }
+    if (await appwriteFileExists(bucketId, fileId)) {
+      return rememberAppwritePath(bucketId, fileId)
+    }
+
     const file = new File([blob], `${fileId}.pdf`, {
       type: blob.type || 'application/pdf',
     })
@@ -150,19 +79,16 @@ export async function uploadPdfToAppwrite(
     form.append('fileId', fileId)
     form.append('file', file)
 
-    const res = await fetchWithTimeout(
+    const res = await appwriteFetchWithTimeout(
       `${endpoint}/storage/buckets/${bucketId}/files`,
-      { method: 'POST', headers: headers(), body: form },
+      { method: 'POST', headers: appwriteStorageHeaders(), body: form },
       120_000,
     )
-    if (res.status === 409) {
-      return encodeAppwriteStoragePath(bucketId, fileId)
+    if (res.status === 409 || res.ok) {
+      return rememberAppwritePath(bucketId, fileId)
     }
-    if (!res.ok) {
-      const text = await res.text()
-      throw new Error(`Appwrite PDF upload failed: ${res.status} ${text}`)
-    }
-    return encodeAppwriteStoragePath(bucketId, fileId)
+    const text = await res.text()
+    throw new Error(`Appwrite PDF upload failed: ${res.status} ${text}`)
   })().finally(() => {
     inflightUploads.delete(key)
   })
@@ -178,10 +104,10 @@ export async function downloadPdfFromAppwrite(
   const parsed = parseAppwriteStoragePath(storagePath)
   if (!parsed) return null
   if (!isAppwritePdfsConfigured()) return null
-  const { endpoint } = readConfig()
-  const res = await fetchWithTimeout(
+  const { endpoint } = readAppwriteStorageConfig()
+  const res = await appwriteFetchWithTimeout(
     `${endpoint}/storage/buckets/${parsed.bucketId}/files/${parsed.fileId}/view`,
-    { headers: headers() },
+    { headers: appwriteStorageHeaders() },
     120_000,
   )
   if (!res.ok) return null
@@ -193,10 +119,10 @@ export async function deletePdfFromAppwrite(
 ): Promise<void> {
   const parsed = parseAppwriteStoragePath(storagePath)
   if (!parsed || !isAppwritePdfsConfigured()) return
-  const { endpoint } = readConfig()
-  await fetchWithTimeout(
+  const { endpoint } = readAppwriteStorageConfig()
+  await appwriteFetchWithTimeout(
     `${endpoint}/storage/buckets/${parsed.bucketId}/files/${parsed.fileId}`,
-    { method: 'DELETE', headers: headers() },
+    { method: 'DELETE', headers: appwriteStorageHeaders() },
     30_000,
   ).catch(() => undefined)
 }

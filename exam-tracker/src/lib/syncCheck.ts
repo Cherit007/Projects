@@ -46,7 +46,7 @@ async function appwriteStatus(): Promise<string> {
     if (res.ok) return 'ok'
     const body = (await res.json().catch(() => ({}))) as { type?: string }
     if (body.type === 'project_paused') {
-      return 'PAUSED — restore the project in the Appwrite console (screenshots won’t sync)'
+      return 'PAUSED — restore the project in the Appwrite console (screenshots/PDFs won’t sync)'
     }
     return `HTTP ${res.status}${body.type ? ` (${body.type})` : ''}`
   } catch (e) {

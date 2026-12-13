@@ -78,11 +78,11 @@ jobs:
           cat /tmp/aw-bucket.json || true
           exit 1
 
-      - name: Ensure Appwrite exam_pdfs bucket
+      - name: Widen player_photos for PDFs (free plan = 1 bucket)
         env:
           VITE_APPWRITE_ENDPOINT: https://nyc.cloud.appwrite.io/v1
           VITE_APPWRITE_PROJECT_ID: 69916a1f0034b93fdd9a
-          VITE_APPWRITE_PDF_BUCKET: exam_pdfs
+          VITE_APPWRITE_NOTE_BUCKET: 699f53cc002ac8e00a61
           VITE_APPWRITE_API_KEY: ${{ secrets.VITE_APPWRITE_API_KEY }}
         run: |
           set -e
@@ -90,38 +90,35 @@ jobs:
             echo "::warning::No Appwrite API key — PDF binaries will use Firebase Storage fallback"
             exit 0
           fi
-          CODE=$(curl -sS -o /tmp/aw-pdf-bucket.json -w "%{http_code}" \
+          CODE=$(curl -sS -o /tmp/aw-shared-bucket.json -w "%{http_code}" \
             -H "X-Appwrite-Project: $VITE_APPWRITE_PROJECT_ID" \
             -H "X-Appwrite-Key: $VITE_APPWRITE_API_KEY" \
-            "$VITE_APPWRITE_ENDPOINT/storage/buckets/$VITE_APPWRITE_PDF_BUCKET")
-          echo "PDF bucket GET HTTP $CODE"
-          if [ "$CODE" = "200" ]; then
-            echo "Appwrite PDF bucket ($VITE_APPWRITE_PDF_BUCKET) OK"
-            exit 0
-          fi
-          if grep -q '"project_paused"' /tmp/aw-pdf-bucket.json 2>/dev/null; then
-            echo "::warning::Appwrite project paused — PDF binaries fall back to Firebase until restored"
-            exit 0
-          fi
-          if [ "$CODE" = "404" ]; then
-            CREATE=$(curl -sS -o /tmp/aw-pdf-create.json -w "%{http_code}" \
-              -X POST \
-              -H "X-Appwrite-Project: $VITE_APPWRITE_PROJECT_ID" \
-              -H "X-Appwrite-Key: $VITE_APPWRITE_API_KEY" \
-              -H "Content-Type: application/json" \
-              -d "{\"bucketId\":\"$VITE_APPWRITE_PDF_BUCKET\",\"name\":\"ExamPulse PDFs\",\"permissions\":[\"read(\\\"any\\\")\",\"write(\\\"any\\\")\"],\"fileSecurity\":false,\"enabled\":true,\"maximumFileSize\":220200960,\"allowedFileExtensions\":[\"pdf\"],\"compression\":\"none\",\"encryption\":false,\"antivirus\":false}" \
-              "$VITE_APPWRITE_ENDPOINT/storage/buckets")
-            echo "PDF bucket CREATE HTTP $CREATE"
-            if [ "$CREATE" = "201" ] || [ "$CREATE" = "200" ] || [ "$CREATE" = "409" ]; then
-              echo "Appwrite PDF bucket ready"
+            "$VITE_APPWRITE_ENDPOINT/storage/buckets/$VITE_APPWRITE_NOTE_BUCKET")
+          echo "Shared bucket GET HTTP $CODE"
+          if [ "$CODE" != "200" ]; then
+            if grep -q '"project_paused"' /tmp/aw-shared-bucket.json 2>/dev/null; then
+              echo "::warning::Appwrite project paused — screenshots/PDFs won't sync until restored"
               exit 0
             fi
-            echo "::warning::Could not create PDF bucket (HTTP $CREATE) — client will retry; Firebase fallback remains"
-            cat /tmp/aw-pdf-create.json || true
+            echo "::warning::Could not read shared bucket (HTTP $CODE) — client will retry"
+            cat /tmp/aw-shared-bucket.json || true
             exit 0
           fi
-          echo "::warning::Unexpected PDF bucket response HTTP $CODE — Firebase fallback remains"
-          cat /tmp/aw-pdf-bucket.json || true
+          # Raise max size + allow pdf alongside images (cannot add a second bucket)
+          PUT=$(curl -sS -o /tmp/aw-shared-put.json -w "%{http_code}" \
+            -X PUT \
+            -H "X-Appwrite-Project: $VITE_APPWRITE_PROJECT_ID" \
+            -H "X-Appwrite-Key: $VITE_APPWRITE_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{"name":"player_photos","permissions":["read(\"any\")","write(\"any\")"],"fileSecurity":false,"enabled":true,"maximumFileSize":220200960,"allowedFileExtensions":["jpg","jpeg","png","webp","gif","pdf"],"compression":"none","encryption":false,"antivirus":false}' \
+            "$VITE_APPWRITE_ENDPOINT/storage/buckets/$VITE_APPWRITE_NOTE_BUCKET")
+          echo "Shared bucket PUT HTTP $PUT"
+          if [ "$PUT" = "200" ]; then
+            echo "player_photos widened for notes + PDFs"
+            exit 0
+          fi
+          echo "::warning::Could not widen bucket (HTTP $PUT) — check Settings → max size / extensions include pdf"
+          cat /tmp/aw-shared-put.json || true
 
       - name: Install & build
         working-directory: exam-tracker
@@ -133,10 +130,11 @@ jobs:
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
           # Non-secret Appwrite Storage defaults (project id = S3 access key id)
+          # Free plan: notes + PDFs share player_photos
           VITE_APPWRITE_ENDPOINT: https://nyc.cloud.appwrite.io/v1
           VITE_APPWRITE_PROJECT_ID: 69916a1f0034b93fdd9a
           VITE_APPWRITE_NOTE_BUCKET: 699f53cc002ac8e00a61
-          VITE_APPWRITE_PDF_BUCKET: exam_pdfs
+          VITE_APPWRITE_PDF_BUCKET: 699f53cc002ac8e00a61
           # Set repo secret VITE_APPWRITE_API_KEY (Appwrite API key secret / S3 secret)
           VITE_APPWRITE_API_KEY: ${{ secrets.VITE_APPWRITE_API_KEY }}
         run: |

@@ -438,7 +438,10 @@ async function rememberUploadedPaths(
       .map((i) => [i.id, i.storagePath!]),
   )
   if (!pathById.size) return
-  const local = collectNoteImages(note)
+  // Prefer latest IDB row so a concurrent edit is not clobbered
+  const latest =
+    (await listVideoNotes()).find((n) => n.id === note.id) ?? note
+  const local = collectNoteImages(latest)
   let changed = false
   const byId = new Map<string, VideoNoteImage>()
   for (const img of local) {
@@ -446,8 +449,19 @@ async function rememberUploadedPaths(
     if (storagePath && storagePath !== img.storagePath) changed = true
     byId.set(img.id, { ...img, storagePath })
   }
+  // Paths from payload that local somehow missed (block-only images)
+  for (const [id, storagePath] of pathById) {
+    if (byId.has(id)) continue
+    changed = true
+    byId.set(id, {
+      id,
+      dataUrl: '',
+      createdAt: latest.updatedAt,
+      storagePath,
+    })
+  }
   if (!changed) return
-  const next = applyImageMap(note, byId)
+  const next = applyImageMap(latest, byId)
   await putVideoNote(next)
 }
 
