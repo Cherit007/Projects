@@ -19,6 +19,9 @@ export type BankQuestion = {
   explanation?: string
   /** Optional solution photo */
   solutionImageDataUrl?: string
+  /** Firebase Storage path when image bytes live in cloud (lazy hydrate) */
+  imagePath?: string
+  solutionImagePath?: string
   /** How the question entered the bank */
   source?: 'photo' | 'ocr-screenshot' | 'pdf' | 'seed' | 'note-cloze'
   difficulty?: 'easy' | 'medium' | 'hard'

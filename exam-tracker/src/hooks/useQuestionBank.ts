@@ -187,7 +187,9 @@ export function useQuestionBank() {
     const attempt = await getAttempt(attemptId)
     if (!attempt) return null
     const qs = await getQuestionsByIds(attempt.questionIds)
-    return { attempt, questions: qs }
+    // Hydrate only this attempt's images (not the whole bank on Sync)
+    const { ensureQuestionImages } = await import('../utils/qbankCloudSync')
+    return { attempt, questions: await ensureQuestionImages(qs) }
   }, [])
 
   const removeAttempt = useCallback(async (id: string) => {

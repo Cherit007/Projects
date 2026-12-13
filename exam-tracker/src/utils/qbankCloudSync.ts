@@ -93,16 +93,72 @@ function stripUndefinedDeep<T>(value: T): T {
   return out as T
 }
 
+/** Paths that 404'd — never hammer Storage again this session. */
+const missingStoragePaths = new Set<string>()
+
 async function downloadImage(path: string | undefined): Promise<string> {
   if (!path) return ''
+  if (missingStoragePaths.has(path)) return ''
   const storage = getFirebaseStorage()
   if (!storage) return ''
   try {
     const blob = await getBlob(ref(storage, path))
     return await blobToDataUrl(blob)
-  } catch {
+  } catch (e) {
+    const code = (e as { code?: string })?.code ?? ''
+    const msg = e instanceof Error ? e.message : String(e)
+    if (
+      code === 'storage/object-not-found' ||
+      /object-not-found|404|Not Found/i.test(msg)
+    ) {
+      missingStoragePaths.add(path)
+    }
     return ''
   }
+}
+
+/**
+ * Pull Storage bytes for questions that only have imagePath stubs.
+ * Call when opening practice — never during Sync (avoids 404 storms).
+ */
+export async function ensureQuestionImages(
+  questions: BankQuestion[],
+): Promise<BankQuestion[]> {
+  const out: BankQuestion[] = []
+  let changed = false
+  for (const q of questions) {
+    let imageDataUrl = q.imageDataUrl
+    let solutionImageDataUrl = q.solutionImageDataUrl
+    if (!imageDataUrl?.startsWith('data:') && q.imagePath) {
+      const dl = await downloadImage(q.imagePath)
+      if (dl) {
+        imageDataUrl = dl
+        changed = true
+      }
+    }
+    if (!solutionImageDataUrl?.startsWith('data:') && q.solutionImagePath) {
+      const dl = await downloadImage(q.solutionImagePath)
+      if (dl) {
+        solutionImageDataUrl = dl
+        changed = true
+      }
+    }
+    out.push({
+      ...q,
+      imageDataUrl: imageDataUrl || '',
+      ...(solutionImageDataUrl
+        ? { solutionImageDataUrl }
+        : {}),
+    })
+  }
+  if (changed) {
+    try {
+      await putQuestions(out)
+    } catch (e) {
+      console.warn('Could not persist hydrated qbank images', e)
+    }
+  }
+  return out
 }
 
 export async function pushQuestionsToCloud(
@@ -204,36 +260,50 @@ export async function syncQuestionsFromCloud(
     if (raw.deleted) continue
     const prev = map.get(row.id)
     const preferCloud = !prev || (raw.updatedAt || '') >= prev.updatedAt
-    let imageDataUrl = prev?.imageDataUrl || ''
-    let solutionImageDataUrl = prev?.solutionImageDataUrl || ''
-    if (preferCloud || !imageDataUrl) {
-      const dl = await downloadImage(raw.imagePath)
-      if (dl) imageDataUrl = dl
-    }
-    if (preferCloud || !solutionImageDataUrl) {
-      const dl = await downloadImage(raw.solutionImagePath)
-      if (dl) solutionImageDataUrl = dl
-    }
-    const next: BankQuestion = {
-      id: row.id,
-      topicId: raw.topicId,
-      imageDataUrl,
-      answerKey: raw.answerKey,
-      prompt: raw.prompt,
-      stem: raw.stem,
-      options: raw.options,
-      explanation: raw.explanation,
-      solutionImageDataUrl: solutionImageDataUrl || undefined,
-      source: raw.source,
-      difficulty: raw.difficulty,
-      createdAt: raw.createdAt || new Date().toISOString(),
-      updatedAt: raw.updatedAt || new Date().toISOString(),
-    }
+    // Lazy images: Sync never hits Storage. Keep local bytes; remember paths.
+    const imagePath = raw.imagePath || prev?.imagePath
+    const solutionImagePath =
+      raw.solutionImagePath || prev?.solutionImagePath
+    const imageDataUrl = prev?.imageDataUrl?.startsWith('data:')
+      ? prev.imageDataUrl
+      : ''
+    const solutionImageDataUrl = prev?.solutionImageDataUrl?.startsWith('data:')
+      ? prev.solutionImageDataUrl
+      : undefined
+    const next: BankQuestion = preferCloud
+      ? {
+          id: row.id,
+          topicId: raw.topicId,
+          imageDataUrl,
+          answerKey: raw.answerKey,
+          prompt: raw.prompt,
+          stem: raw.stem,
+          options: raw.options,
+          explanation: raw.explanation,
+          solutionImageDataUrl,
+          ...(imagePath ? { imagePath } : {}),
+          ...(solutionImagePath ? { solutionImagePath } : {}),
+          source: raw.source,
+          difficulty: raw.difficulty,
+          createdAt: raw.createdAt || new Date().toISOString(),
+          updatedAt: raw.updatedAt || new Date().toISOString(),
+        }
+      : {
+          ...prev!,
+          ...(imagePath ? { imagePath } : {}),
+          ...(solutionImagePath ? { solutionImagePath } : {}),
+        }
     if (!prev || preferCloud) {
-      if (!prev || prev.updatedAt !== next.updatedAt) changed += 1
+      if (
+        !prev ||
+        prev.updatedAt !== next.updatedAt ||
+        prev.imagePath !== next.imagePath
+      ) {
+        changed += 1
+      }
       merged.push(next)
     } else {
-      merged.push(prev)
+      merged.push(next)
     }
     map.delete(row.id)
   }
