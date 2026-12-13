@@ -136,13 +136,20 @@ export function AuthBar() {
       <button
         type="button"
         className="ghost auth-signout"
-        onClick={() => void signOutUser()}
-        title="Sign out"
+        onClick={() => {
+          if (
+            typeof window !== 'undefined' &&
+            !window.confirm('Sign out of ExamPulse on this device?')
+          ) {
+            return
+          }
+          void signOutUser()
+        }}
+        title="Sign out of ExamPulse on this device"
+        aria-label="Sign out"
       >
         <span className="auth-signout-full">Sign out</span>
-        <span className="auth-signout-short" aria-hidden>
-          ⎋
-        </span>
+        <span className="auth-signout-short">Out</span>
       </button>
     </div>
   )

@@ -21,6 +21,7 @@ import {
 } from '../lib/appwriteNoteImages'
 import {
   downloadNoteImageFromDrive,
+  isDriveCircuitOpen,
   isGdriveOrAppwritePath,
   parseGdriveStoragePath,
   uploadNoteImageToDrive,
@@ -151,11 +152,13 @@ async function uploadNoteImage(
 ): Promise<string | undefined> {
   if (isGdriveOrAppwritePath(img.storagePath)) return img.storagePath
   if (!img.dataUrl?.startsWith('data:')) return img.storagePath
-  // Prefer Google Drive (no 50MB Appwrite free-plan ceiling for future PDFs/images)
-  try {
-    return await uploadNoteImageToDrive(img.id, img.dataUrl)
-  } catch (e) {
-    console.warn('Google Drive note image upload failed', img.id, e)
+  // Prefer Google Drive when available; skip if circuit open / no token
+  if (!isDriveCircuitOpen()) {
+    try {
+      return await uploadNoteImageToDrive(img.id, img.dataUrl)
+    } catch (e) {
+      console.warn('Google Drive note image upload failed', img.id, e)
+    }
   }
   if (!isAppwriteNoteImagesConfigured()) {
     return img.storagePath
@@ -386,15 +389,20 @@ export function mergeLocalAndCloudNote(
   )
 }
 
-/** Download any stubbed screenshots from Appwrite into dataUrls. */
-async function hydrateNoteImages(
+/**
+ * Download stubbed screenshots. Bulk sync should pass `lazy: true` so mobile
+ * only pulls note text — images load when the note is opened.
+ */
+export async function hydrateNoteImages(
   note: VideoNoteEntry,
+  opts?: { lazy?: boolean },
 ): Promise<VideoNoteEntry> {
+  if (opts?.lazy) return note
   const imgs = collectNoteImages(note)
   if (
     !imgs.some(
       (i) =>
-        !i.dataUrl &&
+        !i.dataUrl?.startsWith('data:') &&
         (parseGdriveStoragePath(i.storagePath) ||
           parseAppwriteStoragePath(i.storagePath)),
     )
@@ -403,19 +411,51 @@ async function hydrateNoteImages(
   }
 
   const byId = new Map<string, VideoNoteImage>()
+  // Cap concurrent Drive/Appwrite downloads — phones OOM / rate-limit otherwise
+  const pending = imgs.filter(
+    (i) =>
+      !i.dataUrl?.startsWith('data:') && isGdriveOrAppwritePath(i.storagePath),
+  )
   for (const img of imgs) {
-    if (img.dataUrl?.startsWith('data:')) {
+    if (
+      img.dataUrl?.startsWith('data:') ||
+      !isGdriveOrAppwritePath(img.storagePath)
+    ) {
       byId.set(img.id, img)
-      continue
     }
-    if (!isGdriveOrAppwritePath(img.storagePath)) {
-      byId.set(img.id, img)
-      continue
-    }
-    const dataUrl = await downloadNoteImage(img.storagePath)
-    byId.set(img.id, dataUrl ? { ...img, dataUrl } : img)
+  }
+  const CONCURRENCY = 2
+  for (let i = 0; i < pending.length; i += CONCURRENCY) {
+    const chunk = pending.slice(i, i + CONCURRENCY)
+    await Promise.all(
+      chunk.map(async (img) => {
+        const dataUrl = await downloadNoteImage(img.storagePath)
+        byId.set(img.id, dataUrl ? { ...img, dataUrl } : img)
+      }),
+    )
   }
   return applyImageMap(note, byId)
+}
+
+/** Pull screenshot bytes for one open note and persist into IDB. */
+export async function ensureNoteImagesReady(
+  note: VideoNoteEntry,
+): Promise<VideoNoteEntry> {
+  const hydrated = await hydrateNoteImages(note)
+  const before = collectNoteImages(note)
+  const after = collectNoteImages(hydrated)
+  const changed = after.some((img, i) => {
+    const prev = before.find((p) => p.id === img.id) ?? before[i]
+    return Boolean(img.dataUrl?.startsWith('data:')) && !prev?.dataUrl?.startsWith('data:')
+  })
+  if (changed) {
+    try {
+      await putVideoNote(hydrated)
+    } catch (e) {
+      console.warn('Could not persist hydrated note images', e)
+    }
+  }
+  return hydrated
 }
 
 function notesCol(db: Firestore, uid: string) {
@@ -576,8 +616,9 @@ export async function syncNotesFromCloud(): Promise<number> {
     const data = row.data() as CloudNoteDoc
     if (data.deleted) continue
     const cloud: CloudNoteDoc = { ...data, id: row.id }
+    // Text + stubs only on sync — no Drive image flood on mobile login
     let next = mergeLocalAndCloudNote(localMap.get(row.id), cloud)
-    next = await hydrateNoteImages(next)
+    next = await hydrateNoteImages(next, { lazy: true })
     const prev = localMap.get(row.id)
     const prevImgs = collectNoteImages(prev ?? ({} as VideoNoteEntry))
     const nextImgs = collectNoteImages(next)
@@ -608,7 +649,7 @@ export async function syncNotesFromCloud(): Promise<number> {
   }
 
   for (const leftover of localMap.values()) {
-    merged.push(await hydrateNoteImages(leftover))
+    merged.push(await hydrateNoteImages(leftover, { lazy: true }))
   }
 
   if (changed > 0 || merged.length !== local.length) {

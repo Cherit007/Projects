@@ -24,6 +24,26 @@ export type GdriveRef = { fileId: string }
 /** When Drive API is disabled, stop all further calls this session. */
 let driveDisabledUntil = 0
 let folderEnsureInflight: Promise<string> | null = null
+/** Trust cached folder id without a GET for this long (cuts Sync spam). */
+const FOLDER_TRUST_MS = 6 * 60 * 60 * 1000
+const FOLDER_TRUST_KEY = 'exampulse-gdrive-folder-trusted'
+/** In-memory name→fileId so re-saves don't list Drive again. */
+const nameIdCache = new Map<string, string>()
+
+export function isDriveCircuitOpen(): boolean {
+  return Date.now() < driveDisabledUntil
+}
+
+/** Call on sign-out so the next account does not reuse folder ids. */
+export function clearDriveFolderCache() {
+  nameIdCache.clear()
+  try {
+    localStorage.removeItem(FOLDER_LS_KEY)
+    localStorage.removeItem(FOLDER_TRUST_KEY)
+  } catch {
+    /* ignore */
+  }
+}
 
 function assertDriveEnabled() {
   if (Date.now() < driveDisabledUntil) {
@@ -109,8 +129,32 @@ async function driveFetch(
   }
 }
 
+function rememberFolder(id: string) {
+  try {
+    localStorage.setItem(FOLDER_LS_KEY, id)
+    localStorage.setItem(FOLDER_TRUST_KEY, String(Date.now()))
+  } catch {
+    /* ignore */
+  }
+}
+
+function trustedCachedFolder(): string | null {
+  try {
+    const id = localStorage.getItem(FOLDER_LS_KEY)
+    const trustedAt = Number(localStorage.getItem(FOLDER_TRUST_KEY) || 0)
+    if (id && trustedAt && Date.now() - trustedAt < FOLDER_TRUST_MS) {
+      return id
+    }
+  } catch {
+    /* ignore */
+  }
+  return null
+}
+
 async function ensureExamPulseFolder(): Promise<string> {
   assertDriveEnabled()
+  const trusted = trustedCachedFolder()
+  if (trusted) return trusted
   if (folderEnsureInflight) return folderEnsureInflight
 
   folderEnsureInflight = (async () => {
@@ -123,9 +167,13 @@ async function ensureExamPulseFolder(): Promise<string> {
     )
     if (check.ok) {
       const meta = (await check.json()) as { id?: string; trashed?: boolean }
-      if (meta.id && !meta.trashed) return meta.id
+      if (meta.id && !meta.trashed) {
+        rememberFolder(meta.id)
+        return meta.id
+      }
     }
     localStorage.removeItem(FOLDER_LS_KEY)
+    localStorage.removeItem(FOLDER_TRUST_KEY)
   }
 
   const q = encodeURIComponent(
@@ -149,7 +197,7 @@ async function ensureExamPulseFolder(): Promise<string> {
   const body = (await list.json()) as { files?: { id: string }[] }
   const existing = body.files?.[0]?.id
   if (existing) {
-    localStorage.setItem(FOLDER_LS_KEY, existing)
+    rememberFolder(existing)
     return existing
   }
 
@@ -172,7 +220,7 @@ async function ensureExamPulseFolder(): Promise<string> {
     )
   }
   const created = (await create.json()) as { id: string }
-  localStorage.setItem(FOLDER_LS_KEY, created.id)
+  rememberFolder(created.id)
   return created.id
   })().finally(() => {
     folderEnsureInflight = null
@@ -185,6 +233,9 @@ async function findFileByName(
   folderId: string,
   name: string,
 ): Promise<string | null> {
+  const cacheKey = `${folderId}:${name}`
+  const hit = nameIdCache.get(cacheKey)
+  if (hit) return hit
   const q = encodeURIComponent(
     `name='${name.replace(/'/g, "\\'")}' and '${folderId}' in parents and trashed=false`,
   )
@@ -195,7 +246,9 @@ async function findFileByName(
   )
   if (!res.ok) return null
   const body = (await res.json()) as { files?: { id: string }[] }
-  return body.files?.[0]?.id ?? null
+  const id = body.files?.[0]?.id ?? null
+  if (id) nameIdCache.set(cacheKey, id)
+  return id
 }
 
 /** Multipart upload (screenshots / small files). */
@@ -241,6 +294,7 @@ async function uploadMultipart(
     throw new Error(`Drive upload failed: ${res.status} ${text}`)
   }
   const created = (await res.json()) as { id: string }
+  nameIdCache.set(`${folderId}:${name}`, created.id)
   return created.id
 }
 
@@ -290,6 +344,7 @@ async function uploadResumable(
     throw new Error(`Drive resumable upload failed: ${put.status} ${text}`)
   }
   const created = (await put.json()) as { id: string }
+  nameIdCache.set(`${folderId}:${name}`, created.id)
   return created.id
 }
 
@@ -302,7 +357,13 @@ export async function uploadNoteImageToDrive(
   imageId: string,
   dataUrl: string,
 ): Promise<string> {
+  if (isDriveCircuitOpen()) {
+    throw new Error('Drive API disabled — skipping note image upload')
+  }
   if (!dataUrl.startsWith('data:')) throw new Error('Invalid image data URL')
+  if (!peekGoogleAccessToken()) {
+    throw new Error('Drive token idle — tap Sync once to upload screenshots')
+  }
   const res = await fetch(dataUrl)
   const blob = await res.blob()
   const mime = blob.type || 'image/jpeg'
@@ -322,6 +383,12 @@ export async function uploadPdfToDrive(
   docId: string,
   blob: Blob,
 ): Promise<string> {
+  if (isDriveCircuitOpen()) {
+    throw new Error('Drive API disabled — skipping PDF upload')
+  }
+  if (!peekGoogleAccessToken()) {
+    throw new Error('Drive token idle — tap Sync once to upload PDFs')
+  }
   const folderId = await ensureExamPulseFolder()
   const mime = blob.type || 'application/pdf'
   const name = safeName(`pdf_${uid.slice(0, 8)}_${docId}`, 'pdf')
@@ -336,13 +403,19 @@ export async function uploadPdfToDrive(
 export async function downloadFromDrive(storagePath: string): Promise<Blob | null> {
   const parsed = parseGdriveStoragePath(storagePath)
   if (!parsed) return null
-  const res = await driveFetch(
-    `${DRIVE_API}/files/${parsed.fileId}?alt=media`,
-    {},
-    120_000,
-  )
-  if (!res.ok) return null
-  return res.blob()
+  if (isDriveCircuitOpen()) return null
+  try {
+    const res = await driveFetch(
+      `${DRIVE_API}/files/${parsed.fileId}?alt=media`,
+      {},
+      120_000,
+    )
+    if (!res.ok) return null
+    return res.blob()
+  } catch (e) {
+    console.warn('Drive download failed', e)
+    return null
+  }
 }
 
 export async function downloadNoteImageFromDrive(
@@ -366,7 +439,7 @@ export async function deleteFromDrive(storagePath: string): Promise<void> {
   )
 }
 
-/** Lightweight status for Sync check. */
+/** Lightweight status for Sync check — no Drive API calls. */
 export async function googleDriveStatus(): Promise<string> {
   try {
     if (Date.now() < driveDisabledUntil) {
@@ -375,8 +448,15 @@ export async function googleDriveStatus(): Promise<string> {
     if (!peekGoogleAccessToken()) {
       return 'token idle — tap Sync once to connect Drive (then stays quiet ~1h)'
     }
-    const folderId = await ensureExamPulseFolder()
-    return `ok (ExamPulse folder …${folderId.slice(-6)})`
+    const trusted = trustedCachedFolder()
+    if (trusted) {
+      return `ok (cached folder …${trusted.slice(-6)})`
+    }
+    const cached = localStorage.getItem(FOLDER_LS_KEY)
+    if (cached) {
+      return `ok (folder …${cached.slice(-6)} — will verify on next save)`
+    }
+    return 'token ready — ExamPulse folder created on first PDF/screenshot save'
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     return msg.slice(0, 160)

@@ -14,6 +14,7 @@ import {
   createGoogleProvider,
   ensureDriveAccessForSync,
 } from '../lib/googleDriveAuth'
+import { clearDriveFolderCache } from '../lib/googleDriveStorage'
 import {
   createContext,
   useCallback,
@@ -307,6 +308,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     await signOut(auth)
     clearGoogleAccessToken()
+    clearDriveFolderCache()
     setCloudUser(null)
   }, [])
 

@@ -72,6 +72,10 @@ export type PdfDocMeta = {
   coverDataUrl?: string
   layers?: PdfLayer[]
   activeLayerId?: string
+  /** Cloud binary ref (`gdrive:…` / `appwrite:…`); blob may still be pending locally. */
+  storagePath?: string
+  /** True when meta synced but PDF bytes not downloaded yet (lazy fetch on open). */
+  blobMissing?: boolean
   createdAt: string
   updatedAt: string
 }

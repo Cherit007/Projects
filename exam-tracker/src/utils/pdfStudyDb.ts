@@ -120,8 +120,30 @@ export async function putPdfDoc(
   const db = await openDb()
   const stores = [META, BLOBS, INK, MARKS, NOTES]
   const tx = db.transaction(stores, 'readwrite')
-  tx.objectStore(META).put(normalizeMeta(meta))
+  tx.objectStore(META).put(
+    normalizeMeta({ ...meta, blobMissing: false }),
+  )
   tx.objectStore(BLOBS).put(blob, meta.id)
+  tx.objectStore(INK).put(strokes, meta.id)
+  tx.objectStore(MARKS).put(bookmarks, meta.id)
+  tx.objectStore(NOTES).put(notes, meta.id)
+  await txDone(tx)
+  db.close()
+}
+
+/** Meta + marks without PDF bytes — list shows on mobile; bytes load on open. */
+export async function putPdfMetaStub(
+  meta: PdfDocMeta,
+  strokes: PdfStroke[] = [],
+  bookmarks: PdfBookmark[] = [],
+  notes: PdfStickyNote[] = [],
+): Promise<void> {
+  const db = await openDb()
+  const stores = [META, INK, MARKS, NOTES]
+  const tx = db.transaction(stores, 'readwrite')
+  tx.objectStore(META).put(
+    normalizeMeta({ ...meta, blobMissing: true }),
+  )
   tx.objectStore(INK).put(strokes, meta.id)
   tx.objectStore(MARKS).put(bookmarks, meta.id)
   tx.objectStore(NOTES).put(notes, meta.id)

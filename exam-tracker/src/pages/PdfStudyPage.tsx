@@ -328,6 +328,7 @@ export function PdfStudyPage() {
                         {` · ${formatBytes(d.sizeBytes)}`}
                         {d.pageCount ? ` · ${d.pageCount}p` : ''}
                         {` · p.${d.lastPage}`}
+                        {d.blobMissing ? ' · opens from cloud' : ''}
                       </span>
                       <span className="pdf-progress" aria-hidden>
                         <span style={{ width: `${pct}%` }} />

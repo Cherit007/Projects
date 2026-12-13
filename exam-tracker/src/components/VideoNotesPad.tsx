@@ -122,6 +122,7 @@ import {
   type NoteMarginData,
 } from './NoteMarginColumn'
 import { NoteQaCard, NoteQaInsertForm } from './NoteQaCard'
+import { ensureNoteImagesReady } from '../utils/notesCloudSync'
 import { defaultTopicIdForSection } from '../utils/noteStudy'
 import {
   captureFrameForSnip,
@@ -234,6 +235,8 @@ export function VideoNotesPad({
 }: Props) {
   const [blocks, setBlocks] = useState<VideoNoteBlock[]>(() => emptyDraftBlocks())
   const [editingId, setEditingId] = useState<string | null>(null)
+  const editingIdRef = useRef<string | null>(null)
+  editingIdRef.current = editingId
   const [timeDraft, setTimeDraft] = useState('')
   const seedTopicIds = (): string[] => {
     if (defaultTopicIds?.length) return [...defaultTopicIds]
@@ -584,6 +587,48 @@ export function VideoNotesPad({
       setSavedAtMs(Date.now())
       rememberContinue(note)
       if (!opts?.silent) flash('Opened')
+
+      // Screenshots stay lazy on Sync — hydrate only for the open note
+      const needsHydrate =
+        (note.images ?? []).some(
+          (img) =>
+            !img.dataUrl?.startsWith('data:') && Boolean(img.storagePath),
+        ) ||
+        noteBlocks(note).some(
+          (b) =>
+            (b.type === 'image' &&
+              !b.image.dataUrl?.startsWith('data:') &&
+              Boolean(b.image.storagePath)) ||
+            (b.type === 'qa' &&
+              ((b.qa.questionImage &&
+                !b.qa.questionImage.dataUrl?.startsWith('data:') &&
+                Boolean(b.qa.questionImage.storagePath)) ||
+                (b.qa.answerImage &&
+                  !b.qa.answerImage.dataUrl?.startsWith('data:') &&
+                  Boolean(b.qa.answerImage.storagePath)))),
+        )
+      if (needsHydrate) {
+        const openedId = note.id
+        void (async () => {
+          try {
+            const readyNote = await ensureNoteImagesReady(note)
+            if (editingIdRef.current !== openedId) return
+            const nextBlocks = cloneNoteBlocks(readyNote)
+            setBlocks(nextBlocks)
+            setLastSavedSig(
+              JSON.stringify({
+                blocks: nextBlocks,
+                topicIds: topics,
+                fontPreset: preset,
+                timeDraft: time,
+                marginNotes: margin,
+              }),
+            )
+          } catch (e) {
+            console.warn('Note image hydrate failed', e)
+          }
+        })()
+      }
     },
     [flash, defaultTopicIds, fontPreset, rememberContinue],
   )

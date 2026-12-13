@@ -13,6 +13,7 @@ import {
   getPdfNotes,
   listPdfDocs,
   putPdfDoc,
+  putPdfMetaStub,
 } from '../utils/pdfStudyDb'
 import {
   deletePdfFromAppwrite,
@@ -81,12 +82,20 @@ async function downloadPdfBinary(
   storagePath?: string,
 ): Promise<Blob | null> {
   if (parseGdriveStoragePath(storagePath)) {
-    const blob = await downloadFromDrive(storagePath!)
-    if (blob) return blob
+    try {
+      const blob = await downloadFromDrive(storagePath!)
+      if (blob) return blob
+    } catch (e) {
+      console.warn('Drive PDF download failed', docId, e)
+    }
   }
   if (parseAppwriteStoragePath(storagePath)) {
-    const blob = await downloadPdfFromAppwrite(storagePath!)
-    if (blob) return blob
+    try {
+      const blob = await downloadPdfFromAppwrite(storagePath!)
+      if (blob) return blob
+    } catch (e) {
+      console.warn('Appwrite PDF download failed', docId, e)
+    }
   }
   const fr = fileRef(uid, docId)
   if (!fr) return null
@@ -159,25 +168,72 @@ async function pullOne(
   data: CloudPdfMeta,
 ): Promise<boolean> {
   if (data.deleted) return false
-  const blob = await downloadPdfBinary(uid, docId, data.storagePath)
-  if (!blob) return false
   const {
     strokes = [],
     bookmarks = [],
     notes = [],
     deleted: _d,
-    storagePath: _sp,
+    storagePath,
     ...rest
   } = data
-  const meta = rest as PdfDocMeta
-  await putPdfDoc(
-    meta,
-    blob,
-    Array.isArray(strokes) ? strokes : [],
-    Array.isArray(bookmarks) ? bookmarks : [],
-    Array.isArray(notes) ? notes : [],
-  )
+  const meta: PdfDocMeta = {
+    ...(rest as PdfDocMeta),
+    storagePath: storagePath || (rest as PdfDocMeta).storagePath,
+  }
+  const strokeList = Array.isArray(strokes) ? strokes : []
+  const bookmarkList = Array.isArray(bookmarks) ? bookmarks : []
+  const noteList = Array.isArray(notes) ? notes : []
+
+  // Already have bytes locally — refresh marks/meta only (no re-download)
+  const existingBlob = await getPdfBlob(docId)
+  if (existingBlob) {
+    await putPdfDoc(meta, existingBlob, strokeList, bookmarkList, noteList)
+    return true
+  }
+
+  // Bulk sync never hits Drive/Appwrite for PDF bytes — list shows immediately;
+  // PdfReader calls ensureLocalPdfBlob when the user opens the file.
+  void uid
+  await putPdfMetaStub(meta, strokeList, bookmarkList, noteList)
   return true
+}
+
+/** Fetch PDF bytes when the reader opens a cloud stub. */
+export async function ensureLocalPdfBlob(
+  uid: string,
+  docId: string,
+): Promise<Blob | null> {
+  const existing = await getPdfBlob(docId)
+  if (existing) return existing
+  const docs = await listPdfDocs()
+  const meta = docs.find((d) => d.id === docId)
+  if (!meta) return null
+  let storagePath = meta.storagePath
+  const mr = metaDoc(uid, docId)
+  if (mr) {
+    try {
+      const snap = await getDoc(mr)
+      if (snap.exists()) {
+        storagePath =
+          (snap.data() as CloudPdfMeta).storagePath || storagePath
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  const blob = await downloadPdfBinary(uid, docId, storagePath)
+  if (!blob) return null
+  const strokes = await getPdfInk(docId)
+  const bookmarks = await getPdfBookmarks(docId)
+  const notes = await getPdfNotes(docId)
+  await putPdfDoc(
+    { ...meta, storagePath, blobMissing: false },
+    blob,
+    strokes,
+    bookmarks,
+    notes,
+  )
+  return blob
 }
 
 export async function syncPdfsFromCloud(uid: string): Promise<number> {
@@ -246,6 +302,10 @@ export async function pushLocalPdfsToCloud(uid: string): Promise<number> {
   const local = await listPdfDocs()
   let n = 0
   for (const meta of local) {
+    // Cloud stubs (mobile hydrate) have no bytes — never upload/Drive-hit those
+    if (meta.blobMissing) continue
+    const blob = await getPdfBlob(meta.id)
+    if (!blob) continue
     const strokes = await getPdfInk(meta.id)
     const bookmarks = await getPdfBookmarks(meta.id)
     const notes = await getPdfNotes(meta.id)

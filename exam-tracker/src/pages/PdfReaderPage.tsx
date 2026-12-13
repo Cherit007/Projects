@@ -918,7 +918,9 @@ export function PdfReaderPage() {
   if (state === 'loading') {
     return (
       <div className="pdf-reader">
-        <p className="lede pdf-reader-msg">Opening PDF…</p>
+        <p className="lede pdf-reader-msg">
+          Opening PDF…{user ? ' (fetching from cloud if needed)' : ''}
+        </p>
       </div>
     )
   }
@@ -927,7 +929,10 @@ export function PdfReaderPage() {
     return (
       <div className="pdf-reader">
         <p className="lede pdf-reader-msg">
-          {error || 'PDF not found — it may not be on this device yet.'}
+          {error ||
+            (user
+              ? 'PDF file not available yet — tap Sync, enable Google Drive API if prompted, then open again.'
+              : 'PDF not found — sign in and Sync to pull it from cloud.')}
         </p>
         <Link className="btn primary" to="/pdf">
           Back to PDF desk

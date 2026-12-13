@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   deletePdfFromCloud,
+  ensureLocalPdfBlob,
   ensurePdfCloudBackup,
   pushPdfMarksToCloud,
   pushPdfToCloud,
   syncPdfsFromCloud,
 } from '../lib/pdfCloud'
+import { onCloudReconciled } from '../lib/cloudEvents'
 import {
   defaultLayers,
   newPdfId,
@@ -93,13 +95,9 @@ export function usePdfStudy(
   }, [refresh, uid, syncOnMount])
 
   useEffect(() => {
-    // Dynamic import avoided — keep listener light; event name matches cloudEvents
-    const onReconcile = () => {
+    return onCloudReconciled(() => {
       void refresh().catch(() => undefined)
-    }
-    window.addEventListener('exampulse-cloud-reconciled', onReconcile)
-    return () =>
-      window.removeEventListener('exampulse-cloud-reconciled', onReconcile)
+    })
   }, [refresh])
 
   const addPdf = useCallback(
@@ -234,13 +232,21 @@ export function usePdfStudy(
       let bookmarks = await getPdfBookmarks(id)
       let notes = await getPdfNotes(id)
 
+      // Meta-only reconcile (no Drive flood) then fetch bytes for this one PDF
       if ((!meta || !blob) && uid) {
-        await syncPdfsFromCloud(uid)
-        meta = (await listPdfDocs()).find((d) => d.id === id) ?? null
-        blob = await getPdfBlob(id)
-        strokes = await getPdfInk(id)
-        bookmarks = await getPdfBookmarks(id)
-        notes = await getPdfNotes(id)
+        if (!meta) {
+          await syncPdfsFromCloud(uid)
+          meta = (await listPdfDocs()).find((d) => d.id === id) ?? null
+          strokes = await getPdfInk(id)
+          bookmarks = await getPdfBookmarks(id)
+          notes = await getPdfNotes(id)
+        }
+        if (!blob) {
+          blob = await ensureLocalPdfBlob(uid, id)
+          if (blob) {
+            meta = (await listPdfDocs()).find((d) => d.id === id) ?? meta
+          }
+        }
       }
 
       if (!meta || !blob) return null
