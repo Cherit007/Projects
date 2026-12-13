@@ -22,7 +22,10 @@ import {
   putQuestion,
   putQuestions,
 } from '../utils/questionBankDb'
-import { scheduleQbankCloudSave } from '../utils/qbankCloudSync'
+import {
+  ensureQuestionImages,
+  scheduleQbankCloudSave,
+} from '../utils/qbankCloudSync'
 
 type AddInput = {
   topicId: string
@@ -188,7 +191,6 @@ export function useQuestionBank() {
     if (!attempt) return null
     const qs = await getQuestionsByIds(attempt.questionIds)
     // Hydrate only this attempt's images (not the whole bank on Sync)
-    const { ensureQuestionImages } = await import('../utils/qbankCloudSync')
     return { attempt, questions: await ensureQuestionImages(qs) }
   }, [])
 
