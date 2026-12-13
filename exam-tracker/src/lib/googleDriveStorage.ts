@@ -40,6 +40,7 @@ async function driveFetch(
   url: string,
   init: RequestInit = {},
   timeoutMs = 60_000,
+  retriedConsent = false,
 ): Promise<Response> {
   const token = await getGoogleDriveAccessToken()
   const ctrl = new AbortController()
@@ -48,12 +49,11 @@ async function driveFetch(
     const headers = new Headers(init.headers)
     headers.set('Authorization', `Bearer ${token}`)
     const res = await fetch(url, { ...init, headers, signal: ctrl.signal })
-    // Expired / revoked token — clear cache and retry once
-    if (res.status === 401 && peekGoogleAccessToken()) {
+    // Expired token or missing Drive scope (common after first enable) — re-consent once
+    if ((res.status === 401 || res.status === 403) && !retriedConsent) {
       clearGoogleAccessToken()
-      const token2 = await getGoogleDriveAccessToken()
-      headers.set('Authorization', `Bearer ${token2}`)
-      return await fetch(url, { ...init, headers, signal: ctrl.signal })
+      await getGoogleDriveAccessToken({ forceConsent: true })
+      return driveFetch(url, init, timeoutMs, true)
     }
     return res
   } finally {
@@ -86,6 +86,11 @@ async function ensureExamPulseFolder(): Promise<string> {
   )
   if (!list.ok) {
     const text = await list.text()
+    if (list.status === 403 && /accessNotConfigured|has not been used/i.test(text)) {
+      throw new Error(
+        'Google Drive API is not enabled for this project — enable it in Google Cloud Console, then Sync again',
+      )
+    }
     throw new Error(`Drive folder list failed: ${list.status} ${text}`)
   }
   const body = (await list.json()) as { files?: { id: string }[] }

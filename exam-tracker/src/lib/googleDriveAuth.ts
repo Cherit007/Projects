@@ -27,7 +27,7 @@ export function createGoogleProvider(opts?: {
   provider.addScope(DRIVE_FILE_SCOPE)
   provider.setCustomParameters(
     opts?.forceConsent
-      ? { prompt: 'consent', access_type: 'offline' }
+      ? { prompt: 'consent' }
       : { prompt: 'select_account' },
   )
   return provider
@@ -53,44 +53,52 @@ export function peekGoogleAccessToken(): string | null {
   return null
 }
 
+async function requestDriveToken(forceConsent: boolean): Promise<string> {
+  const auth = getFirebaseAuth()
+  const user = auth?.currentUser
+  if (!auth || !user) {
+    throw new Error('Sign in with Google to sync files to Drive')
+  }
+  const provider = createGoogleProvider({ forceConsent })
+  let result: UserCredential
+  try {
+    result = await reauthenticateWithPopup(user, provider)
+  } catch (e) {
+    const code = (e as { code?: string })?.code ?? ''
+    if (
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/cancelled-popup-request'
+    ) {
+      throw new Error('Google Drive permission popup was closed')
+    }
+    result = await signInWithPopup(auth, provider)
+  }
+  const token = captureGoogleAccessToken(result)
+  if (!token) {
+    throw new Error(
+      'Google Drive access not granted — allow Drive when the Google prompt appears',
+    )
+  }
+  return token
+}
+
 /**
  * Return a valid Google access token with Drive scope.
- * Reuses cache; otherwise reauthenticates with a popup (one-time for existing users).
+ * Reuses cache; otherwise reauthenticates with a popup.
+ * Pass forceConsent after a 403 so Google shows the Drive permission screen.
  */
-export async function getGoogleDriveAccessToken(): Promise<string> {
-  const existing = peekGoogleAccessToken()
-  if (existing) return existing
+export async function getGoogleDriveAccessToken(
+  opts?: { forceConsent?: boolean },
+): Promise<string> {
+  if (!opts?.forceConsent) {
+    const existing = peekGoogleAccessToken()
+    if (existing) return existing
+  } else {
+    clearGoogleAccessToken()
+  }
   if (inflight) return inflight
 
-  inflight = (async () => {
-    const auth = getFirebaseAuth()
-    const user = auth?.currentUser
-    if (!auth || !user) {
-      throw new Error('Sign in with Google to sync files to Drive')
-    }
-    const provider = createGoogleProvider()
-    let result: UserCredential
-    try {
-      result = await reauthenticateWithPopup(user, provider)
-    } catch (e) {
-      const code = (e as { code?: string })?.code ?? ''
-      if (
-        code === 'auth/popup-closed-by-user' ||
-        code === 'auth/cancelled-popup-request'
-      ) {
-        throw new Error('Google Drive permission popup was closed')
-      }
-      // Fall back to a fresh sign-in popup if reauth fails
-      result = await signInWithPopup(auth, provider)
-    }
-    const token = captureGoogleAccessToken(result)
-    if (!token) {
-      throw new Error(
-        'Google Drive access not granted — allow Drive when signing in',
-      )
-    }
-    return token
-  })().finally(() => {
+  inflight = requestDriveToken(Boolean(opts?.forceConsent)).finally(() => {
     inflight = null
   })
 
