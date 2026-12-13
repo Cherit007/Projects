@@ -88,7 +88,7 @@ function NavIcon({ name }: { name: (typeof BOTTOM)[number]['icon'] }) {
 
 export function Layout() {
   const { stats, resetAll } = useProgress()
-  const { user } = useAuth()
+  const { user, syncing, error: syncError } = useAuth()
   const location = useLocation()
   const moreId = useId()
   const moreRef = useRef<HTMLDetailsElement>(null)
@@ -192,25 +192,31 @@ export function Layout() {
                   {item.label}
                 </AppNavLink>
               ))}
+              <details
+                ref={moreRef}
+                className={`nav-more${moreActive ? ' has-active' : ''}`}
+                open={moreOpen}
+                onToggle={(e) =>
+                  setMoreOpen((e.target as HTMLDetailsElement).open)
+                }
+              >
+                <summary aria-controls={moreId}>
+                  More
+                  <span className="nav-more-caret" aria-hidden />
+                </summary>
+                <div id={moreId} className="nav-more-panel" role="menu">
+                  {MORE.map((item) => (
+                    <AppNavLink
+                      key={item.to}
+                      to={item.to}
+                      className="nav-more-item"
+                    >
+                      {item.label}
+                    </AppNavLink>
+                  ))}
+                </div>
+              </details>
             </div>
-            <details
-              ref={moreRef}
-              className={`nav-more${moreActive ? ' has-active' : ''}`}
-              open={moreOpen}
-              onToggle={(e) => setMoreOpen((e.target as HTMLDetailsElement).open)}
-            >
-              <summary aria-controls={moreId}>
-                More
-                <span className="nav-more-caret" aria-hidden />
-              </summary>
-              <div id={moreId} className="nav-more-panel" role="menu">
-                {MORE.map((item) => (
-                  <AppNavLink key={item.to} to={item.to} className="nav-more-item">
-                    {item.label}
-                  </AppNavLink>
-                ))}
-              </div>
-            </details>
           </nav>
 
           <div className="topbar-aside">
@@ -238,8 +244,19 @@ export function Layout() {
               <kbd>⌘.</kbd>
             </button>
             {studioShell ? (
-              <span className="ns-sync-pill" title="Cloud sync">
-                Synced
+              <span
+                className={`ns-sync-pill${
+                  syncError ? ' is-error' : syncing ? ' is-busy' : ''
+                }`}
+                title={
+                  syncError
+                    ? syncError
+                    : syncing
+                      ? 'Syncing with cloud…'
+                      : 'Cloud sync'
+                }
+              >
+                {syncError ? 'Sync issue' : syncing ? 'Syncing' : 'Synced'}
               </span>
             ) : (
               <button

@@ -61,20 +61,34 @@ function isInAppWebView(): boolean {
   return /FBAN|FBAV|Instagram|Line\/|; wv\)|GSA\//i.test(navigator.userAgent || '')
 }
 
-async function runCloudHydrate(next: User): Promise<void> {
+async function runCloudHydrate(next: User): Promise<string | null> {
   setCloudUser(next.uid)
   beginCloudHydrate()
+  const warnings: string[] = []
   try {
-    const cloud = await pullCloudState(next.uid)
+    let cloud: AppState | null = null
+    try {
+      cloud = await pullCloudState(next.uid)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      throw new Error(`Could not read cloud progress (${msg})`)
+    }
     const local = exportProgressSnapshot()
     const merged: AppState = cloud ? mergeAppState(local, cloud) : local
     // Apply YouTube library / progress before ending hydrate lock
     replaceProgressState(merged)
     endCloudHydrate()
-    await flushCloudSave(merged, {
-      email: next.email,
-      displayName: next.displayName,
-    })
+    try {
+      await flushCloudSave(merged, {
+        email: next.email,
+        displayName: next.displayName,
+      })
+    } catch (e) {
+      // Local already has the merged view — don't fail the whole sync
+      const msg = e instanceof Error ? e.message : String(e)
+      warnings.push(`upload progress: ${msg}`)
+      console.warn('Cloud progress flush failed', e)
+    }
     // Progress + YouTube library live in `app` above.
     // Reconcile PDFs, notes/links, notebooks, and practice bank into IDB
     // (each collection isolated so one failure cannot blank the rest).
@@ -87,16 +101,20 @@ async function runCloudHydrate(next: User): Promise<void> {
         pdfsPulled: r.pdfs.pulled,
       })
       if (r.errors.length) {
+        warnings.push(...r.errors)
         console.warn('Partial cloud reconcile', r.errors)
       }
     } catch (e) {
       console.warn('Cloud collections reconcile failed', e)
       // Still notify hooks so they re-read whatever local state exists
       emitCloudReconciled({ uid: next.uid })
+      const msg = e instanceof Error ? e.message : String(e)
+      warnings.push(`collections: ${msg}`)
     }
   } finally {
     endCloudHydrate()
   }
+  return warnings.length ? warnings.slice(0, 3).join(' · ') : null
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -136,12 +154,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         setSyncing(true)
         try {
-          await runCloudHydrate(next)
+          const warn = await runCloudHydrate(next)
           lastHydrateAt.current = Date.now()
+          setError(
+            warn
+              ? `Partial sync: ${warn}. Tap Sync issue for a full report.`
+              : null,
+          )
         } catch (e) {
           console.warn(e)
+          const detail =
+            e instanceof Error && e.message
+              ? e.message
+              : 'Could not reach Firebase'
           setError(
-            'Could not sync your cloud progress. Tap Sync or check your connection.',
+            `Cloud sync failed: ${detail}. Tap Sync, or open Prep lab → Run sync check.`,
           )
           // Ensure hooks still refresh local IDB even if pull failed
           emitCloudReconciled({ uid: next.uid })
@@ -238,10 +265,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null)
     setSyncing(true)
     try {
-      await runCloudHydrate(next)
+      const warn = await runCloudHydrate(next)
+      lastHydrateAt.current = Date.now()
+      setError(
+        warn
+          ? `Partial sync: ${warn}. Tap Sync issue for a full report.`
+          : null,
+      )
     } catch (e) {
       console.warn(e)
-      setError('Sync failed. Check your connection and try again.')
+      const detail =
+        e instanceof Error && e.message ? e.message : 'Check your connection'
+      setError(`Sync failed: ${detail}`)
     } finally {
       setSyncing(false)
     }

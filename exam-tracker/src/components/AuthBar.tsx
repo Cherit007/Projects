@@ -1,7 +1,22 @@
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
-import { runSyncCheck } from '../lib/syncCheck'
+import { formatSyncCheck, runSyncCheck } from '../lib/syncCheck'
 import { showToast } from '../utils/toastBus'
+
+async function reportAfterSync() {
+  try {
+    const r = await runSyncCheck()
+    const c = (n: number | null) => (n == null ? '?' : n)
+    showToast(
+      `Here: ${r.local.videos} videos · ${r.local.notes} notes · ${r.local.pdfs} PDFs — Cloud: ${c(r.cloud.videos)} · ${c(r.cloud.notes)} · ${c(r.cloud.pdfs)}${
+        r.errors.length ? ' — see Sync issue for details' : ''
+      }`,
+    )
+    return r
+  } catch {
+    return null
+  }
+}
 
 export function AuthBar() {
   const {
@@ -29,7 +44,7 @@ export function AuthBar() {
     return (
       <div className="auth-bar">
         <span className="auth-muted">
-          {syncing ? 'Syncing notes…' : 'Checking login…'}
+          {syncing ? 'Syncing…' : 'Checking login…'}
         </span>
       </div>
     )
@@ -74,10 +89,11 @@ export function AuthBar() {
           className="auth-avatar"
           src={user.photoURL}
           alt=""
+          title={user.email ?? label}
           referrerPolicy="no-referrer"
         />
       ) : (
-        <span className="auth-avatar fallback">
+        <span className="auth-avatar fallback" title={user.email ?? label}>
           {label.slice(0, 1).toUpperCase()}
         </span>
       )}
@@ -89,39 +105,45 @@ export function AuthBar() {
         type="button"
         className="ghost auth-sync"
         disabled={syncing}
-        title="Pull YouTube library, notes, and PDFs from cloud onto this phone"
+        title="Pull YouTube library, notes, and PDFs from cloud onto this device"
         onClick={() => {
           void (async () => {
             await syncNow()
-            try {
-              const r = await runSyncCheck()
-              const c = (n: number | null) => (n == null ? '?' : n)
-              showToast(
-                `Here: ${r.local.videos} videos · ${r.local.notes} notes · ${r.local.pdfs} PDFs — Cloud: ${c(r.cloud.videos)} · ${c(r.cloud.notes)} · ${c(r.cloud.pdfs)}${
-                  r.errors.length ? ' — tap Sync issue / Prep lab for details' : ''
-                }`,
-              )
-            } catch {
-              /* summary is best-effort */
-            }
+            await reportAfterSync()
           })()
         }}
       >
         {syncing ? 'Syncing…' : 'Sync'}
-      </button>
-      <button type="button" className="ghost" onClick={() => void signOutUser()}>
-        Sign out
       </button>
       {error && (
         <button
           type="button"
           className="auth-error"
           title={error}
-          onClick={() => window.alert(error)}
+          onClick={() => {
+            void (async () => {
+              const r = await runSyncCheck()
+              const detail = r
+                ? `${error}\n\n${formatSyncCheck(r)}`
+                : error
+              window.alert(detail)
+            })()
+          }}
         >
           Sync issue
         </button>
       )}
+      <button
+        type="button"
+        className="ghost auth-signout"
+        onClick={() => void signOutUser()}
+        title="Sign out"
+      >
+        <span className="auth-signout-full">Sign out</span>
+        <span className="auth-signout-short" aria-hidden>
+          ⎋
+        </span>
+      </button>
     </div>
   )
 }
