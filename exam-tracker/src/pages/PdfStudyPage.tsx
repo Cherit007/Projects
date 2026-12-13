@@ -32,7 +32,8 @@ export function PdfStudyPage() {
     removePdf,
     renamePdf,
     patchDoc,
-  } = usePdfStudy(user?.uid, { syncOnMount: true })
+  // Auth Sync already reconciles PDFs — avoid a second full getDocs on open
+  } = usePdfStudy(user?.uid, { syncOnMount: false })
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [dragOver, setDragOver] = useState(false)

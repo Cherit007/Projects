@@ -51,11 +51,14 @@ export function scheduleNotebooksCloudSave(nb?: Notebook) {
   }, 800)
 }
 
-export async function syncNotebooksFromCloud(): Promise<number> {
+export async function syncNotebooksFromCloud(
+  existingSnap?: Awaited<ReturnType<typeof getDocs>>,
+): Promise<number> {
   const uid = getCloudUser()
   const db = getFirebaseDb()
   if (!uid || !db) return 0
-  const snap = await getDocs(collection(db, 'users', uid, 'notebooks'))
+  const snap =
+    existingSnap ?? (await getDocs(collection(db, 'users', uid, 'notebooks')))
   if (snap.empty) return 0
 
   const local = await listNotebooks()
@@ -84,11 +87,39 @@ export async function syncNotebooksFromCloud(): Promise<number> {
   return changed
 }
 
+/** Push only notebooks missing on cloud or newer locally. */
+export async function pushNotebooksNeedingCloud(
+  existingSnap?: Awaited<ReturnType<typeof getDocs>>,
+): Promise<number> {
+  const uid = getCloudUser()
+  const db = getFirebaseDb()
+  if (!uid || !db) return 0
+  const snap =
+    existingSnap ?? (await getDocs(collection(db, 'users', uid, 'notebooks')))
+  const cloudUpdated = new Map<string, string>()
+  for (const row of snap.docs) {
+    const raw = row.data() as Notebook & { deleted?: boolean }
+    if (raw.deleted) continue
+    cloudUpdated.set(row.id, raw.updatedAt || '')
+  }
+  const local = await listNotebooks()
+  const need = local.filter((nb) => {
+    const remoteAt = cloudUpdated.get(nb.id)
+    return remoteAt == null || remoteAt < nb.updatedAt
+  })
+  if (!need.length) return 0
+  return pushNotebooksToCloud(need)
+}
+
 export async function reconcileNotebooksCloud(): Promise<{
   pulled: number
   pushed: number
 }> {
-  const pulled = await syncNotebooksFromCloud()
-  const pushed = await pushNotebooksToCloud()
+  const uid = getCloudUser()
+  const db = getFirebaseDb()
+  if (!uid || !db) return { pulled: 0, pushed: 0 }
+  const snap = await getDocs(collection(db, 'users', uid, 'notebooks'))
+  const pulled = await syncNotebooksFromCloud(snap)
+  const pushed = await pushNotebooksNeedingCloud(snap)
   return { pulled, pushed }
 }

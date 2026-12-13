@@ -201,7 +201,8 @@ export async function pushCloudState(
   const db = getFirebaseDb()
   if (!db) return
   const json = JSON.stringify(state)
-  if (json === lastSavedJson && !meta) return
+  // Same progress payload — skip write (even when login passes email/name)
+  if (json === lastSavedJson) return
   await setDoc(
     doc(db, 'users', uid),
     {

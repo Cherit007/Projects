@@ -154,11 +154,14 @@ export function scheduleQbankCloudSave() {
   }, 1200)
 }
 
-export async function syncQuestionsFromCloud(): Promise<number> {
+export async function syncQuestionsFromCloud(
+  existingSnap?: Awaited<ReturnType<typeof getDocs>>,
+): Promise<number> {
   const uid = getCloudUser()
   const db = getFirebaseDb()
   if (!uid || !db) return 0
-  const snap = await getDocs(collection(db, 'users', uid, 'questions'))
+  const snap =
+    existingSnap ?? (await getDocs(collection(db, 'users', uid, 'questions')))
   if (snap.empty) return 0
 
   const local = await listQuestions()
@@ -211,11 +214,14 @@ export async function syncQuestionsFromCloud(): Promise<number> {
   return changed
 }
 
-export async function syncAttemptsFromCloud(): Promise<number> {
+export async function syncAttemptsFromCloud(
+  existingSnap?: Awaited<ReturnType<typeof getDocs>>,
+): Promise<number> {
   const uid = getCloudUser()
   const db = getFirebaseDb()
   if (!uid || !db) return 0
-  const snap = await getDocs(collection(db, 'users', uid, 'attempts'))
+  const snap =
+    existingSnap ?? (await getDocs(collection(db, 'users', uid, 'attempts')))
   if (snap.empty) return 0
   const local = await listAttempts()
   const map = new Map(local.map((a) => [a.id, a]))
@@ -233,15 +239,75 @@ export async function syncAttemptsFromCloud(): Promise<number> {
   return changed
 }
 
+/** Push only questions that are missing, newer, or still have unuploaded images. */
+export async function pushQuestionsNeedingCloud(
+  existingSnap?: Awaited<ReturnType<typeof getDocs>>,
+): Promise<number> {
+  const uid = getCloudUser()
+  const db = getFirebaseDb()
+  if (!uid || !db) return 0
+  const snap =
+    existingSnap ?? (await getDocs(collection(db, 'users', uid, 'questions')))
+  const cloudUpdated = new Map<string, string>()
+  for (const row of snap.docs) {
+    const raw = row.data() as CloudQuestion
+    if (raw.deleted) continue
+    cloudUpdated.set(row.id, raw.updatedAt || '')
+  }
+  const local = await listQuestions()
+  const need = local.filter((q) => {
+    const remoteAt = cloudUpdated.get(q.id)
+    const needsImage =
+      Boolean(q.imageDataUrl?.startsWith('data:')) ||
+      Boolean(q.solutionImageDataUrl?.startsWith('data:'))
+    return remoteAt == null || remoteAt < q.updatedAt || needsImage
+  })
+  if (!need.length) return 0
+  return pushQuestionsToCloud(need)
+}
+
+export async function pushAttemptsNeedingCloud(
+  existingSnap?: Awaited<ReturnType<typeof getDocs>>,
+): Promise<number> {
+  const uid = getCloudUser()
+  const db = getFirebaseDb()
+  if (!uid || !db) return 0
+  const snap =
+    existingSnap ?? (await getDocs(collection(db, 'users', uid, 'attempts')))
+  const cloudStamp = new Map<string, string>()
+  for (const row of snap.docs) {
+    const remote = row.data() as PracticeAttempt
+    cloudStamp.set(
+      row.id,
+      remote.submittedAt || remote.startedAt || '',
+    )
+  }
+  const local = await listAttempts()
+  const need = local.filter((a) => {
+    const remoteAt = cloudStamp.get(a.id)
+    const localAt = a.submittedAt || a.startedAt || ''
+    return remoteAt == null || remoteAt < localAt
+  })
+  if (!need.length) return 0
+  return pushAttemptsToCloud(need)
+}
+
 export async function reconcileQbankCloud(): Promise<{
   pulledQ: number
   pulledA: number
   pushedQ: number
   pushedA: number
 }> {
-  const pulledQ = await syncQuestionsFromCloud()
-  const pulledA = await syncAttemptsFromCloud()
-  const pushedQ = await pushQuestionsToCloud()
-  const pushedA = await pushAttemptsToCloud()
+  const uid = getCloudUser()
+  const db = getFirebaseDb()
+  if (!uid || !db) {
+    return { pulledQ: 0, pulledA: 0, pushedQ: 0, pushedA: 0 }
+  }
+  const qSnap = await getDocs(collection(db, 'users', uid, 'questions'))
+  const aSnap = await getDocs(collection(db, 'users', uid, 'attempts'))
+  const pulledQ = await syncQuestionsFromCloud(qSnap)
+  const pulledA = await syncAttemptsFromCloud(aSnap)
+  const pushedQ = await pushQuestionsNeedingCloud(qSnap)
+  const pushedA = await pushAttemptsNeedingCloud(aSnap)
   return { pulledQ, pulledA, pushedQ, pushedA }
 }
