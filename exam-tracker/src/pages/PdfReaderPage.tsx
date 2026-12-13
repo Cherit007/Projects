@@ -253,6 +253,7 @@ export function PdfReaderPage() {
 
   const queueCloudBackup = useCallback(() => {
     if (!docId || !user) return
+    // 2.5s idle debounce — batch rapid ink into one marks-only sidecar write
     if (cloudTimer.current) window.clearTimeout(cloudTimer.current)
     cloudTimer.current = window.setTimeout(() => {
       void (async () => {
@@ -265,7 +266,7 @@ export function PdfReaderPage() {
         if (result === 'ok') setSaveStatus('cloud')
         else if (result === 'error') setSaveStatus('error')
       })()
-    }, 1800)
+    }, 2500)
   }, [backupToCloud, docId, user])
 
   const queueInkSave = useCallback(

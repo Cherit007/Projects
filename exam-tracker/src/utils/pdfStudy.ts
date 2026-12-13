@@ -76,6 +76,8 @@ export type PdfDocMeta = {
   storagePath?: string
   /** True when meta synced but PDF bytes not downloaded yet (lazy fetch on open). */
   blobMissing?: boolean
+  /** Hash of last marks sidecar pushed to cloud — skip rewrite when unchanged. */
+  marksSyncHash?: string
   createdAt: string
   updatedAt: string
 }

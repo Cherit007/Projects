@@ -6,6 +6,7 @@ import type {
   PdfStickyNote,
   PdfStroke,
 } from '../utils/pdfStudy'
+import { hashPdfMarks } from '../utils/contentHash'
 import {
   getPdfBlob,
   getPdfBookmarks,
@@ -14,6 +15,7 @@ import {
   listPdfDocs,
   putPdfDoc,
   putPdfMetaStub,
+  updatePdfMeta,
 } from '../utils/pdfStudyDb'
 import {
   deletePdfFromAppwrite,
@@ -37,6 +39,7 @@ type CloudPdfMeta = PdfDocMeta & {
   deleted?: boolean
   /** `gdrive:fileId` or legacy `appwrite:bucket/fileId`; omit for Firebase Storage. */
   storagePath?: string
+  marksSyncHash?: string
 }
 
 function metaDoc(uid: string, docId: string) {
@@ -117,17 +120,28 @@ export async function pushPdfToCloud(
   const mr = metaDoc(uid, meta.id)
   if (!mr) throw new Error('Cloud PDF storage unavailable')
 
-  const { storagePath } = await uploadPdfBinary(uid, meta.id, blob)
-
-  // Avoid huge Firestore docs — strip cover from cloud meta
-  const { coverDataUrl: _c, storagePath: _s, ...cloudMeta } = meta as PdfDocMeta & {
-    storagePath?: string
+  // Prefer existing Drive/Appwrite path — never re-upload immutable PDF bytes
+  let storagePath = meta.storagePath
+  if (!storagePath) {
+    const uploaded = await uploadPdfBinary(uid, meta.id, blob)
+    storagePath = uploaded.storagePath
   }
+
+  const marksSyncHash = await hashPdfMarks({ strokes, bookmarks, notes })
+  // Avoid huge Firestore docs — strip cover from cloud meta
+  const {
+    coverDataUrl: _c,
+    storagePath: _s,
+    marksSyncHash: _h,
+    blobMissing: _b,
+    ...cloudMeta
+  } = meta as PdfDocMeta & { storagePath?: string }
   await setDoc(
     mr,
     {
       ...cloudMeta,
       ...(storagePath ? { storagePath } : {}),
+      marksSyncHash,
       strokes,
       bookmarks,
       notes,
@@ -135,8 +149,21 @@ export async function pushPdfToCloud(
     } satisfies CloudPdfMeta,
     { merge: true },
   )
+  // Persist canonical Drive id + hash locally so later ink saves skip binary path
+  if (storagePath || marksSyncHash !== meta.marksSyncHash) {
+    await updatePdfMeta({
+      ...meta,
+      storagePath: storagePath || meta.storagePath,
+      marksSyncHash,
+      blobMissing: false,
+    })
+  }
 }
 
+/**
+ * Lightweight sidecar sync: strokes / bookmarks / stickies only.
+ * Never touches the PDF binary on Drive.
+ */
 export async function pushPdfMarksToCloud(
   uid: string,
   meta: PdfDocMeta,
@@ -146,13 +173,23 @@ export async function pushPdfMarksToCloud(
 ): Promise<void> {
   const mr = metaDoc(uid, meta.id)
   if (!mr) throw new Error('Cloud PDF storage unavailable')
-  const { coverDataUrl: _c, storagePath: _s, ...cloudMeta } = meta as PdfDocMeta & {
-    storagePath?: string
+  const marksSyncHash = await hashPdfMarks({ strokes, bookmarks, notes })
+  if (meta.marksSyncHash && meta.marksSyncHash === marksSyncHash) {
+    return
   }
+  const {
+    coverDataUrl: _c,
+    storagePath: _s,
+    marksSyncHash: _h,
+    blobMissing: _b,
+    ...cloudMeta
+  } = meta as PdfDocMeta & { storagePath?: string }
   await setDoc(
     mr,
     {
       ...cloudMeta,
+      ...(meta.storagePath ? { storagePath: meta.storagePath } : {}),
+      marksSyncHash,
       strokes,
       bookmarks,
       notes,
@@ -160,6 +197,7 @@ export async function pushPdfMarksToCloud(
     } satisfies CloudPdfMeta,
     { merge: true },
   )
+  await updatePdfMeta({ ...meta, marksSyncHash })
 }
 
 async function pullOne(
@@ -344,6 +382,9 @@ export async function reconcilePdfsCloud(uid: string): Promise<{
   return { pulled: imported, pushed }
 }
 
+/** In-flight backup coalescing — hide + debounce must not double-hit Drive. */
+const backupInflight = new Map<string, Promise<'ok' | 'skipped' | 'error'>>()
+
 export async function ensurePdfCloudBackup(
   uid: string,
   docId: string,
@@ -352,33 +393,101 @@ export async function ensurePdfCloudBackup(
   notes?: PdfStickyNote[],
   opts?: { knownRemoteUpdatedAt?: string },
 ): Promise<'ok' | 'skipped' | 'error'> {
-  try {
-    const meta = (await listPdfDocs()).find((d) => d.id === docId)
-    if (!meta) return 'skipped'
-    const blob = await getPdfBlob(docId)
-    if (!blob) return 'skipped'
-    const noteList = notes ?? (await getPdfNotes(docId))
-    if (
-      opts?.knownRemoteUpdatedAt != null &&
-      opts.knownRemoteUpdatedAt >= meta.updatedAt
-    ) {
-      return 'skipped'
-    }
-    const mr = metaDoc(uid, docId)
-    if (mr && opts?.knownRemoteUpdatedAt == null) {
-      const snap = await getDoc(mr)
-      if (snap.exists()) {
-        const remote = snap.data() as CloudPdfMeta
-        // Already current on cloud — do NOT rewrite marks on every Sync/resume
-        if (!remote.deleted && (remote.updatedAt || '') >= meta.updatedAt) {
-          return 'skipped'
+  const existing = backupInflight.get(docId)
+  if (existing) return existing
+
+  const job = (async (): Promise<'ok' | 'skipped' | 'error'> => {
+    try {
+      const meta = (await listPdfDocs()).find((d) => d.id === docId)
+      if (!meta) return 'skipped'
+      const noteList = notes ?? (await getPdfNotes(docId))
+      const marksHash = await hashPdfMarks({
+        strokes,
+        bookmarks,
+        notes: noteList,
+      })
+
+      // Marks unchanged and binary already on cloud — zero network
+      if (
+        meta.storagePath &&
+        meta.marksSyncHash &&
+        meta.marksSyncHash === marksHash
+      ) {
+        return 'skipped'
+      }
+
+      if (
+        opts?.knownRemoteUpdatedAt != null &&
+        opts.knownRemoteUpdatedAt >= meta.updatedAt &&
+        meta.storagePath
+      ) {
+        return 'skipped'
+      }
+
+      const mr = metaDoc(uid, docId)
+      let remotePath = meta.storagePath
+      let remoteMarksHash: string | undefined
+      if (mr) {
+        try {
+          const snap = await getDoc(mr)
+          if (snap.exists()) {
+            const remote = snap.data() as CloudPdfMeta & {
+              marksSyncHash?: string
+            }
+            if (remote.deleted) {
+              /* fall through to re-upload */
+            } else {
+              remotePath = remote.storagePath || remotePath
+              remoteMarksHash = remote.marksSyncHash
+              if (
+                remotePath &&
+                (remote.updatedAt || '') >= meta.updatedAt &&
+                remoteMarksHash === marksHash
+              ) {
+                if (!meta.storagePath || meta.marksSyncHash !== marksHash) {
+                  await updatePdfMeta({
+                    ...meta,
+                    storagePath: remotePath,
+                    marksSyncHash: marksHash,
+                  })
+                }
+                return 'skipped'
+              }
+            }
+          }
+        } catch {
+          /* ignore getDoc failure; try push */
         }
       }
+
+      // Binary already known (local or remote) — marks sidecar only
+      if (remotePath || meta.storagePath) {
+        const withPath = {
+          ...meta,
+          storagePath: remotePath || meta.storagePath,
+        }
+        await pushPdfMarksToCloud(
+          uid,
+          withPath,
+          strokes,
+          bookmarks,
+          noteList,
+        )
+        return 'ok'
+      }
+
+      const blob = await getPdfBlob(docId)
+      if (!blob) return 'skipped'
+      await pushPdfToCloud(uid, meta, blob, strokes, bookmarks, noteList)
+      return 'ok'
+    } catch (e) {
+      console.warn('PDF cloud backup failed', e)
+      return 'error'
     }
-    await pushPdfToCloud(uid, meta, blob, strokes, bookmarks, noteList)
-    return 'ok'
-  } catch (e) {
-    console.warn('PDF cloud backup failed', e)
-    return 'error'
-  }
+  })().finally(() => {
+    backupInflight.delete(docId)
+  })
+
+  backupInflight.set(docId, job)
+  return job
 }

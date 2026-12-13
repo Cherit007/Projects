@@ -29,6 +29,26 @@ const FOLDER_TRUST_MS = 6 * 60 * 60 * 1000
 const FOLDER_TRUST_KEY = 'exampulse-gdrive-folder-trusted'
 /** In-memory name→fileId so re-saves don't list Drive again. */
 const nameIdCache = new Map<string, string>()
+/** Coalesce parallel uploads of the same Drive filename (prevents duplicates). */
+const inflightUploads = new Map<string, Promise<string>>()
+/** Sequential/low-concurrency upload gate so large PDFs don't stampede the API. */
+const UPLOAD_CONCURRENCY = 1
+let uploadActive = 0
+const uploadWaiters: Array<() => void> = []
+
+async function withUploadSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (uploadActive >= UPLOAD_CONCURRENCY) {
+    await new Promise<void>((resolve) => uploadWaiters.push(resolve))
+  }
+  uploadActive += 1
+  try {
+    return await fn()
+  } finally {
+    uploadActive -= 1
+    const next = uploadWaiters.shift()
+    if (next) next()
+  }
+}
 
 export function isDriveCircuitOpen(): boolean {
   return Date.now() < driveDisabledUntil
@@ -37,6 +57,7 @@ export function isDriveCircuitOpen(): boolean {
 /** Call on sign-out so the next account does not reuse folder ids. */
 export function clearDriveFolderCache() {
   nameIdCache.clear()
+  inflightUploads.clear()
   try {
     localStorage.removeItem(FOLDER_LS_KEY)
     localStorage.removeItem(FOLDER_TRUST_KEY)
@@ -251,101 +272,137 @@ async function findFileByName(
   return id
 }
 
-/** Multipart upload (screenshots / small files). */
+const APP_PROPS = { exampulse: '1' }
+
+/** Multipart upload (screenshots / small files). Deduped by folder+name. */
 async function uploadMultipart(
   folderId: string,
   name: string,
   blob: Blob,
   mime: string,
 ): Promise<string> {
-  const existing = await findFileByName(folderId, name)
-  if (existing) return existing
+  const cacheKey = `${folderId}:${name}`
+  const inflight = inflightUploads.get(cacheKey)
+  if (inflight) return inflight
 
-  const meta = JSON.stringify({
-    name,
-    parents: [folderId],
-  })
-  const boundary = `exampulse_${Date.now().toString(36)}`
-  const preamble =
-    `--${boundary}\r\n` +
-    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
-    `${meta}\r\n` +
-    `--${boundary}\r\n` +
-    `Content-Type: ${mime}\r\n\r\n`
-  const epilogue = `\r\n--${boundary}--`
-  const head = new TextEncoder().encode(preamble)
-  const tail = new TextEncoder().encode(epilogue)
-  const body = new Blob([head, blob, tail], {
-    type: `multipart/related; boundary=${boundary}`,
-  })
+  const job = withUploadSlot(async () => {
+    const existing = await findFileByName(folderId, name)
+    if (existing) return existing
 
-  const res = await driveFetch(
-    `${DRIVE_UPLOAD}/files?uploadType=multipart&fields=id`,
-    { method: 'POST', body },
-    90_000,
-  )
-  if (!res.ok) {
-    const text = await res.text()
-    // Race: another tab created it
-    if (res.status === 403 || res.status === 409) {
-      const again = await findFileByName(folderId, name)
-      if (again) return again
+    const meta = JSON.stringify({
+      name,
+      parents: [folderId],
+      appProperties: APP_PROPS,
+    })
+    const boundary = `exampulse_${Date.now().toString(36)}`
+    const preamble =
+      `--${boundary}\r\n` +
+      `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+      `${meta}\r\n` +
+      `--${boundary}\r\n` +
+      `Content-Type: ${mime}\r\n\r\n`
+    const epilogue = `\r\n--${boundary}--`
+    const head = new TextEncoder().encode(preamble)
+    const tail = new TextEncoder().encode(epilogue)
+    const body = new Blob([head, blob, tail], {
+      type: `multipart/related; boundary=${boundary}`,
+    })
+
+    const res = await driveFetch(
+      `${DRIVE_UPLOAD}/files?uploadType=multipart&fields=id`,
+      { method: 'POST', body },
+      90_000,
+    )
+    if (!res.ok) {
+      const text = await res.text()
+      // Race: another tab created it
+      if (res.status === 403 || res.status === 409 || res.status === 429) {
+        if (res.status === 429) {
+          await new Promise((r) => setTimeout(r, 1500))
+        }
+        const again = await findFileByName(folderId, name)
+        if (again) return again
+      }
+      throw new Error(`Drive upload failed: ${res.status} ${text}`)
     }
-    throw new Error(`Drive upload failed: ${res.status} ${text}`)
-  }
-  const created = (await res.json()) as { id: string }
-  nameIdCache.set(`${folderId}:${name}`, created.id)
-  return created.id
+    const created = (await res.json()) as { id: string }
+    nameIdCache.set(cacheKey, created.id)
+    return created.id
+  }).finally(() => {
+    inflightUploads.delete(cacheKey)
+  })
+
+  inflightUploads.set(cacheKey, job)
+  return job
 }
 
-/** Resumable upload for large PDFs. */
+/** Resumable upload for large PDFs. Deduped by folder+name; concurrency-gated. */
 async function uploadResumable(
   folderId: string,
   name: string,
   blob: Blob,
   mime: string,
 ): Promise<string> {
-  const existing = await findFileByName(folderId, name)
-  if (existing) return existing
+  const cacheKey = `${folderId}:${name}`
+  const inflight = inflightUploads.get(cacheKey)
+  if (inflight) return inflight
 
-  const token = await getGoogleDriveAccessToken()
-  const init = await fetch(
-    `${DRIVE_UPLOAD}/files?uploadType=resumable&fields=id`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json; charset=UTF-8',
-        'X-Upload-Content-Type': mime,
-        'X-Upload-Content-Length': String(blob.size),
+  const job = withUploadSlot(async () => {
+    const existing = await findFileByName(folderId, name)
+    if (existing) return existing
+
+    const token = await getGoogleDriveAccessToken({ interactive: false })
+    const init = await fetch(
+      `${DRIVE_UPLOAD}/files?uploadType=resumable&fields=id`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json; charset=UTF-8',
+          'X-Upload-Content-Type': mime,
+          'X-Upload-Content-Length': String(blob.size),
+        },
+        body: JSON.stringify({
+          name,
+          parents: [folderId],
+          appProperties: APP_PROPS,
+        }),
       },
-      body: JSON.stringify({ name, parents: [folderId] }),
-    },
-  )
-  if (!init.ok) {
-    const text = await init.text()
-    throw new Error(`Drive resumable init failed: ${init.status} ${text}`)
-  }
-  const location = init.headers.get('Location')
-  if (!location) throw new Error('Drive resumable upload missing Location')
+    )
+    if (!init.ok) {
+      const text = await init.text()
+      if (init.status === 403 || init.status === 409 || init.status === 429) {
+        const again = await findFileByName(folderId, name)
+        if (again) return again
+      }
+      throw new Error(`Drive resumable init failed: ${init.status} ${text}`)
+    }
+    const location = init.headers.get('Location')
+    if (!location) throw new Error('Drive resumable upload missing Location')
 
-  const put = await fetch(location, {
-    method: 'PUT',
-    headers: {
-      'Content-Type': mime,
-      'Content-Length': String(blob.size),
-    },
-    body: blob,
+    const put = await fetch(location, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': mime,
+        'Content-Length': String(blob.size),
+      },
+      body: blob,
+    })
+    if (!put.ok) {
+      const text = await put.text()
+      const again = await findFileByName(folderId, name)
+      if (again) return again
+      throw new Error(`Drive resumable upload failed: ${put.status} ${text}`)
+    }
+    const created = (await put.json()) as { id: string }
+    nameIdCache.set(cacheKey, created.id)
+    return created.id
+  }).finally(() => {
+    inflightUploads.delete(cacheKey)
   })
-  if (!put.ok) {
-    const text = await put.text()
-    const again = await findFileByName(folderId, name)
-    if (again) return again
-    throw new Error(`Drive resumable upload failed: ${put.status} ${text}`)
-  }
-  const created = (await put.json()) as { id: string }
-  nameIdCache.set(`${folderId}:${name}`, created.id)
-  return created.id
+
+  inflightUploads.set(cacheKey, job)
+  return job
 }
 
 function safeName(raw: string, ext: string): string {

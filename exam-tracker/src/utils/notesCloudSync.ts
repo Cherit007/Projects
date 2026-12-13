@@ -211,14 +211,22 @@ async function downloadNoteImage(path: string | undefined): Promise<string> {
 async function cloudSafeNote(note: VideoNoteEntry): Promise<CloudNoteDoc> {
   const n = normalizeVideoNote(note)
   const uploaded = new Map<string, VideoNoteImage>()
-  for (const img of collectNoteImages(n)) {
-    const storagePath = await uploadNoteImage(img)
-    uploaded.set(
-      img.id,
-      stripImagePayload(
-        { ...img, storagePath: storagePath || img.storagePath },
-        storagePath,
-      ),
+  const imgs = collectNoteImages(n)
+  // Bounded parallel Drive uploads — never flood (matches hydrate concurrency)
+  const CONCURRENCY = 2
+  for (let i = 0; i < imgs.length; i += CONCURRENCY) {
+    const chunk = imgs.slice(i, i + CONCURRENCY)
+    await Promise.all(
+      chunk.map(async (img) => {
+        const storagePath = await uploadNoteImage(img)
+        uploaded.set(
+          img.id,
+          stripImagePayload(
+            { ...img, storagePath: storagePath || img.storagePath },
+            storagePath,
+          ),
+        )
+      }),
     )
   }
 
