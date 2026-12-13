@@ -2,6 +2,7 @@
 
 import { collection, doc, getDoc, getDocs } from 'firebase/firestore'
 import { getFirebaseAuth, getFirebaseDb } from './firebase'
+import { googleDriveStatus } from './googleDriveStorage'
 import { exportProgressSnapshot } from '../hooks/useProgress'
 import { listVideoNotes } from '../utils/videoNotesDb'
 import { listPdfDocs } from '../utils/pdfStudyDb'
@@ -23,6 +24,7 @@ export type SyncCheckReport = {
     pdfs: number | null
   }
   appwrite: string
+  googleDrive: string
   errors: string[]
 }
 
@@ -106,6 +108,7 @@ export async function runSyncCheck(): Promise<SyncCheckReport> {
     local,
     cloud,
     appwrite: await appwriteStatus(),
+    googleDrive: await googleDriveStatus(),
     errors,
   }
 }
@@ -119,7 +122,8 @@ export function formatSyncCheck(r: SyncCheckReport): string {
     `Videos  — this device ${r.local.videos} · cloud ${c(r.cloud.videos)}`,
     `Notes   — this device ${r.local.notes} · cloud ${c(r.cloud.notes)}`,
     `PDFs    — this device ${r.local.pdfs} · cloud ${c(r.cloud.pdfs)}`,
-    `Appwrite (screenshots + PDFs): ${r.appwrite}`,
+    `Google Drive (PDFs + screenshots): ${r.googleDrive}`,
+    `Appwrite (legacy fallback): ${r.appwrite}`,
     ...(r.errors.length ? ['Errors:', ...r.errors.map((e) => `  ${e}`)] : []),
     `Checked ${r.checkedAt}`,
     r.userAgent,

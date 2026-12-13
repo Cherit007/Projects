@@ -20,6 +20,12 @@ import {
   uploadNoteImageToAppwrite,
 } from '../lib/appwriteNoteImages'
 import {
+  downloadNoteImageFromDrive,
+  isGdriveOrAppwritePath,
+  parseGdriveStoragePath,
+  uploadNoteImageToDrive,
+} from '../lib/googleDriveStorage'
+import {
   normalizeVideoNote,
   type NoteSourceRef,
   type VideoNoteBlock,
@@ -143,12 +149,15 @@ function applyImageMap(
 async function uploadNoteImage(
   img: VideoNoteImage,
 ): Promise<string | undefined> {
-  if (parseAppwriteStoragePath(img.storagePath)) return img.storagePath
+  if (isGdriveOrAppwritePath(img.storagePath)) return img.storagePath
   if (!img.dataUrl?.startsWith('data:')) return img.storagePath
+  // Prefer Google Drive (no 50MB Appwrite free-plan ceiling for future PDFs/images)
+  try {
+    return await uploadNoteImageToDrive(img.id, img.dataUrl)
+  } catch (e) {
+    console.warn('Google Drive note image upload failed', img.id, e)
+  }
   if (!isAppwriteNoteImagesConfigured()) {
-    console.warn(
-      'Appwrite note images not configured — skipping screenshot upload',
-    )
     return img.storagePath
   }
   try {
@@ -161,7 +170,14 @@ async function uploadNoteImage(
 
 async function downloadNoteImage(path: string | undefined): Promise<string> {
   if (!path) return ''
-  // Legacy Firebase Storage paths are ignored; only Appwrite refs hydrate
+  if (parseGdriveStoragePath(path)) {
+    try {
+      return await downloadNoteImageFromDrive(path)
+    } catch {
+      return ''
+    }
+  }
+  // Legacy Appwrite refs still hydrate
   if (!parseAppwriteStoragePath(path)) return ''
   if (!isAppwriteNoteImagesConfigured()) return ''
   try {
@@ -375,7 +391,14 @@ async function hydrateNoteImages(
   note: VideoNoteEntry,
 ): Promise<VideoNoteEntry> {
   const imgs = collectNoteImages(note)
-  if (!imgs.some((i) => !i.dataUrl && parseAppwriteStoragePath(i.storagePath))) {
+  if (
+    !imgs.some(
+      (i) =>
+        !i.dataUrl &&
+        (parseGdriveStoragePath(i.storagePath) ||
+          parseAppwriteStoragePath(i.storagePath)),
+    )
+  ) {
     return note
   }
 
@@ -385,7 +408,7 @@ async function hydrateNoteImages(
       byId.set(img.id, img)
       continue
     }
-    if (!parseAppwriteStoragePath(img.storagePath)) {
+    if (!isGdriveOrAppwritePath(img.storagePath)) {
       byId.set(img.id, img)
       continue
     }
@@ -616,7 +639,7 @@ export async function pushNotesNeedingCloud(): Promise<number> {
     const needsImageUpload = collectNoteImages(note).some(
       (img) =>
         Boolean(img.dataUrl?.startsWith('data:')) &&
-        !parseAppwriteStoragePath(img.storagePath),
+        !isGdriveOrAppwritePath(img.storagePath),
     )
     if (
       remoteAt != null &&

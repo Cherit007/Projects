@@ -21,6 +21,12 @@ import {
   uploadPdfToAppwrite,
 } from './appwritePdfStorage'
 import { parseAppwriteStoragePath } from './appwriteNoteImages'
+import {
+  deleteFromDrive,
+  downloadFromDrive,
+  parseGdriveStoragePath,
+  uploadPdfToDrive,
+} from './googleDriveStorage'
 import { getFirebaseDb, getFirebaseStorage } from './firebase'
 
 type CloudPdfMeta = PdfDocMeta & {
@@ -28,7 +34,7 @@ type CloudPdfMeta = PdfDocMeta & {
   bookmarks?: PdfBookmark[]
   notes?: PdfStickyNote[]
   deleted?: boolean
-  /** `appwrite:bucket/fileId` when binary lives in Appwrite; omit for legacy Firebase Storage. */
+  /** `gdrive:fileId` or legacy `appwrite:bucket/fileId`; omit for Firebase Storage. */
   storagePath?: string
 }
 
@@ -49,6 +55,12 @@ async function uploadPdfBinary(
   docId: string,
   blob: Blob,
 ): Promise<{ storagePath?: string }> {
+  try {
+    const storagePath = await uploadPdfToDrive(uid, docId, blob)
+    return { storagePath }
+  } catch (e) {
+    console.warn('Google Drive PDF upload failed; trying Appwrite/Firebase', e)
+  }
   if (isAppwritePdfsConfigured()) {
     try {
       const storagePath = await uploadPdfToAppwrite(uid, docId, blob)
@@ -68,6 +80,10 @@ async function downloadPdfBinary(
   docId: string,
   storagePath?: string,
 ): Promise<Blob | null> {
+  if (parseGdriveStoragePath(storagePath)) {
+    const blob = await downloadFromDrive(storagePath!)
+    if (blob) return blob
+  }
   if (parseAppwriteStoragePath(storagePath)) {
     const blob = await downloadPdfFromAppwrite(storagePath!)
     if (blob) return blob
@@ -214,6 +230,9 @@ export async function deletePdfFromCloud(
     } catch {
       await setDoc(mr, { deleted: true }, { merge: true })
     }
+  }
+  if (parseGdriveStoragePath(storagePath)) {
+    await deleteFromDrive(storagePath!).catch(() => undefined)
   }
   if (parseAppwriteStoragePath(storagePath)) {
     await deletePdfFromAppwrite(storagePath!).catch(() => undefined)

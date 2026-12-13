@@ -52,8 +52,9 @@ Then re-run the **Deploy ExamPulse to GitHub Pages** workflow (or push a change 
 - Logged out: data stays on-device only (`localStorage` + IndexedDB).
 - Sign in: merges then pushes:
   - **Progress + YouTube library / watch % / queues** → `users/{uid}.app`
-  - **PDF meta + ink/bookmarks/stickies** → `users/{uid}/pdfDocs/*` (Firestore); **PDF binaries** → Appwrite `player_photos` (same free-plan bucket as screenshots; Firebase Storage fallback for older docs)
-  - **Notes text + YouTube/PDF links** → `users/{uid}/notes/{noteId}`; **note screenshots** → Appwrite `player_photos`
+  - **PDF meta + ink/bookmarks/stickies** → `users/{uid}/pdfDocs/*` (Firestore); **PDF binaries** → Google Drive `ExamPulse/` folder (`drive.file`; Appwrite/Firebase fallback for older docs)
+  - **Notes text + YouTube/PDF links** → `users/{uid}/notes/{noteId}`; **note screenshots** → Google Drive `ExamPulse/` (legacy Appwrite paths still download)
+  - **YouTube library / watch % / queues** → `users/{uid}.app` (unchanged)
   - **Notebooks** → `users/{uid}/notebooks/{id}`
   - **Practice questions + attempts** → `users/{uid}/questions|attempts` + Storage `qbank/`
 - Prep Lab → **Sync all cloud data now** forces a full reconcile.

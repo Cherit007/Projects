@@ -1,5 +1,4 @@
 import {
-  GoogleAuthProvider,
   browserLocalPersistence,
   getRedirectResult,
   onAuthStateChanged,
@@ -9,6 +8,11 @@ import {
   signOut,
   type User,
 } from 'firebase/auth'
+import {
+  captureGoogleAccessToken,
+  clearGoogleAccessToken,
+  createGoogleProvider,
+} from '../lib/googleDriveAuth'
 import {
   createContext,
   useCallback,
@@ -135,12 +139,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Persist session across mobile Chrome process kills / tab discards
     void setPersistence(auth, browserLocalPersistence).catch(() => undefined)
 
-    // Surface redirect sign-in failures (mobile Chrome path)
-    void getRedirectResult(auth).catch((e) => {
-      const msg = e instanceof Error ? e.message : 'Sign-in failed'
-      console.warn('Google redirect sign-in failed', e)
-      setError(msg)
-    })
+    // Surface redirect sign-in result / failures (rare popup-blocked path)
+    void getRedirectResult(auth)
+      .then((result) => {
+        if (result) captureGoogleAccessToken(result)
+      })
+      .catch((e) => {
+        const msg = e instanceof Error ? e.message : 'Sign-in failed'
+        console.warn('Google redirect sign-in failed', e)
+        setError(msg)
+      })
 
     const unsub = onAuthStateChanged(auth, (next) => {
       void (async () => {
@@ -148,6 +156,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setError(null)
         if (!next) {
           setCloudUser(null)
+          clearGoogleAccessToken()
           setLoading(false)
           return
         }
@@ -224,12 +233,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSyncing(false)
       return
     }
-    const provider = new GoogleAuthProvider()
-    provider.setCustomParameters({ prompt: 'select_account' })
+    // drive.file so note screenshots + PDFs sync via the user's Google Drive
+    const provider = createGoogleProvider()
     try {
       // Popup on every device: mobile Chrome opens it as a tab and returns
       // the result via postMessage, which survives cross-site storage partitioning.
-      await signInWithPopup(auth, provider)
+      const result = await signInWithPopup(auth, provider)
+      captureGoogleAccessToken(result)
     } catch (e) {
       const code = (e as { code?: string })?.code ?? ''
       const msg = e instanceof Error ? e.message : 'Sign-in failed'
@@ -293,6 +303,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
     await signOut(auth)
+    clearGoogleAccessToken()
     setCloudUser(null)
   }, [])
 
