@@ -9,6 +9,10 @@ Personalized sync: each Google account gets its own favorites, syllabus ticks, m
 3. **Build → Authentication → Get started → Sign-in method → Google → Enable** → save.
 4. **Build → Firestore Database → Create database** → Production mode → pick a region (e.g. `asia-south1`).
 5. **Firestore → Rules** → paste contents of `firestore.rules` → **Publish**.
+   The file uses `match /{document=**}` under each user so **notes, pdfDocs,
+   notebooks, questions, attempts** all sync. If you only allow the parent
+   `users/{userId}` document, mobile shows “Missing or insufficient permissions”
+   on notes.
 6. **Project settings → Your apps → Web (`</>`)** → register app `ExamPulse`.
 7. Copy the `firebaseConfig` values.
 

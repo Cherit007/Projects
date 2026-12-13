@@ -18,6 +18,18 @@ export type CloudReconcileResult = {
   errors: string[]
 }
 
+function friendlyCloudError(label: string, e: unknown): string {
+  const code = (e as { code?: string })?.code ?? ''
+  const raw = e instanceof Error ? e.message : String(e)
+  if (
+    code === 'permission-denied' ||
+    /insufficient.?permissions|permission.?denied/i.test(raw)
+  ) {
+    return `${label}: permission denied — in Firebase Console → Firestore → Rules, paste exam-tracker/firestore.rules and Publish (subcollections like notes need their own allow rules)`
+  }
+  return `${label}: ${code ? `${code} — ` : ''}${raw}`
+}
+
 async function safe<T>(
   label: string,
   run: () => Promise<T>,
@@ -27,9 +39,8 @@ async function safe<T>(
   try {
     return await run()
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
     console.warn(`Cloud reconcile failed: ${label}`, e)
-    errors.push(`${label}: ${msg}`)
+    errors.push(friendlyCloudError(label, e))
     return fallback
   }
 }

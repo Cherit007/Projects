@@ -654,6 +654,22 @@ export function PrepLab() {
                   practice, mocks, and revision follow you across devices.
                 </p>
               )}
+              {authError &&
+                /permission|insufficient/i.test(authError) && (
+                  <p className="auth-error-block">
+                    Firestore is blocking notes/PDFs for this account. Open{' '}
+                    <a
+                      href="https://console.firebase.google.com/project/exampulse-62f1c/firestore/rules"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Firebase → Firestore → Rules
+                    </a>
+                    , paste the contents of <code>exam-tracker/firestore.rules</code>
+                    from the repo, and click <strong>Publish</strong>. Then tap
+                    Sync again.
+                  </p>
+                )}
               <div className="backup-actions">
                 {user ? (
                   <button type="button" className="ghost" onClick={() => void signOutUser()}>
