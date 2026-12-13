@@ -19,7 +19,8 @@ import {
   toAppwriteFileId,
 } from './appwriteNoteImages'
 
-const MAX_PDF_BYTES = 210 * 1024 * 1024
+/** Appwrite free plan hard-caps at 50MB per file. */
+const MAX_PDF_BYTES = 50 * 1000 * 1000
 
 function pdfBucketId(): string {
   const override = String(
@@ -66,7 +67,7 @@ export async function uploadPdfToAppwrite(
 
   const run = (async () => {
     if (blob.size > MAX_PDF_BYTES) {
-      throw new Error('PDF is larger than 210MB')
+      throw new Error('PDF is larger than 50MB (Appwrite free plan limit)')
     }
     if (await appwriteFileExists(bucketId, fileId)) {
       return rememberAppwritePath(bucketId, fileId)

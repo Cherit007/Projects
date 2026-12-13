@@ -110,7 +110,7 @@ jobs:
             -H "X-Appwrite-Project: $VITE_APPWRITE_PROJECT_ID" \
             -H "X-Appwrite-Key: $VITE_APPWRITE_API_KEY" \
             -H "Content-Type: application/json" \
-            -d '{"name":"player_photos","permissions":["read(\"any\")","write(\"any\")"],"fileSecurity":false,"enabled":true,"maximumFileSize":220200960,"allowedFileExtensions":["jpg","jpeg","png","webp","gif","pdf"],"compression":"none","encryption":false,"antivirus":false}' \
+            -d '{"name":"player_photos","permissions":["read(\"any\")","write(\"any\")"],"fileSecurity":false,"enabled":true,"maximumFileSize":50000000,"allowedFileExtensions":["jpg","jpeg","png","webp","gif","pdf"],"compression":"none","encryption":false,"antivirus":false}' \
             "$VITE_APPWRITE_ENDPOINT/storage/buckets/$VITE_APPWRITE_NOTE_BUCKET")
           echo "Shared bucket PUT HTTP $PUT"
           if [ "$PUT" = "200" ]; then

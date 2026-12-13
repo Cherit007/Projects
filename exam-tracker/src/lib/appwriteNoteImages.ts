@@ -24,7 +24,8 @@ const SHARED_EXTENSIONS = [
   'gif',
   'pdf',
 ]
-const SHARED_MAX_BYTES = 210 * 1024 * 1024
+/** Appwrite free plan max file size is 50MB (not 210MB). */
+const SHARED_MAX_BYTES = 50 * 1000 * 1000
 
 export type AppwriteImageRef = {
   bucketId: string
