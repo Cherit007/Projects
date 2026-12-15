@@ -1,6 +1,18 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Shared practice catalog (Gagan qbank). Seeded by Admin SDK script
+    // (`npm run seed:qbank`); signed-in clients may read only.
+    match /catalog/{catalogId} {
+      allow read: if request.auth != null;
+      allow write: if false;
+
+      match /{document=**} {
+        allow read: if request.auth != null;
+        allow write: if false;
+      }
+    }
+
     // Owner-only access to the user doc AND every subcollection
     // (notes, pdfDocs, notebooks, questions, attempts, meta, …).
     // Parent `match /users/{userId}` alone does NOT cover subcollections —

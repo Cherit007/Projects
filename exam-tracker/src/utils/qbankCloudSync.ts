@@ -161,13 +161,20 @@ export async function ensureQuestionImages(
   return out
 }
 
+function isSharedCatalogQuestion(q: BankQuestion): boolean {
+  return q.source === 'catalog' || q.source === 'seed'
+}
+
 export async function pushQuestionsToCloud(
   questions?: BankQuestion[],
 ): Promise<number> {
   const uid = getCloudUser()
   const db = getFirebaseDb()
   if (!uid || !db) return 0
-  const list = questions ?? (await listQuestions())
+  // Shared Gagan catalog lives under catalog/gaganQbank — never copy into user docs
+  const list = (questions ?? (await listQuestions())).filter(
+    (q) => !isSharedCatalogQuestion(q),
+  )
   let n = 0
   for (const q of list) {
     const imagePath = await uploadImage(uid, q.id, 'image', q.imageDataUrl)
@@ -356,6 +363,7 @@ export async function pushQuestionsNeedingCloud(
   }
   const local = await listQuestions()
   const need = local.filter((q) => {
+    if (isSharedCatalogQuestion(q)) return false
     const remoteAt = cloudUpdated.get(q.id)
     const needsImage =
       Boolean(q.imageDataUrl?.startsWith('data:')) ||
@@ -397,11 +405,26 @@ export async function reconcileQbankCloud(): Promise<{
   pulledA: number
   pushedQ: number
   pushedA: number
+  catalogAdded: number
 }> {
   const uid = getCloudUser()
   const db = getFirebaseDb()
   if (!uid || !db) {
-    return { pulledQ: 0, pulledA: 0, pushedQ: 0, pushedA: 0 }
+    return {
+      pulledQ: 0,
+      pulledA: 0,
+      pushedQ: 0,
+      pushedA: 0,
+      catalogAdded: 0,
+    }
+  }
+  const { pullCatalogQbank } = await import('./qbankCatalogSync')
+  let catalogAdded = 0
+  try {
+    const cat = await pullCatalogQbank()
+    catalogAdded = cat.added + cat.updated
+  } catch (e) {
+    console.warn('Catalog qbank pull failed', e)
   }
   const qSnap = await getDocs(collection(db, 'users', uid, 'questions'))
   const aSnap = await getDocs(collection(db, 'users', uid, 'attempts'))
@@ -409,5 +432,5 @@ export async function reconcileQbankCloud(): Promise<{
   const pulledA = await syncAttemptsFromCloud(aSnap)
   const pushedQ = await pushQuestionsNeedingCloud(qSnap)
   const pushedA = await pushAttemptsNeedingCloud(aSnap)
-  return { pulledQ, pulledA, pushedQ, pushedA }
+  return { pulledQ, pulledA, pushedQ, pushedA, catalogAdded }
 }
