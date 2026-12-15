@@ -1,14 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { TOPICS } from '../data/topics'
-import type { TopicArea } from '../data/types'
+import type { Topic, TopicArea } from '../data/types'
 import { useQuestionBank } from '../hooks/useQuestionBank'
 import {
   GAGAN_BATCH1_PACKS,
   GAGAN_BATCH1_TOPIC_IDS,
   GAGAN_COMPLETE_QUANT,
   GAGAN_SECTIONAL_QUANT,
-  GAGAN_TOPIC_TEST,
 } from '../data/gaganBatch1'
 import {
   GAGAN_BATCH2_PACKS,
@@ -21,12 +20,18 @@ import {
 } from '../data/percentageChampionPack'
 import {
   ANSWER_KEYS,
-  DEFAULT_PRACTICE_CONFIG,
   compressQuestionImage,
   formatClock,
   newId,
+  scoreAttempt,
   type AnswerKey,
 } from '../utils/questionBank'
+import {
+  buildQuestionStatusIndex,
+  countByMode,
+  filterQuestionsByMode,
+  type QuestionPoolMode,
+} from '../utils/practicePoolStats'
 
 const AREA_LABEL: Record<TopicArea, string> = {
   quant: 'Quant',
@@ -43,7 +48,21 @@ const AREA_LABEL: Record<TopicArea, string> = {
   interview: 'Interview',
 }
 
-type Tab = 'bank' | 'drill'
+const AREA_CHIPS: Array<TopicArea | 'all'> = [
+  'all',
+  'quant',
+  'english',
+  'reasoning',
+]
+
+const GAGAN_TOPIC_META = new Map<string, { batch: 1 | 2; label: string }>([
+  ...GAGAN_BATCH1_PACKS.map(
+    (p) => [p.topicId, { batch: 1 as const, label: p.label }] as const,
+  ),
+  ...GAGAN_BATCH2_PACKS.map(
+    (p) => [p.topicId, { batch: 2 as const, label: p.label }] as const,
+  ),
+])
 
 type DraftItem = {
   localId: string
@@ -52,6 +71,33 @@ type DraftItem = {
   prompt: string
   explanation: string
   solutionImageDataUrl?: string
+}
+
+type DrillPreset = 'topic' | 'sectional' | 'complete' | 'custom'
+
+const PRESETS: Record<
+  Exclude<DrillPreset, 'custom'>,
+  { q: number; mins: number; marksCorrect: number; marksWrong: number }
+> = {
+  // Match Practice bank launcher mock (SSC-friendly counts + classic +1/−0.25).
+  topic: {
+    q: 25,
+    mins: 20,
+    marksCorrect: 1,
+    marksWrong: 0.25,
+  },
+  sectional: {
+    q: 35,
+    mins: 25,
+    marksCorrect: GAGAN_SECTIONAL_QUANT.marksCorrect,
+    marksWrong: GAGAN_SECTIONAL_QUANT.marksWrong,
+  },
+  complete: {
+    q: GAGAN_COMPLETE_QUANT.questionCount,
+    mins: GAGAN_COMPLETE_QUANT.durationSec / 60,
+    marksCorrect: GAGAN_COMPLETE_QUANT.marksCorrect,
+    marksWrong: GAGAN_COMPLETE_QUANT.marksWrong,
+  },
 }
 
 export function PracticePage() {
@@ -69,28 +115,17 @@ export function PracticePage() {
     removeAttempt,
   } = useQuestionBank()
 
-  const [tab, setTab] = useState<Tab>('bank')
   const [topicId, setTopicId] = useState(TOPICS[0]?.id ?? '')
-
-  useEffect(() => {
-    const fromQuery = searchParams.get('topic')
-    if (!fromQuery) return
-    if (TOPICS.some((t) => t.id === fromQuery)) {
-      setTopicId(fromQuery)
-      setTab('drill')
-    }
-  }, [searchParams])
+  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
+    TOPICS[0]?.id ? [TOPICS[0].id] : [],
+  )
   const [areaFilter, setAreaFilter] = useState<TopicArea | 'all'>('all')
-  const [qCount, setQCount] = useState(DEFAULT_PRACTICE_CONFIG.questionCount)
-  const [mins, setMins] = useState(
-    Math.round(DEFAULT_PRACTICE_CONFIG.durationSec / 60),
-  )
-  const [marksCorrect, setMarksCorrect] = useState(
-    DEFAULT_PRACTICE_CONFIG.marksCorrect,
-  )
-  const [marksWrong, setMarksWrong] = useState(
-    DEFAULT_PRACTICE_CONFIG.marksWrong,
-  )
+  const [poolMode, setPoolMode] = useState<QuestionPoolMode>('all')
+  const [preset, setPreset] = useState<DrillPreset>('topic')
+  const [qCount, setQCount] = useState(PRESETS.topic.q)
+  const [mins, setMins] = useState(PRESETS.topic.mins)
+  const [marksCorrect, setMarksCorrect] = useState(PRESETS.topic.marksCorrect)
+  const [marksWrong, setMarksWrong] = useState(PRESETS.topic.marksWrong)
   const [shuffle, setShuffle] = useState(true)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
@@ -99,6 +134,119 @@ export function PracticePage() {
   const [ocrBusy, setOcrBusy] = useState(false)
   const [ocrLabel, setOcrLabel] = useState('')
   const [scanPreview, setScanPreview] = useState('')
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const scanQRef = useRef<HTMLInputElement>(null)
+  const scanSRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const fromQuery = searchParams.get('topic')
+    if (!fromQuery) return
+    if (TOPICS.some((t) => t.id === fromQuery)) {
+      setTopicId(fromQuery)
+      setSelectedIds([fromQuery])
+    }
+  }, [searchParams])
+
+  const statusIndex = useMemo(
+    () => buildQuestionStatusIndex(attempts, questions),
+    [attempts, questions],
+  )
+
+  const gaganMixTopicIds = useMemo(
+    () => [...GAGAN_BATCH1_TOPIC_IDS, ...GAGAN_BATCH2_TOPIC_IDS],
+    [],
+  )
+
+  const bankTopics = useMemo(() => {
+    const withQs = new Set(
+      [...countsByTopic.entries()].filter(([, n]) => n > 0).map(([id]) => id),
+    )
+    const prefer = new Set([...gaganMixTopicIds, ...withQs])
+    const list = TOPICS.filter((t) => prefer.has(t.id))
+    // If bank empty, still show Gagan topics so seed CTAs make sense
+    if (!list.length) {
+      return TOPICS.filter((t) => GAGAN_TOPIC_META.has(t.id))
+    }
+    return list
+  }, [countsByTopic, gaganMixTopicIds])
+
+  const topicsVisible = useMemo(
+    () =>
+      bankTopics.filter((t) => areaFilter === 'all' || t.area === areaFilter),
+    [bankTopics, areaFilter],
+  )
+
+  const selectedTopics = useMemo(
+    () => TOPICS.filter((t) => selectedIds.includes(t.id)),
+    [selectedIds],
+  )
+
+  const selectedPool = useMemo(
+    () => questions.filter((q) => selectedIds.includes(q.topicId)),
+    [questions, selectedIds],
+  )
+
+  const filteredPool = useMemo(
+    () => filterQuestionsByMode(selectedPool, poolMode, statusIndex),
+    [selectedPool, poolMode, statusIndex],
+  )
+
+  const modeCounts = useMemo(
+    () => countByMode(selectedPool, statusIndex),
+    [selectedPool, statusIndex],
+  )
+
+  const totalInBank = questions.length
+  const batch1Loaded = GAGAN_BATCH1_TOPIC_IDS.every(
+    (id) => (countsByTopic.get(id) ?? 0) > 0,
+  )
+  const available = filteredPool.length
+  const focusTopic =
+    selectedTopics.find((t) => t.id === topicId) ?? selectedTopics[0]
+  const ingestTopicId = topicId || selectedIds[0] || ''
+
+  const recentAttempts = useMemo(() => {
+    const set = new Set(selectedIds)
+    return attempts
+      .filter((a) => {
+        if (set.has(a.topicId)) return true
+        if (a.topicId.startsWith('multi:')) {
+          return a.topicId
+            .slice(6)
+            .split('+')
+            .some((id) => set.has(id))
+        }
+        return selectedIds.length === 0
+      })
+      .slice(0, 8)
+  }, [attempts, selectedIds])
+
+  const applyPreset = (kind: Exclude<DrillPreset, 'custom'>) => {
+    const p = PRESETS[kind]
+    setPreset(kind)
+    setQCount(p.q)
+    setMins(p.mins)
+    setMarksCorrect(p.marksCorrect)
+    setMarksWrong(p.marksWrong)
+  }
+
+  const toggleTopic = (id: string) => {
+    setSelectedIds((prev) => {
+      if (prev.includes(id)) {
+        const next = prev.filter((x) => x !== id)
+        if (topicId === id) setTopicId(next[0] ?? '')
+        return next
+      }
+      setTopicId(id)
+      return [...prev, id]
+    })
+  }
+
+  const selectAllVisible = () => {
+    const ids = topicsVisible.map((t) => t.id)
+    setSelectedIds(ids)
+    if (ids[0]) setTopicId(ids[0])
+  }
 
   const openExamWindow = (attemptId: string) => {
     const url = new URL(window.location.href)
@@ -108,28 +256,25 @@ export function PracticePage() {
       `exampulse_drill_${attemptId}`,
       'noopener,noreferrer,width=1280,height=860',
     )
-    if (!win) {
-      // Popup blocked — fall back to same tab
-      navigate(`/practice/exam/${attemptId}`)
-    }
+    if (!win) navigate(`/practice/exam/${attemptId}`)
   }
 
-  const topicsFiltered = useMemo(() => {
-    return TOPICS.filter((t) => areaFilter === 'all' || t.area === areaFilter)
-  }, [areaFilter])
+  const topicCardMeta = (t: Topic) => {
+    const g = GAGAN_TOPIC_META.get(t.id)
+    const parts = [AREA_LABEL[t.area]]
+    if (g) parts.push(`Batch ${g.batch}`, 'Keys + Solutions')
+    else if ((countsByTopic.get(t.id) ?? 0) > 0) parts.push('In bank')
+    return parts.join(' · ')
+  }
 
-  const topicQuestions = useMemo(
-    () => questions.filter((q) => q.topicId === topicId),
-    [questions, topicId],
-  )
+  const unusedPct = (topicIdLocal: string) => {
+    const qs = questions.filter((q) => q.topicId === topicIdLocal)
+    if (!qs.length) return 100
+    const unused = qs.filter((q) => !statusIndex.seen.has(q.id)).length
+    return Math.round((unused / qs.length) * 100)
+  }
 
-  const topicAttempts = useMemo(
-    () => attempts.filter((a) => a.topicId === topicId).slice(0, 12),
-    [attempts, topicId],
-  )
-
-  const selectedTopic = TOPICS.find((t) => t.id === topicId)
-  const available = countsByTopic.get(topicId) ?? 0
+  /* ── seed / OCR helpers (same behavior as before) ── */
 
   const onPickBulk = async (files: FileList | null) => {
     if (!files?.length) return
@@ -153,8 +298,9 @@ export function PracticePage() {
         return
       }
       setDrafts((prev) => [...prev, ...next])
+      setToolsOpen(true)
       setMsg(
-        `${next.length} photo${next.length === 1 ? '' : 's'} ready — set each answer, then save all to the bank.`,
+        `${next.length} photo${next.length === 1 ? '' : 's'} ready — set each answer, then save all.`,
       )
     } catch {
       setMsg('Could not read one or more photos — try again.')
@@ -184,8 +330,8 @@ export function PracticePage() {
       setMsg('Insert question photos first.')
       return
     }
-    if (!topicId) {
-      setMsg('Pick a topic for this batch.')
+    if (!ingestTopicId) {
+      setMsg('Select a topic for this batch.')
       return
     }
     setBusy(true)
@@ -193,7 +339,7 @@ export function PracticePage() {
     try {
       const created = await addQuestions(
         drafts.map((d) => ({
-          topicId,
+          topicId: ingestTopicId,
           imageDataUrl: d.imageDataUrl,
           answerKey: d.answerKey,
           prompt: d.prompt,
@@ -202,8 +348,13 @@ export function PracticePage() {
         })),
       )
       setDrafts([])
+      setSelectedIds((prev) =>
+        prev.includes(ingestTopicId) ? prev : [...prev, ingestTopicId],
+      )
       setMsg(
-        `Saved ${created.length} question${created.length === 1 ? '' : 's'} to ${selectedTopic?.title ?? 'topic'}. Take drills anytime from the Drill tab.`,
+        `Saved ${created.length} question${created.length === 1 ? '' : 's'} to ${
+          TOPICS.find((t) => t.id === ingestTopicId)?.title ?? 'topic'
+        }.`,
       )
     } catch (e) {
       setMsg(e instanceof Error ? e.message : 'Save failed')
@@ -220,14 +371,15 @@ export function PracticePage() {
       setMsg('Pick question screenshot(s) first.')
       return
     }
-    if (!topicId) {
-      setMsg('Pick a topic for this batch.')
+    if (!ingestTopicId) {
+      setMsg('Select a topic for OCR import.')
       return
     }
     setOcrBusy(true)
     setOcrLabel('Starting OCR…')
     setMsg('')
     setScanPreview('')
+    setToolsOpen(true)
     try {
       const { importMcqsFromScreenshots } = await import(
         '../utils/screenshotImport'
@@ -235,9 +387,8 @@ export function PracticePage() {
       const { items, preview } = await importMcqsFromScreenshots({
         questionFiles: Array.from(qFiles),
         solutionFiles: sFiles ? Array.from(sFiles) : [],
-        // Prefer Percentage key map for OCR on this shared topic (P&L uses seed button).
         answerKeyByNumber:
-          topicId === PERCENTAGE_PACK_TOPIC_ID
+          ingestTopicId === PERCENTAGE_PACK_TOPIC_ID
             ? PERCENTAGE_ANSWER_KEY
             : undefined,
         onProgress: setOcrLabel,
@@ -245,13 +396,13 @@ export function PracticePage() {
       setScanPreview(preview)
       if (!items.length) {
         setMsg(
-          'No English MCQs found in those screenshots. Try clearer crops of the English column only.',
+          'No English MCQs found. Try clearer crops of the English column only.',
         )
         return
       }
       const created = await addQuestions(
         items.map((it) => ({
-          topicId,
+          topicId: ingestTopicId,
           imageDataUrl: it.imageDataUrl,
           answerKey: it.answerKey,
           stem: it.stem,
@@ -262,10 +413,13 @@ export function PracticePage() {
           prompt: `Q${it.number}`,
         })),
       )
+      setSelectedIds((prev) =>
+        prev.includes(ingestTopicId) ? prev : [...prev, ingestTopicId],
+      )
       setMsg(
         `Scanned & saved ${created.length} English question${
           created.length === 1 ? '' : 's'
-        } to ${selectedTopic?.title ?? 'topic'} (answers mapped from key when found; solutions optional).`,
+        }.`,
       )
     } catch (e) {
       setMsg(e instanceof Error ? e.message : 'Screenshot scan failed')
@@ -294,14 +448,15 @@ export function PracticePage() {
         q.topicId === opts.topicId &&
         (q.prompt?.startsWith(opts.promptPrefix) ||
           q.prompt?.includes(opts.packId) ||
-          // older P&L pack id before Discount append
           q.prompt?.includes('pl-champion-ssc-1-63')),
     )
     const existingNums = new Set(
       already
         .map((q) => {
           const m = q.prompt?.match(
-            new RegExp(`${opts.promptPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+)`),
+            new RegExp(
+              `${opts.promptPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+)`,
+            ),
           )
           return m ? Number(m[1]) : NaN
         })
@@ -310,15 +465,21 @@ export function PracticePage() {
     const toAdd = opts.items.filter((it) => !existingNums.has(it.number))
     if (!toAdd.length) {
       setMsg(
-        `${opts.label} already loaded (${already.length} questions). Delete them first to reload.`,
+        `${opts.label} already loaded (${already.length} questions).`,
       )
       setTopicId(opts.topicId)
+      setSelectedIds((prev) =>
+        prev.includes(opts.topicId) ? prev : [...prev, opts.topicId],
+      )
       return
     }
     setBusy(true)
     setMsg('')
     try {
       setTopicId(opts.topicId)
+      setSelectedIds((prev) =>
+        prev.includes(opts.topicId) ? prev : [...prev, opts.topicId],
+      )
       const created = await addQuestions(
         toAdd.map((it) => ({
           topicId: opts.topicId,
@@ -333,15 +494,10 @@ export function PracticePage() {
           }`,
         })),
       )
-      setTab('drill')
       setMsg(
         `Loaded ${created.length} ${opts.label} question${
           created.length === 1 ? '' : 's'
-        } with answer keys + solutions into the bank${
-          already.length
-            ? ` · ${already.length} were already present`
-            : ''
-        }. Sync when signed in to push to Firebase.`,
+        }${already.length ? ` · ${already.length} already present` : ''}. Sync when signed in.`,
       )
       setQCount(Math.min(25, created.length + already.length))
     } catch (e) {
@@ -353,11 +509,9 @@ export function PracticePage() {
     }
   }
 
-  const gaganMixTopicIds = [...GAGAN_BATCH1_TOPIC_IDS, ...GAGAN_BATCH2_TOPIC_IDS]
-
   const loadGaganBatch = async (
     packs: typeof GAGAN_BATCH1_PACKS,
-    opts: { label: string; firstTopicId: string; successDetail: string },
+    opts: { label: string; topicIds: string[]; successDetail: string },
   ) => {
     setBusy(true)
     setMsg('')
@@ -400,12 +554,12 @@ export function PracticePage() {
         )
         total += created.length
       }
-      setTopicId(opts.firstTopicId || topicId)
-      setTab('drill')
+      setSelectedIds(opts.topicIds)
+      setTopicId(opts.topicIds[0] ?? topicId)
       setMsg(
         total
-          ? `${opts.label} loaded: ${total} new questions across ${opts.successDetail}. Sign in + Sync to store in Firebase.`
-          : `${opts.label} already fully loaded for these topics.`,
+          ? `${opts.label} loaded: ${total} new questions across ${opts.successDetail}. Sign in + Sync for Firebase.`
+          : `${opts.label} already fully loaded.`,
       )
     } catch (e) {
       setMsg(e instanceof Error ? e.message : `Could not load ${opts.label}`)
@@ -414,67 +568,36 @@ export function PracticePage() {
     }
   }
 
-  const onLoadGaganBatch1 = () =>
-    void loadGaganBatch(GAGAN_BATCH1_PACKS, {
-      label: 'Batch 1',
-      firstTopicId: GAGAN_BATCH1_TOPIC_IDS[0] ?? topicId,
-      successDetail:
-        'Number System, Simplification, LCM & HCF, Percentage, Profit & Loss',
-    })
-
-  const onLoadGaganBatch2 = () =>
-    void loadGaganBatch(GAGAN_BATCH2_PACKS, {
-      label: 'Batch 2',
-      firstTopicId: GAGAN_BATCH2_TOPIC_IDS[0] ?? topicId,
-      successDetail:
-        'Discount → Speed (10 topics: SI, CI, Ratio, Mixture, Partnership, Average, Time & Work, Pipe, Speed)',
-    })
-
-  const onStartPreset = async (
-    kind: 'topic' | 'sectional' | 'complete',
-  ) => {
-    setBusy(true)
-    setMsg('')
-    try {
-      if (kind === 'topic') {
-        const attempt = await startAttempt(topicId, { ...GAGAN_TOPIC_TEST })
-        openExamWindow(attempt.id)
-        return
-      }
-      const attempt = await startAttempt(
-        gaganMixTopicIds[0] ?? topicId,
-        kind === 'sectional' ? { ...GAGAN_SECTIONAL_QUANT } : { ...GAGAN_COMPLETE_QUANT },
-        {
-          topicIds: gaganMixTopicIds,
-          title:
-            kind === 'sectional'
-              ? 'Quant sectional · Gagan mix'
-              : 'Quant complete · Gagan mix',
-        },
-      )
-      openExamWindow(attempt.id)
-    } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Could not start test')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const onStart = async () => {
+    if (!selectedIds.length) {
+      setMsg('Select at least one topic.')
+      return
+    }
     if (available <= 0) {
-      setMsg('This topic bank is empty — insert questions in the Bank tab first.')
-      setTab('bank')
+      setMsg(
+        poolMode === 'all'
+          ? 'No questions in the selected topics yet — load a batch or scan OCR.'
+          : `No ${poolMode} questions in this pool — try All or another filter.`,
+      )
       return
     }
     setBusy(true)
     setMsg('')
     try {
-      const attempt = await startAttempt(topicId, {
+      const title =
+        selectedTopics.length === 1
+          ? selectedTopics[0]!.title
+          : `Mixed · ${selectedTopics.length} topics`
+      const attempt = await startAttempt(selectedIds[0]!, {
         questionCount: qCount,
         durationSec: Math.max(1, mins) * 60,
         marksCorrect,
         marksWrong,
         shuffle,
+      }, {
+        topicIds: selectedIds,
+        title,
+        poolQuestionIds: filteredPool.map((q) => q.id),
       })
       openExamWindow(attempt.id)
     } catch (e) {
@@ -486,420 +609,354 @@ export function PracticePage() {
 
   if (!ready) {
     return (
-      <div className="practice-page">
-        <p className="lede">Loading question bank…</p>
+      <div className="pb-page">
+        <p className="pb-lede">Loading question bank…</p>
       </div>
     )
   }
 
   return (
-    <div className="practice-page">
-      <header className="section-head yt-page-head">
-        <div>
-          <h1>Practice bank</h1>
-          <p className="lede">
-            Build a topic bank from photos or English screenshots (OCR maps
-            questions + answer keys). Drills open in a separate exam window.
+    <div className="pb-page">
+      <header className="pb-header">
+        <div className="pb-header-copy">
+          <div className="pb-title-row">
+            <h1>Practice bank</h1>
+            <span className="pb-pill">{totalInBank} Qs in bank</span>
+            {batch1Loaded ? (
+              <span className="pb-pill muted">Batch 1 synced</span>
+            ) : null}
+          </div>
+          <p className="pb-lede">
+            Select one or more topics, filter by unused or missed questions, and
+            launch a timed drill—or import new screenshots via OCR.
           </p>
+        </div>
+        <div className="pb-header-actions">
+          <button
+            type="button"
+            className="pb-btn ghost"
+            disabled={busy || ocrBusy}
+            onClick={() => {
+              setToolsOpen(true)
+              scanQRef.current?.click()
+            }}
+          >
+            <span className="material-symbols-outlined" aria-hidden>
+              document_scanner
+            </span>
+            Scan OCR
+          </button>
+          <button
+            type="button"
+            className="pb-btn soft"
+            disabled={busy || ocrBusy}
+            onClick={() =>
+              void loadGaganBatch(GAGAN_BATCH1_PACKS, {
+                label: 'Batch 1',
+                topicIds: GAGAN_BATCH1_TOPIC_IDS,
+                successDetail:
+                  'Number System, Simplification, LCM & HCF, Percentage, Profit & Loss',
+              })
+            }
+          >
+            <span className="material-symbols-outlined" aria-hidden>
+              download
+            </span>
+            Batch 1 (5 topics)
+          </button>
+          <button
+            type="button"
+            className="pb-btn soft"
+            disabled={busy || ocrBusy}
+            onClick={() =>
+              void loadGaganBatch(GAGAN_BATCH2_PACKS, {
+                label: 'Batch 2',
+                topicIds: GAGAN_BATCH2_TOPIC_IDS,
+                successDetail: 'Discount → Speed (10 topics)',
+              })
+            }
+          >
+            <span className="material-symbols-outlined" aria-hidden>
+              download
+            </span>
+            Batch 2 (10)
+          </button>
         </div>
       </header>
 
-      <div className="yt-mode-toggle practice-tabs" role="tablist" aria-label="Practice mode">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'bank'}
-          className={tab === 'bank' ? 'active' : ''}
-          onClick={() => setTab('bank')}
+      {(error || msg) && (
+        <div
+          className={`pb-banner${error && !msg ? ' error' : ''}`}
+          role="status"
         >
-          Build bank
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'drill'}
-          className={tab === 'drill' ? 'active' : ''}
-          onClick={() => setTab('drill')}
-        >
-          Take drill
-        </button>
-      </div>
-
-      {error && <p className="practice-banner error">{error}</p>}
-      {msg && <p className="practice-banner">{msg}</p>}
-
-      <section className="practice-setup cardish" aria-label="Topic">
-        <div className="practice-setup-grid">
-          <label>
-            Area
-            <select
-              value={areaFilter}
-              onChange={(e) =>
-                setAreaFilter(e.target.value as TopicArea | 'all')
-              }
-            >
-              <option value="all">All areas</option>
-              {(Object.keys(AREA_LABEL) as TopicArea[]).map((a) => (
-                <option key={a} value={a}>
-                  {AREA_LABEL[a]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="practice-topic-pick">
-            Topic
-            <select
-              value={topicId}
-              onChange={(e) => setTopicId(e.target.value)}
-            >
-              {topicsFiltered.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {AREA_LABEL[t.area]} · {t.title} (
-                  {countsByTopic.get(t.id) ?? 0})
-                </option>
-              ))}
-            </select>
-          </label>
+          {msg || error}
         </div>
-        <p className="practice-topic-summary">
-          <strong>{selectedTopic?.title ?? 'Topic'}</strong> · {available}{' '}
-          question{available === 1 ? '' : 's'} already in bank
-          {drafts.length > 0 ? ` · ${drafts.length} waiting to save` : ''}
-        </p>
-      </section>
+      )}
 
-      {tab === 'bank' ? (
-        <>
-          <section className="practice-composer cardish" aria-label="Seed packs">
-            <h2>Gagan Practice King · Batches</h2>
-            <p className="lede">
-              Chapter packs into their own topics with answer keys + solutions.
-              Sign in and Sync to push the bank to Firebase (same path as other
-              qbank data). Loaders skip numbers already present for that topic.
-            </p>
-            <div className="practice-seed-actions">
+      <div className="pb-layout">
+        <section className="pb-panel pb-topics" aria-label="Topic filters">
+          <div className="pb-mode-row" role="tablist" aria-label="Question mode">
+            {(
+              [
+                ['all', 'All'],
+                ['unused', 'Unused'],
+                ['incorrect', 'Incorrect'],
+                ['marked', 'Marked'],
+              ] as const
+            ).map(([mode, label]) => (
               <button
+                key={mode}
                 type="button"
-                className="btn primary"
-                disabled={busy || ocrBusy}
-                onClick={onLoadGaganBatch1}
+                role="tab"
+                aria-selected={poolMode === mode}
+                className={`pb-chip${poolMode === mode ? ' active' : ''}`}
+                onClick={() => setPoolMode(mode)}
               >
-                {busy ? 'Loading…' : 'Load Batch 1 (5 topics)'}
+                {label} ({modeCounts[mode]})
               </button>
-              <button
-                type="button"
-                className="btn primary"
-                disabled={busy || ocrBusy}
-                onClick={onLoadGaganBatch2}
-              >
-                {busy ? 'Loading…' : 'Load Batch 2 (10 topics)'}
-              </button>
-            </div>
-            <p className="lede" style={{ marginTop: '0.75rem' }}>
-              Batch 1
-            </p>
-            <div className="practice-seed-actions">
-              {GAGAN_BATCH1_PACKS.map((pack) => (
+            ))}
+          </div>
+
+          <div className="pb-area-row">
+            <div className="pb-area-chips">
+              {AREA_CHIPS.map((area) => (
                 <button
-                  key={pack.packId}
+                  key={area}
                   type="button"
-                  className="btn ghost-btn"
-                  disabled={busy || ocrBusy}
-                  onClick={() =>
-                    void loadSeedPack({
-                      packId: pack.packId,
-                      topicId: pack.topicId,
-                      promptPrefix: pack.promptPrefix,
-                      items: pack.items,
-                      label: pack.label,
-                    })
-                  }
+                  className={`pb-chip soft${areaFilter === area ? ' active' : ''}`}
+                  onClick={() => setAreaFilter(area)}
                 >
-                  {pack.label} ({pack.items.length})
+                  {area === 'all' ? 'All areas' : AREA_LABEL[area]}
                 </button>
               ))}
             </div>
-            <p className="lede" style={{ marginTop: '0.75rem' }}>
-              Batch 2
-            </p>
-            <div className="practice-seed-actions">
-              {GAGAN_BATCH2_PACKS.map((pack) => (
-                <button
-                  key={pack.packId}
-                  type="button"
-                  className="btn ghost-btn"
-                  disabled={busy || ocrBusy}
-                  onClick={() =>
-                    void loadSeedPack({
-                      packId: pack.packId,
-                      topicId: pack.topicId,
-                      promptPrefix: pack.promptPrefix,
-                      items: pack.items,
-                      label: pack.label,
-                    })
-                  }
-                >
-                  {pack.label} ({pack.items.length})
-                </button>
-              ))}
-            </div>
-          </section>
+            <button
+              type="button"
+              className="pb-link"
+              onClick={selectAllVisible}
+            >
+              Select all ({topicsVisible.length})
+            </button>
+          </div>
 
-          <section className="practice-composer cardish" aria-label="Scan screenshots">
-            <h2>Scan screenshots (English OCR)</h2>
-            <p className="lede">
-              Upload question screenshots. Answer-key / solution screenshots are
-              optional — for Percentage topic we also apply the built-in Q1–53
-              key map. English only; stems + options go to the bank.
-            </p>
-            <form
-              className="practice-scan-form"
-              onSubmit={(e) => {
-                e.preventDefault()
-                const fd = new FormData(e.currentTarget)
-                const qs = fd.getAll('qshots') as File[]
-                const ss = fd.getAll('sshots') as File[]
-                const qList = qs.filter((f) => f && f.size)
-                const sList = ss.filter((f) => f && f.size)
-                const qDt = new DataTransfer()
-                qList.forEach((f) => qDt.items.add(f))
-                const sDt = new DataTransfer()
-                sList.forEach((f) => sDt.items.add(f))
-                void onScanScreenshots(
-                  qDt.files.length ? qDt.files : null,
-                  sDt.files.length ? sDt.files : null,
-                )
+          <div className="pb-topic-grid">
+            {topicsVisible.map((t) => {
+              const count = countsByTopic.get(t.id) ?? 0
+              const selected = selectedIds.includes(t.id)
+              const unused = unusedPct(t.id)
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`pb-topic-card${selected ? ' selected' : ''}`}
+                  aria-pressed={selected}
+                  onClick={() => toggleTopic(t.id)}
+                >
+                  <span className="pb-topic-check" aria-hidden>
+                    {selected ? (
+                      <span className="material-symbols-outlined filled">
+                        check_box
+                      </span>
+                    ) : (
+                      <span className="material-symbols-outlined">
+                        check_box_outline_blank
+                      </span>
+                    )}
+                  </span>
+                  <span className="pb-topic-body">
+                    <span className="pb-topic-top">
+                      <strong>{t.title}</strong>
+                      <em>{count} Qs</em>
+                    </span>
+                    <span className="pb-topic-meta">{topicCardMeta(t)}</span>
+                    <span className="pb-topic-unused">{unused}% unused</span>
+                  </span>
+                </button>
+              )
+            })}
+
+            <button
+              type="button"
+              className="pb-topic-card dashed"
+              onClick={() => {
+                setToolsOpen(true)
+                scanQRef.current?.click()
               }}
             >
-              <label className="practice-file practice-file-bulk">
-                Question screenshots
-                <input
-                  name="qshots"
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  disabled={ocrBusy}
-                />
-              </label>
-              <label className="practice-file practice-file-bulk">
-                Answer key screenshot (optional — solutions not required)
-                <input
-                  name="sshots"
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  disabled={ocrBusy}
-                />
-              </label>
+              <span className="material-symbols-outlined" aria-hidden>
+                document_scanner
+              </span>
+              <span>Scan new screenshots (OCR)</span>
+            </button>
+          </div>
+        </section>
+
+        <aside className="pb-side">
+          <section className="pb-panel pb-launcher" aria-label="Timed drill">
+            <div className="pb-launcher-head">
+              <div>
+                <p className="pb-kicker">Timed drill launcher</p>
+                <h2>
+                  {focusTopic?.title ??
+                    (selectedIds.length
+                      ? `${selectedIds.length} topics`
+                      : 'Pick topics')}
+                </h2>
+              </div>
+              <span className="pb-pill soft">{available} Qs available</span>
+            </div>
+
+            <div className="pb-preset-row">
               <button
-                type="submit"
-                className="btn primary"
-                disabled={ocrBusy || !topicId}
+                type="button"
+                className={`pb-chip soft${preset === 'topic' ? ' active' : ''}`}
+                onClick={() => applyPreset('topic')}
               >
-                {ocrBusy ? ocrLabel || 'Scanning…' : 'Scan & save to bank'}
+                Topic test · {PRESETS.topic.q}Q
               </button>
-            </form>
-            {scanPreview ? (
-              <details className="practice-scan-preview">
-                <summary>OCR text preview</summary>
-                <pre>{scanPreview}</pre>
-              </details>
-            ) : null}
+              <button
+                type="button"
+                className={`pb-chip soft${preset === 'sectional' ? ' active' : ''}`}
+                onClick={() => applyPreset('sectional')}
+              >
+                Sectional · {PRESETS.sectional.q}Q
+              </button>
+              <button
+                type="button"
+                className={`pb-chip soft${preset === 'complete' ? ' active' : ''}`}
+                onClick={() => applyPreset('complete')}
+              >
+                Complete · {PRESETS.complete.q}Q
+              </button>
+            </div>
+
+            <div className="pb-config-grid">
+              <label>
+                Questions
+                <input
+                  type="number"
+                  min={1}
+                  max={Math.max(1, available || 100)}
+                  value={qCount}
+                  onChange={(e) => {
+                    setPreset('custom')
+                    setQCount(Number(e.target.value) || 1)
+                  }}
+                />
+              </label>
+              <label>
+                Minutes
+                <input
+                  type="number"
+                  min={1}
+                  value={mins}
+                  onChange={(e) => {
+                    setPreset('custom')
+                    setMins(Number(e.target.value) || 1)
+                  }}
+                />
+              </label>
+              <label>
+                + marks
+                <input
+                  type="number"
+                  step={0.25}
+                  value={marksCorrect}
+                  onChange={(e) => {
+                    setPreset('custom')
+                    setMarksCorrect(Number(e.target.value) || 0)
+                  }}
+                />
+              </label>
+              <label>
+                − marks
+                <input
+                  type="number"
+                  step={0.25}
+                  value={marksWrong}
+                  onChange={(e) => {
+                    setPreset('custom')
+                    setMarksWrong(Number(e.target.value) || 0)
+                  }}
+                />
+              </label>
+            </div>
+
+            <div className="pb-launcher-foot">
+              <label className="pb-check">
+                <input
+                  type="checkbox"
+                  checked={shuffle}
+                  onChange={(e) => setShuffle(e.target.checked)}
+                />
+                Shuffle questions
+              </label>
+              <span className="pb-summary">
+                {Math.min(qCount, available)} of {available} ·{' '}
+                {formatClock(mins * 60, 'sec')}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              className="pb-btn primary wide"
+              disabled={busy || available === 0 || !selectedIds.length}
+              onClick={() => void onStart()}
+            >
+              <span className="material-symbols-outlined" aria-hidden>
+                timer
+              </span>
+              Start timed drill
+            </button>
           </section>
 
-          <section className="practice-composer cardish" aria-label="Insert questions">
-            <h2>Or insert photos manually</h2>
-            <p className="lede">
-              Pick many photos at once for this topic. Set the correct option
-              for each, then save the whole batch.
-            </p>
-            <label className="practice-file practice-file-bulk">
-              Choose question photos
-              <input
-                type="file"
-                accept="image/*"
-                multiple
-                disabled={uploading || busy}
-                onChange={(e) => {
-                  void onPickBulk(e.target.files)
-                  e.target.value = ''
-                }}
-              />
-            </label>
-
-            {drafts.length > 0 && (
-              <>
-                <ul className="practice-draft-list">
-                  {drafts.map((d, i) => (
-                    <li key={d.localId} className="practice-draft-card">
-                      <div className="practice-draft-thumb">
-                        <img src={d.imageDataUrl} alt={`Draft ${i + 1}`} />
-                        <span>#{i + 1}</span>
-                      </div>
-                      <div className="practice-draft-fields">
-                        <label>
-                          Correct answer
-                          <select
-                            value={d.answerKey}
-                            onChange={(e) =>
-                              updateDraft(d.localId, {
-                                answerKey: e.target.value as AnswerKey,
-                              })
-                            }
-                          >
-                            {ANSWER_KEYS.map((k) => (
-                              <option key={k} value={k}>
-                                Option {k}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label>
-                          Note (optional)
-                          <input
-                            type="text"
-                            value={d.prompt}
-                            maxLength={160}
-                            placeholder="e.g. mock 3 · Q12"
-                            onChange={(e) =>
-                              updateDraft(d.localId, { prompt: e.target.value })
-                            }
-                          />
-                        </label>
-                        <label>
-                          Explanation (optional)
-                          <input
-                            type="text"
-                            value={d.explanation}
-                            maxLength={400}
-                            placeholder="Short reason / key point"
-                            onChange={(e) =>
-                              updateDraft(d.localId, {
-                                explanation: e.target.value,
-                              })
-                            }
-                          />
-                        </label>
-                        <label className="practice-file">
-                          Solution photo (optional)
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={(e) => {
-                              void onPickSolution(
-                                d.localId,
-                                e.target.files?.[0] ?? null,
-                              )
-                              e.target.value = ''
-                            }}
-                          />
-                        </label>
-                        {d.solutionImageDataUrl && (
-                          <p className="practice-q-meta">Solution photo attached</p>
-                        )}
-                        <button
-                          type="button"
-                          className="ghost"
-                          onClick={() =>
-                            setDrafts((prev) =>
-                              prev.filter((x) => x.localId !== d.localId),
-                            )
-                          }
-                        >
-                          Remove from batch
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-                <div className="practice-composer-actions">
-                  <button
-                    type="button"
-                    className="btn primary"
-                    disabled={busy || uploading}
-                    onClick={() => void onSaveAll()}
-                  >
-                    {busy
-                      ? 'Saving…'
-                      : `Save all ${drafts.length} to ${selectedTopic?.title ?? 'bank'}`}
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost"
-                    disabled={busy}
-                    onClick={() => setDrafts([])}
-                  >
-                    Clear batch
-                  </button>
-                </div>
-              </>
-            )}
-          </section>
-
-          <section className="practice-bank" aria-label="Questions in topic">
-            <header className="section-head">
-              <h2>
-                Saved bank · {topicQuestions.length} question
-                {topicQuestions.length === 1 ? '' : 's'}
-              </h2>
-            </header>
-            {topicQuestions.length === 0 ? (
-              <p className="lede">
-                Empty for this topic. Insert a batch of photos above.
-              </p>
+          <section className="pb-panel pb-recent" aria-label="Recent drills">
+            <div className="pb-recent-head">
+              <h3>Recent drills</h3>
+              <span className="pb-pill muted tiny">Firebase synced</span>
+            </div>
+            {recentAttempts.length === 0 ? (
+              <div className="pb-empty">
+                <span className="material-symbols-outlined" aria-hidden>
+                  history
+                </span>
+                <p>
+                  No attempts for this pool yet. Launch a timed drill to track
+                  accuracy, speed, and weak subtopics.
+                </p>
+              </div>
             ) : (
-              <ul className="practice-q-list">
-                {topicQuestions.map((q, i) => {
-                  const hasPhoto =
-                    Boolean(q.imageDataUrl) &&
-                    !q.imageDataUrl.startsWith('data:image/gif')
+              <ul className="pb-attempt-list">
+                {recentAttempts.map((a) => {
+                  const qs = questions.filter((q) =>
+                    a.questionIds.includes(q.id),
+                  )
+                  const score =
+                    a.status === 'submitted' ? scoreAttempt(a, qs) : null
                   return (
-                    <li key={q.id} className="practice-q-card">
-                      {hasPhoto ? (
+                    <li key={a.id}>
+                      <div>
+                        <strong>{a.topicTitle}</strong>
+                        <span>
+                          {a.status === 'submitted' && score
+                            ? `${score.marks}/${score.maxMarks} · ${score.accuracy}%`
+                            : 'In progress'}
+                        </span>
+                      </div>
+                      <div className="pb-attempt-actions">
                         <button
                           type="button"
-                          className="practice-q-thumb"
+                          className="pb-link"
                           onClick={() =>
-                            window.open(
-                              q.imageDataUrl,
-                              '_blank',
-                              'noopener,noreferrer',
-                            )
+                            navigate(`/practice/exam/${a.id}`)
                           }
                         >
-                          <img src={q.imageDataUrl} alt="" />
-                          <span>#{i + 1}</span>
+                          Open
                         </button>
-                      ) : (
-                        <div className="practice-q-thumb practice-q-thumb-text">
-                          <span>#{i + 1}</span>
-                          <em>{q.stem?.slice(0, 48) || 'Text'}</em>
-                        </div>
-                      )}
-                      <div>
-                        <p>
-                          Answer <strong>{q.answerKey}</strong>
-                          {q.prompt ? ` · ${q.prompt}` : ''}
-                        </p>
-                        {q.stem ? (
-                          <p className="practice-q-stem-preview">
-                            {q.stem.slice(0, 140)}
-                            {q.stem.length > 140 ? '…' : ''}
-                          </p>
-                        ) : null}
-                        <p className="practice-q-meta">
-                          Added {new Date(q.createdAt).toLocaleString()}
-                        </p>
                         <button
                           type="button"
-                          className="ghost"
-                          onClick={() => {
-                            if (
-                              confirm('Delete this question from the bank?')
-                            ) {
-                              void removeQuestion(q.id)
-                            }
-                          }}
+                          className="pb-link danger"
+                          onClick={() => void removeAttempt(a.id)}
                         >
                           Delete
                         </button>
@@ -910,173 +967,196 @@ export function PracticePage() {
               </ul>
             )}
           </section>
-        </>
-      ) : (
-        <>
-          <section className="practice-setup cardish" aria-label="Drill config">
-            <h2>Start from bank</h2>
-            <p className="lede">
-              Uses questions already saved for this topic. No uploading during
-              the exam.
-            </p>
-            <div className="practice-config-row">
-              <label>
-                Questions
-                <input
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={qCount}
-                  onChange={(e) => setQCount(Number(e.target.value) || 1)}
-                />
-              </label>
-              <label>
-                Minutes
-                <input
-                  type="number"
-                  min={1}
-                  max={300}
-                  value={mins}
-                  onChange={(e) => setMins(Number(e.target.value) || 1)}
-                />
-              </label>
-              <label>
-                + marks
-                <input
-                  type="number"
-                  min={0}
-                  step={0.25}
-                  value={marksCorrect}
-                  onChange={(e) => setMarksCorrect(Number(e.target.value) || 0)}
-                />
-              </label>
-              <label>
-                − marks
-                <input
-                  type="number"
-                  min={0}
-                  step={0.25}
-                  value={marksWrong}
-                  onChange={(e) => setMarksWrong(Number(e.target.value) || 0)}
-                />
-              </label>
-              <label className="practice-check">
-                <input
-                  type="checkbox"
-                  checked={shuffle}
-                  onChange={(e) => setShuffle(e.target.checked)}
-                />
-                Shuffle
-              </label>
-            </div>
+        </aside>
+      </div>
 
-            <div className="practice-seed-actions" style={{ marginBottom: '0.75rem' }}>
-              <button
-                type="button"
-                className="btn ghost-btn"
-                disabled={busy || available === 0}
-                onClick={() => void onStartPreset('topic')}
-                title="15 Q · 20 min · +2/−0.5 · current topic"
-              >
-                Topic test
-              </button>
-              <button
-                type="button"
-                className="btn ghost-btn"
-                disabled={busy}
-                onClick={() => void onStartPreset('sectional')}
-                title="25 Q · 25 min · Gagan Batch 1+2 mix"
-              >
-                Quant sectional
-              </button>
-              <button
-                type="button"
-                className="btn ghost-btn"
-                disabled={busy}
-                onClick={() => void onStartPreset('complete')}
-                title="50 Q · 50 min · Gagan Batch 1+2 pool"
-              >
-                Quant complete
-              </button>
-            </div>
+      {/* Hidden OCR inputs */}
+      <input
+        ref={scanQRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="sr-only"
+        onChange={(e) => {
+          const q = e.target.files
+          const s = scanSRef.current?.files ?? null
+          void onScanScreenshots(q, s)
+          e.target.value = ''
+        }}
+      />
+      <input
+        ref={scanSRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="sr-only"
+      />
 
-            <div className="practice-start-row">
-              <p>
-                Will use {Math.min(qCount, available)} of {available} ·{' '}
-                {formatClock(mins * 60, 'sec')}
-              </p>
-              <button
-                type="button"
-                className="btn primary"
-                disabled={busy || available === 0}
-                onClick={() => void onStart()}
-              >
-                Start timed drill
-              </button>
-            </div>
-            {available === 0 && (
-              <p className="practice-banner" style={{ marginTop: '0.85rem' }}>
-                Bank is empty for this topic.{' '}
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => setTab('bank')}
-                >
-                  Go insert questions
-                </button>
-              </p>
-            )}
-          </section>
+      {toolsOpen ? (
+        <section className="pb-panel pb-tools" aria-label="Import tools">
+          <div className="pb-tools-head">
+            <h3>Import &amp; seed tools</h3>
+            <button
+              type="button"
+              className="pb-link"
+              onClick={() => setToolsOpen(false)}
+            >
+              Hide
+            </button>
+          </div>
+          <p className="pb-lede">
+            Active ingest topic:{' '}
+            <strong>
+              {TOPICS.find((t) => t.id === ingestTopicId)?.title ?? 'none'}
+            </strong>
+            . Pick a topic card first for OCR / photo save.
+          </p>
+          {ocrBusy ? <p className="pb-lede">{ocrLabel}</p> : null}
+          {scanPreview ? (
+            <pre className="pb-scan-preview">{scanPreview.slice(0, 4000)}</pre>
+          ) : null}
 
-          <section className="practice-history" aria-label="Recent attempts">
-            <header className="section-head">
-              <h2>Recent drills</h2>
-            </header>
-            {topicAttempts.length === 0 ? (
-              <p className="lede">No attempts for this topic yet.</p>
-            ) : (
-              <ul className="practice-attempt-list">
-                {topicAttempts.map((a) => (
-                  <li key={a.id}>
+          <div className="pb-tools-grid">
+            <label className="pb-file">
+              Solution screenshots (optional)
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={(e) => {
+                  /* kept for next OCR run via scanSRef sync */
+                  if (scanSRef.current && e.target.files) {
+                    const dt = new DataTransfer()
+                    Array.from(e.target.files).forEach((f) => dt.items.add(f))
+                    scanSRef.current.files = dt.files
+                  }
+                }}
+              />
+            </label>
+            <label className="pb-file">
+              Photo batch
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                disabled={uploading}
+                onChange={(e) => void onPickBulk(e.target.files)}
+              />
+            </label>
+          </div>
+
+          {drafts.length > 0 ? (
+            <>
+              <ul className="pb-draft-list">
+                {drafts.map((d, i) => (
+                  <li key={d.localId} className="pb-draft-card">
+                    <img src={d.imageDataUrl} alt="" />
                     <div>
-                      <strong>
-                        {a.config.questionCount} Q ·{' '}
-                        {formatClock(a.config.durationSec, 'sec')}
-                      </strong>
-                      <span>
-                        {a.status === 'submitted' ? 'Submitted' : 'In progress'}{' '}
-                        ·{' '}
-                        {new Date(
-                          a.submittedAt ?? a.startedAt,
-                        ).toLocaleString()}
-                      </span>
-                    </div>
-                    <div className="practice-attempt-actions">
-                      <button
-                        type="button"
-                        className="btn primary"
-                        onClick={() => openExamWindow(a.id)}
-                      >
-                        {a.status === 'submitted' ? 'Review' : 'Resume'}
-                      </button>
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() => {
-                          if (confirm('Delete this attempt?')) {
-                            void removeAttempt(a.id)
+                      <strong>Q{i + 1}</strong>
+                      <label>
+                        Answer
+                        <select
+                          value={d.answerKey}
+                          onChange={(e) =>
+                            updateDraft(d.localId, {
+                              answerKey: e.target.value as AnswerKey,
+                            })
                           }
-                        }}
-                      >
-                        Delete
-                      </button>
+                        >
+                          {ANSWER_KEYS.map((k) => (
+                            <option key={k} value={k}>
+                              {k}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Note
+                        <input
+                          value={d.prompt}
+                          onChange={(e) =>
+                            updateDraft(d.localId, { prompt: e.target.value })
+                          }
+                        />
+                      </label>
+                      <label>
+                        Solution photo
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) =>
+                            void onPickSolution(
+                              d.localId,
+                              e.target.files?.[0] ?? null,
+                            )
+                          }
+                        />
+                      </label>
                     </div>
                   </li>
                 ))}
               </ul>
-            )}
-          </section>
-        </>
+              <button
+                type="button"
+                className="pb-btn primary"
+                disabled={busy}
+                onClick={() => void onSaveAll()}
+              >
+                Save {drafts.length} to bank
+              </button>
+            </>
+          ) : null}
+
+          <div className="pb-seed-row">
+            {[...GAGAN_BATCH1_PACKS, ...GAGAN_BATCH2_PACKS].map((pack) => (
+              <button
+                key={pack.packId}
+                type="button"
+                className="pb-btn ghost"
+                disabled={busy || ocrBusy}
+                onClick={() =>
+                  void loadSeedPack({
+                    packId: pack.packId,
+                    topicId: pack.topicId,
+                    promptPrefix: pack.promptPrefix,
+                    items: pack.items,
+                    label: pack.label,
+                  })
+                }
+              >
+                {pack.label} ({pack.items.length})
+              </button>
+            ))}
+          </div>
+
+          {selectedPool.length > 0 && selectedIds.length === 1 ? (
+            <ul className="pb-q-list">
+              {selectedPool.slice(0, 40).map((q, i) => (
+                <li key={q.id}>
+                  <span>
+                    {i + 1}. {q.stem?.slice(0, 80) || q.prompt || q.id} ·{' '}
+                    <strong>{q.answerKey}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="pb-link danger"
+                    onClick={() => void removeQuestion(q.id)}
+                  >
+                    Delete
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : (
+        <button
+          type="button"
+          className="pb-link pb-tools-toggle"
+          onClick={() => setToolsOpen(true)}
+        >
+          Show import &amp; seed tools
+        </button>
       )}
     </div>
   )

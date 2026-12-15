@@ -141,7 +141,12 @@ export function useQuestionBank() {
     async (
       topicId: string,
       configPartial?: Partial<PracticeConfig>,
-      opts?: { topicIds?: string[]; title?: string },
+      opts?: {
+        topicIds?: string[]
+        title?: string
+        /** When set, only these bank question ids are eligible for the drill. */
+        poolQuestionIds?: string[]
+      },
     ) => {
       const config: PracticeConfig = {
         ...DEFAULT_PRACTICE_CONFIG,
@@ -149,7 +154,11 @@ export function useQuestionBank() {
       }
       const ids = opts?.topicIds?.length ? opts.topicIds : [topicId]
       const idSet = new Set(ids)
-      const pool = questions.filter((q) => idSet.has(q.topicId))
+      let pool = questions.filter((q) => idSet.has(q.topicId))
+      if (opts?.poolQuestionIds?.length) {
+        const allow = new Set(opts.poolQuestionIds)
+        pool = pool.filter((q) => allow.has(q.id))
+      }
       if (!pool.length) throw new Error('No questions in this topic yet')
       const picked = pickQuestions(pool, config.questionCount, config.shuffle)
       if (!picked.length) throw new Error('Could not pick questions')
