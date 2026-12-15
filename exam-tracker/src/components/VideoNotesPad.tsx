@@ -319,6 +319,11 @@ export function VideoNotesPad({
   const [dragBlockId, setDragBlockId] = useState<string | null>(null)
   /** Insert index while dragging (0 = before first block) */
   const [dropIndex, setDropIndex] = useState<number | null>(null)
+  /** Sync mirrors — dragover runs before React re-renders state from dragstart */
+  const dragBlockIdRef = useRef<string | null>(null)
+  const dropIndexRef = useRef<number | null>(null)
+  const blocksRef = useRef(blocks)
+  blocksRef.current = blocks
   const [snipOpen, setSnipOpen] = useState(false)
   const [snipFrame, setSnipFrame] = useState<CaptureFrame | null>(null)
   const [snipStarting, setSnipStarting] = useState(false)
@@ -1161,6 +1166,8 @@ export function VideoNotesPad({
 
   const clearBlockDrag = () => {
     dragDepth.current = 0
+    dragBlockIdRef.current = null
+    dropIndexRef.current = null
     setDropActive(false)
     setDragBlockId(null)
     setDropIndex(null)
@@ -1177,22 +1184,58 @@ export function VideoNotesPad({
     flash('Moved')
   }
 
+  const getPadScroller = () =>
+    (canvasRef.current?.querySelector('.an-pad-canvas') as HTMLElement | null) ||
+    null
+
+  /** Keep long notes reachable while dragging a card/shot. */
+  const autoScrollPadWhileDragging = (clientY: number) => {
+    const scroller = getPadScroller()
+    if (!scroller) return
+    const r = scroller.getBoundingClientRect()
+    const edge = 56
+    const step = 28
+    if (clientY < r.top + edge) scroller.scrollTop -= step
+    else if (clientY > r.bottom - edge) scroller.scrollTop += step
+  }
+
+  const setDropIndexBoth = (idx: number | null) => {
+    dropIndexRef.current = idx
+    setDropIndex(idx)
+  }
+
   const updateDropIndexFromPoint = (clientY: number) => {
     const paper = paperRef.current
     if (!paper) return
+    // Prefer visible slots (skip collapsed gapless placeholders)
+    const slots = Array.from(
+      paper.querySelectorAll<HTMLElement>('.an-pad-block-slot'),
+    )
+    const list = blocksRef.current
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i]!
+      const r = slot.getBoundingClientRect()
+      if (r.height < 2) continue
+      if (clientY < r.top + r.height / 2) {
+        setDropIndexBoth(i)
+        return
+      }
+    }
+    // Fallback: visible data-block nodes (text / media)
     const nodes = Array.from(
-      paper.querySelectorAll<HTMLElement>('[data-block-id]'),
+      paper.querySelectorAll<HTMLElement>('[data-block-id]:not([hidden])'),
     )
     for (let i = 0; i < nodes.length; i++) {
       const id = nodes[i]!.getAttribute('data-block-id')
       const r = nodes[i]!.getBoundingClientRect()
+      if (r.height < 2) continue
       if (clientY < r.top + r.height / 2) {
-        const bi = blocks.findIndex((b) => b.id === id)
-        setDropIndex(bi >= 0 ? bi : i)
+        const bi = list.findIndex((b) => b.id === id)
+        setDropIndexBoth(bi >= 0 ? bi : i)
         return
       }
     }
-    setDropIndex(blocks.length)
+    setDropIndexBoth(list.length)
   }
 
   const beginBlockDrag = (
@@ -1217,22 +1260,40 @@ export function VideoNotesPad({
       e.preventDefault()
       return
     }
-    e.dataTransfer.setData(NOTE_BLOCK_DRAG_MIME, blockId)
-    e.dataTransfer.effectAllowed = 'move'
+    // text/plain first — Safari/WebKit often ignore custom MIME-only drags
     try {
-      e.dataTransfer.setData('text/plain', blockId)
+      e.dataTransfer.setData('text/plain', `exampulse-block:${blockId}`)
     } catch {
       /* ignore */
     }
+    try {
+      e.dataTransfer.setData(NOTE_BLOCK_DRAG_MIME, blockId)
+    } catch {
+      /* ignore */
+    }
+    e.dataTransfer.effectAllowed = 'move'
+    dragBlockIdRef.current = blockId
+    dropIndexRef.current = null
     setDragBlockId(blockId)
     setDropActive(true)
   }
 
-  const dragHasImages = (dt: DataTransfer | null) => {
+  const isBlockReorderDrag = (dt: DataTransfer | null) => {
+    // Prefer the sync ref — custom MIME is often missing from dragover.types
+    // on WebKit until drop, and React state lags the first dragover frames.
+    if (dragBlockIdRef.current) return true
     if (!dt) return false
     const types = Array.from(dt.types || [])
-    if (types.includes(NOTE_BLOCK_DRAG_MIME)) return true
-    if (types.includes(NOTE_IMAGE_DRAG_MIME)) return true
+    return (
+      types.includes(NOTE_BLOCK_DRAG_MIME) ||
+      types.includes(NOTE_IMAGE_DRAG_MIME)
+    )
+  }
+
+  const dragHasImages = (dt: DataTransfer | null) => {
+    if (!dt) return false
+    if (isBlockReorderDrag(dt)) return true
+    const types = Array.from(dt.types || [])
     if (types.includes('Files')) {
       // During dragover, files list may be empty — still allow
       return true
@@ -1242,45 +1303,63 @@ export function VideoNotesPad({
 
   const onDragEnter = (e: ReactDragEvent) => {
     if (effectiveReader) return
-    if (!dragBlockId && !dragHasImages(e.dataTransfer)) return
+    if (!dragHasImages(e.dataTransfer)) return
     e.preventDefault()
-    dragDepth.current += 1
+    const related = e.relatedTarget as Node | null
+    // Only bump depth when entering the pad from outside (ignore child↔child)
+    if (!related || !(e.currentTarget as Node).contains(related)) {
+      dragDepth.current += 1
+    }
     setDropActive(true)
   }
 
   const onDragOver = (e: ReactDragEvent) => {
     if (effectiveReader) return
-    if (!dragBlockId && !dragHasImages(e.dataTransfer)) return
+    if (!dragHasImages(e.dataTransfer)) return
+    // Required for drop to fire — must run even before React state catches up
     e.preventDefault()
-    const types = Array.from(e.dataTransfer.types || [])
-    const moving =
-      Boolean(dragBlockId) || types.includes(NOTE_BLOCK_DRAG_MIME)
+    e.stopPropagation()
+    const moving = isBlockReorderDrag(e.dataTransfer)
     e.dataTransfer.dropEffect = moving ? 'move' : 'copy'
-    if (moving || dragBlockId) updateDropIndexFromPoint(e.clientY)
+    if (moving) {
+      autoScrollPadWhileDragging(e.clientY)
+      updateDropIndexFromPoint(e.clientY)
+    }
   }
 
-  const onDragLeave = (_e: ReactDragEvent) => {
+  const onDragLeave = (e: ReactDragEvent) => {
     if (effectiveReader) return
+    // Ignore leave events that stay inside the pad (child ↔ child)
+    const related = e.relatedTarget as Node | null
+    if (related && (e.currentTarget as Node).contains(related)) return
     dragDepth.current = Math.max(0, dragDepth.current - 1)
     if (dragDepth.current === 0) {
       setDropActive(false)
-      if (!dragBlockId) setDropIndex(null)
+      if (!dragBlockIdRef.current) setDropIndexBoth(null)
     }
   }
 
   const onDrop = (e: ReactDragEvent) => {
     if (effectiveReader) return
+    const rawPlain = e.dataTransfer.getData('text/plain') || ''
+    const fromPlain = rawPlain.startsWith('exampulse-block:')
+      ? rawPlain.slice('exampulse-block:'.length)
+      : ''
     const moveId =
       e.dataTransfer.getData(NOTE_BLOCK_DRAG_MIME) ||
       e.dataTransfer.getData(NOTE_IMAGE_DRAG_MIME) ||
-      dragBlockId ||
+      fromPlain ||
+      dragBlockIdRef.current ||
       ''
-    if (!moveId && !dragHasImages(e.dataTransfer)) return
+    const knownBlock =
+      Boolean(moveId) &&
+      blocksRef.current.some((b) => b.id === moveId && b.type !== 'text')
+    if (!knownBlock && !dragHasImages(e.dataTransfer)) return
     e.preventDefault()
     e.stopPropagation()
-    const insertAt = dropIndex
+    const insertAt = dropIndexRef.current ?? dropIndex
     clearBlockDrag()
-    if (moveId) {
+    if (knownBlock) {
       if (insertAt == null) return
       relocateMediaBlock(moveId, insertAt)
       return
