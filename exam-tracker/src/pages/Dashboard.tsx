@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CglPackPanel } from '../components/CglPackPanel'
 import { CglPreferenceRank } from '../components/CglPreferenceRank'
+import { ContinueStudying } from '../components/ContinueStudying'
 import { DailyCheckIn } from '../components/DailyCheckIn'
 import { DeadlinesStrip } from '../components/DeadlinesStrip'
 import { ExamCard } from '../components/ExamCard'
@@ -155,6 +156,7 @@ export function Dashboard() {
       </section>
 
       <section className="dash-primary" aria-label="Today">
+        <ContinueStudying />
         <DailyCheckIn />
         <TodayPlan compact />
       </section>

@@ -349,6 +349,25 @@ export function saveNotesContinue(entry: NotesContinue): void {
   } catch {
     /* ignore */
   }
+  try {
+    // Lazy import avoids circular deps with continueStudying helpers.
+    void import('./continueStudying').then(({ touchContinueStudying }) => {
+      const title = entry.noteTitle || entry.folderTitle || 'Note'
+      const href = entry.noteId
+        ? `/notes?note=${encodeURIComponent(entry.noteId)}`
+        : '/notes'
+      touchContinueStudying({
+        kind: 'note',
+        id: entry.noteId || entry.videoId,
+        title,
+        href,
+        detail: entry.folderTitle || 'Note',
+        at: entry.updatedAt,
+      })
+    })
+  } catch {
+    /* ignore */
+  }
 }
 
 export function loadNotesContinue(): NotesContinue | null {
