@@ -14,18 +14,18 @@ const C = 'C' as const
 const D = 'D' as const
 
 export const GAGAN_PIPE_CISTERN_ANSWER_KEY: Record<number, AnswerKey> = {
-  1: 'C',
-  2: 'B',
-  3: 'D',
-  4: 'C',
-  5: 'C',
-  6: 'D',
-  7: 'A',
-  8: 'A',
-  9: 'B',
-  10: 'B',
-  11: 'D',
-  12: 'B',
+  1: C,
+  2: B,
+  3: D,
+  4: C,
+  5: C,
+  6: D,
+  7: A,
+  8: A,
+  9: B,
+  10: B,
+  11: D,
+  12: B,
 }
 
 export const GAGAN_PIPE_CISTERN_PACK: GaganPackItem[] = [

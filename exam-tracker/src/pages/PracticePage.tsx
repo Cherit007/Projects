@@ -11,6 +11,10 @@ import {
   GAGAN_TOPIC_TEST,
 } from '../data/gaganBatch1'
 import {
+  GAGAN_BATCH2_PACKS,
+  GAGAN_BATCH2_TOPIC_IDS,
+} from '../data/gaganBatch2'
+import {
   PERCENTAGE_ANSWER_KEY,
   PERCENTAGE_PACK_TOPIC_ID,
   STEM_ONLY_IMAGE,
@@ -349,12 +353,17 @@ export function PracticePage() {
     }
   }
 
-  const onLoadGaganBatch1 = async () => {
+  const gaganMixTopicIds = [...GAGAN_BATCH1_TOPIC_IDS, ...GAGAN_BATCH2_TOPIC_IDS]
+
+  const loadGaganBatch = async (
+    packs: typeof GAGAN_BATCH1_PACKS,
+    opts: { label: string; firstTopicId: string; successDetail: string },
+  ) => {
     setBusy(true)
     setMsg('')
     try {
       let total = 0
-      for (const pack of GAGAN_BATCH1_PACKS) {
+      for (const pack of packs) {
         const already = questions.filter(
           (q) =>
             q.topicId === pack.topicId &&
@@ -391,19 +400,35 @@ export function PracticePage() {
         )
         total += created.length
       }
-      setTopicId(GAGAN_BATCH1_TOPIC_IDS[0] ?? topicId)
+      setTopicId(opts.firstTopicId || topicId)
       setTab('drill')
       setMsg(
         total
-          ? `Batch 1 loaded: ${total} new questions across Number System, Simplification, LCM & HCF, Percentage, Profit & Loss. Sign in + Sync to store in Firebase.`
-          : 'Batch 1 already fully loaded for these topics.',
+          ? `${opts.label} loaded: ${total} new questions across ${opts.successDetail}. Sign in + Sync to store in Firebase.`
+          : `${opts.label} already fully loaded for these topics.`,
       )
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Could not load Gagan Batch 1')
+      setMsg(e instanceof Error ? e.message : `Could not load ${opts.label}`)
     } finally {
       setBusy(false)
     }
   }
+
+  const onLoadGaganBatch1 = () =>
+    void loadGaganBatch(GAGAN_BATCH1_PACKS, {
+      label: 'Batch 1',
+      firstTopicId: GAGAN_BATCH1_TOPIC_IDS[0] ?? topicId,
+      successDetail:
+        'Number System, Simplification, LCM & HCF, Percentage, Profit & Loss',
+    })
+
+  const onLoadGaganBatch2 = () =>
+    void loadGaganBatch(GAGAN_BATCH2_PACKS, {
+      label: 'Batch 2',
+      firstTopicId: GAGAN_BATCH2_TOPIC_IDS[0] ?? topicId,
+      successDetail:
+        'Discount → Speed (10 topics: SI, CI, Ratio, Mixture, Partnership, Average, Time & Work, Pipe, Speed)',
+    })
 
   const onStartPreset = async (
     kind: 'topic' | 'sectional' | 'complete',
@@ -417,14 +442,14 @@ export function PracticePage() {
         return
       }
       const attempt = await startAttempt(
-        GAGAN_BATCH1_TOPIC_IDS[0] ?? topicId,
+        gaganMixTopicIds[0] ?? topicId,
         kind === 'sectional' ? { ...GAGAN_SECTIONAL_QUANT } : { ...GAGAN_COMPLETE_QUANT },
         {
-          topicIds: GAGAN_BATCH1_TOPIC_IDS,
+          topicIds: gaganMixTopicIds,
           title:
             kind === 'sectional'
-              ? 'Quant sectional · Batch 1'
-              : 'Quant complete · Batch 1',
+              ? 'Quant sectional · Gagan mix'
+              : 'Quant complete · Gagan mix',
         },
       )
       openExamWindow(attempt.id)
@@ -546,23 +571,59 @@ export function PracticePage() {
       {tab === 'bank' ? (
         <>
           <section className="practice-composer cardish" aria-label="Seed packs">
-            <h2>Gagan Practice King · Batch 1</h2>
+            <h2>Gagan Practice King · Batches</h2>
             <p className="lede">
-              First 5 chapters into their own topics: Number System,
-              Simplification, LCM &amp; HCF, Percentage, Profit &amp; Loss —
-              with answer keys + solutions. Sign in and Sync to push the bank to
-              Firebase (same path as other qbank data).
+              Chapter packs into their own topics with answer keys + solutions.
+              Sign in and Sync to push the bank to Firebase (same path as other
+              qbank data). Loaders skip numbers already present for that topic.
             </p>
             <div className="practice-seed-actions">
               <button
                 type="button"
                 className="btn primary"
                 disabled={busy || ocrBusy}
-                onClick={() => void onLoadGaganBatch1()}
+                onClick={onLoadGaganBatch1}
               >
                 {busy ? 'Loading…' : 'Load Batch 1 (5 topics)'}
               </button>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={busy || ocrBusy}
+                onClick={onLoadGaganBatch2}
+              >
+                {busy ? 'Loading…' : 'Load Batch 2 (10 topics)'}
+              </button>
+            </div>
+            <p className="lede" style={{ marginTop: '0.75rem' }}>
+              Batch 1
+            </p>
+            <div className="practice-seed-actions">
               {GAGAN_BATCH1_PACKS.map((pack) => (
+                <button
+                  key={pack.packId}
+                  type="button"
+                  className="btn ghost-btn"
+                  disabled={busy || ocrBusy}
+                  onClick={() =>
+                    void loadSeedPack({
+                      packId: pack.packId,
+                      topicId: pack.topicId,
+                      promptPrefix: pack.promptPrefix,
+                      items: pack.items,
+                      label: pack.label,
+                    })
+                  }
+                >
+                  {pack.label} ({pack.items.length})
+                </button>
+              ))}
+            </div>
+            <p className="lede" style={{ marginTop: '0.75rem' }}>
+              Batch 2
+            </p>
+            <div className="practice-seed-actions">
+              {GAGAN_BATCH2_PACKS.map((pack) => (
                 <button
                   key={pack.packId}
                   type="button"
@@ -924,7 +985,7 @@ export function PracticePage() {
                 className="btn ghost-btn"
                 disabled={busy}
                 onClick={() => void onStartPreset('sectional')}
-                title="25 Q · 25 min · Batch 1 Quant mix"
+                title="25 Q · 25 min · Gagan Batch 1+2 mix"
               >
                 Quant sectional
               </button>
@@ -933,7 +994,7 @@ export function PracticePage() {
                 className="btn ghost-btn"
                 disabled={busy}
                 onClick={() => void onStartPreset('complete')}
-                title="50 Q · 50 min · Batch 1 Quant pool"
+                title="50 Q · 50 min · Gagan Batch 1+2 pool"
               >
                 Quant complete
               </button>
