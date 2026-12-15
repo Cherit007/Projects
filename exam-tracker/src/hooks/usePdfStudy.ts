@@ -117,9 +117,9 @@ export function usePdfStudy(
       ) {
         throw new Error('Please choose a PDF file')
       }
-      if (file.size > 200 * 1024 * 1024) {
+      if (file.size > 500 * 1024 * 1024) {
         throw new Error(
-          'PDF is larger than 200MB — compress it or split chapters',
+          'PDF is larger than 500MB — compress it or split chapters',
         )
       }
       await requestPersistentStorage()
