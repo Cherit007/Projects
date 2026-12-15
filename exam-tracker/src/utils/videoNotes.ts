@@ -238,15 +238,30 @@ export function emptyDraftBlocks(): VideoNoteBlock[] {
   return [emptyTextBlock()]
 }
 
+/** Drop the old blank-note seed (`# Untitled` + blank lines) that left tall gaps. */
+export function stripLegacyUntitledSeed(
+  blocks: VideoNoteBlock[],
+): VideoNoteBlock[] {
+  if (!blocks.length) return blocks
+  const first = blocks[0]
+  if (first?.type !== 'text') return blocks
+  const t = first.text.replace(/\r\n/g, '\n').trim()
+  if (t !== '# Untitled' && t !== 'Untitled') return blocks
+  return [{ ...first, text: '', html: undefined }, ...blocks.slice(1)]
+}
+
 /** Resolve blocks for display/edit; migrates legacy body + trailing images. */
 export function noteBlocks(note: VideoNoteEntry): VideoNoteBlock[] {
-  if (note.blocks && note.blocks.length > 0) return note.blocks
+  if (note.blocks && note.blocks.length > 0) {
+    return stripLegacyUntitledSeed(note.blocks)
+  }
   const out: VideoNoteBlock[] = []
   if (note.body.trim()) out.push(emptyTextBlock(note.body))
   for (const image of note.images) {
     out.push(imageBlock(image))
   }
-  return out.length ? out : emptyDraftBlocks()
+  const resolved = out.length ? out : emptyDraftBlocks()
+  return stripLegacyUntitledSeed(resolved)
 }
 
 export function blocksToBody(blocks: VideoNoteBlock[]): string {
@@ -336,7 +351,10 @@ export function compactNoteBlocks(blocks: VideoNoteBlock[]): VideoNoteBlock[] {
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i]!
     const next = blocks[i + 1]
+    // Keep the leading title shell even when blank; only drop mid-note
+    // empty gaps that sit immediately above a shot/Q&A card.
     if (
+      i > 0 &&
       isBlankTextBlock(b) &&
       (next?.type === 'image' || next?.type === 'qa')
     ) {
@@ -387,6 +405,8 @@ export function moveMediaBlockToIndex(
   let idx = insertIndex
   if (from < insertIndex) idx -= 1
   idx = Math.max(0, Math.min(without.length, idx))
+  // Keep the leading title text block above media (avoids a big empty title gap mid-note)
+  if (without[0]?.type === 'text') idx = Math.max(1, idx)
   if (idx === from) return blocks
   return compactNoteBlocks([
     ...without.slice(0, idx),
@@ -468,10 +488,12 @@ export function insertImageAfterText(
     after = textBlock.text.slice(at).replace(/^\s+/, '')
   }
   const under = emptyTextBlock(after)
-  // Skip empty head — an empty contentEditable above the shot is a tall gap
+  // Keep leading title shell; skip other empty heads (tall gap above shots)
   const head: VideoNoteBlock | null = before.trim()
     ? { ...textBlock, text: before }
-    : null
+    : idx === 0
+      ? { ...textBlock, text: '', html: undefined }
+      : null
 
   const next = compactNoteBlocks([
     ...blocks.slice(0, idx),
@@ -550,9 +572,12 @@ export function insertQaAfterText(
     after = textBlock.text.slice(at).replace(/^\s+/, '')
   }
   const under = emptyTextBlock(after)
+  // Keep a leading title shell even when the caret split has no "before" text
   const head: VideoNoteBlock | null = before.trim()
     ? { ...textBlock, text: before }
-    : null
+    : idx === 0
+      ? { ...textBlock, text: '', html: undefined }
+      : null
 
   const next = compactNoteBlocks([
     ...blocks.slice(0, idx),

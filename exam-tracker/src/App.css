@@ -9592,21 +9592,30 @@ html.yt-split-watching .topbar-inner {
   min-height: 0;
 }
 
-/* Empty “notes under screenshot” rows: thin until focused */
+/* Empty “notes under screenshot” rows: nearly invisible until focused */
 .an-pad-block-slot--slim .an-pad-edit-wrap {
   margin: 0;
   gap: 0;
 }
 
 .an-pad-block-slot--slim .an-rich-editor.is-empty:not(.title) {
-  min-height: 0.2rem;
-  padding-block: 0;
-  opacity: 0.4;
+  min-height: 0 !important;
+  height: 0.55rem;
+  max-height: 0.55rem;
+  padding: 0 !important;
+  margin: 0;
+  opacity: 0;
+  overflow: hidden;
 }
 
+.an-pad-block-slot--slim:hover .an-rich-editor.is-empty:not(.title),
 .an-pad-block-slot--slim:focus-within .an-rich-editor.is-empty:not(.title) {
-  min-height: 1.6rem;
+  height: auto;
+  max-height: none;
+  min-height: 1.45rem !important;
+  padding-block: 0.15rem !important;
   opacity: 1;
+  overflow: visible;
 }
 
 .an-pad-block-slot--gapless + .an-pad-block-slot .an-pad-shot,
@@ -10321,11 +10330,13 @@ html.yt-split-watching .topbar-inner {
   box-shadow:
     0 1px 1px rgba(30, 30, 40, 0.03),
     0 10px 28px rgba(30, 30, 40, 0.07);
-  padding: 1.35rem 1.2rem 2.25rem;
-  min-height: calc(100% - 0.25rem);
+  padding: 1rem 1.15rem 1.35rem;
+  /* Grow with content only — filling the pane left a tall empty white band */
+  min-height: 0;
+  height: auto;
   display: flex;
   flex-direction: column;
-  gap: 0.05rem;
+  gap: 0;
 }
 
 .an-pad-text {
@@ -10339,10 +10350,14 @@ html.yt-split-watching .topbar-inner {
   line-height: 1.55;
   color: var(--an-ink);
   outline: none;
-  min-height: 3rem;
+  min-height: 0;
   padding: 0.2rem 0;
   overflow: hidden;
   letter-spacing: -0.011em;
+}
+
+textarea.an-pad-text {
+  min-height: 3rem;
 }
 
 /* WYSIWYG contentEditable — same type as textarea, no raw ** / # */
@@ -10354,7 +10369,14 @@ html.yt-split-watching .topbar-inner {
 
 /* Placeholder-only fields: keep short so empty slots aren't tall gaps */
 .an-rich-editor.is-empty:not(.title) {
-  min-height: 1.6rem;
+  min-height: 1.25rem;
+  padding-block: 0.1rem;
+}
+
+.an-pad-edit-wrap:has(.an-rich-editor.is-empty:not(.title)) {
+  margin-top: 0;
+  margin-bottom: 0.1rem;
+  gap: 0;
 }
 
 .an-rich-editor.is-empty:before {
@@ -10568,7 +10590,7 @@ html.yt-split-watching .topbar-inner {
 
 .an-pad-shot {
   position: relative;
-  margin: 0.2rem 0 0.1rem;
+  margin: 0.1rem 0 0.05rem;
   border-radius: 6px;
   overflow: hidden;
   border: 1.5px solid rgba(28, 28, 30, 0.55);
@@ -12099,8 +12121,8 @@ html.yt-split-watching .topbar-inner {
 .an-pad-edit-wrap {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
-  margin: 0.1rem 0 0.35rem;
+  gap: 0.15rem;
+  margin: 0.05rem 0 0.15rem;
 }
 
 .an-pad-live-preview {
@@ -17317,7 +17339,7 @@ html.np-mode-read .ns-paper-stage .an-pad-canvas-wrap {
 /* ── Note Q&A cards (reveal answer) ─────────────────────────── */
 .an-pad-qa-wrap {
   position: relative;
-  margin: 0.2rem 0 0.35rem;
+  margin: 0.1rem 0 0.15rem;
   padding-left: 0.15rem;
 }
 

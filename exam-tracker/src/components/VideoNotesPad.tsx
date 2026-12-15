@@ -3028,11 +3028,14 @@ export function VideoNotesPad({
 
                 if (b.type === 'text') {
                   const next = blocks[bi + 1]
+                  const isTitle = b.id === firstTextId
                   const gapBeforeMedia =
+                    !isTitle &&
                     isBlankTextBlock(b) &&
                     next &&
                     (next.type === 'image' || next.type === 'qa')
                   // Collapse blank editors that only create white space above shots/cards
+                  // (never collapse the leading title shell)
                   if (gapBeforeMedia) {
                     return (
                       <div
@@ -3044,8 +3047,7 @@ export function VideoNotesPad({
                       </div>
                     )
                   }
-                  const blankUnderMedia =
-                    isBlankTextBlock(b) && b.id !== firstTextId
+                  const blankUnderMedia = isBlankTextBlock(b) && !isTitle
                   return (
                     <div
                       key={b.id}

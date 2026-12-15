@@ -226,9 +226,14 @@ export const NoteRichEditor = forwardRef<NoteRichEditorHandle, Props>(
 )
 
 function autoSize(el: HTMLDivElement) {
-  el.style.minHeight = '0'
+  el.style.minHeight = ''
   const empty =
     el.classList.contains('is-empty') || !(el.textContent || '').trim()
-  const min = el.classList.contains('title') ? 44 : empty ? 28 : 48
+  // Empty body slots stay short — inline minHeight was creating tall white gaps
+  if (empty && !el.classList.contains('title')) {
+    el.style.minHeight = ''
+    return
+  }
+  const min = el.classList.contains('title') ? 40 : 28
   el.style.minHeight = `${Math.max(min, el.scrollHeight)}px`
 }

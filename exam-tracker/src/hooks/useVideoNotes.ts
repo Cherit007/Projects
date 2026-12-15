@@ -108,7 +108,12 @@ export function useVideoNotes() {
       const blocks = input.blocks
       const body = blocks ? blocksToBody(blocks) : (input.body ?? '').trim()
       const images = blocks ? blocksToImages(blocks) : (input.images ?? [])
-      if (blocks ? !blocksHaveContent(blocks) : !body && !images.length) {
+      const kind = input.kind ?? 'blank'
+      const empty = blocks
+        ? !blocksHaveContent(blocks)
+        : !body && !images.length
+      // Blank sheets may start empty; other kinds still need content
+      if (empty && kind !== 'blank') {
         throw new Error('Add some text or a screenshot.')
       }
       const topicIds = input.topicIds?.length
@@ -128,7 +133,7 @@ export function useVideoNotes() {
         createdAt: now,
         updatedAt: now,
         schemaVersion: NOTE_SCHEMA_VERSION,
-        kind: input.kind ?? 'blank',
+        kind,
         starred: !!input.starred,
         titleOverride: input.titleOverride,
         sourceRefs: input.sourceRefs,
@@ -151,7 +156,8 @@ export function useVideoNotes() {
       opts?: { topicIds?: string[]; section?: string; notebookId?: string },
     ) => {
       const tpl = templateForKind(kind)
-      const body = tpl.body.trim() || (kind === 'blank' ? '# Untitled\n\n' : '')
+      // Blank notes stay truly empty — seeding "# Untitled\n\n" made a tall H2 + gaps
+      const body = tpl.body.trim()
       const blocks = body ? [emptyTextBlock(body)] : emptyDraftBlocks()
       return addNote({
         videoId: STANDALONE_NOTE_VIDEO_ID,
@@ -263,6 +269,7 @@ export function useVideoNotes() {
         patch.linkedNoteIds !== undefined
       if (
         !contentCheck &&
+        next.kind !== 'blank' &&
         (next.blocks
           ? !blocksHaveContent(next.blocks)
           : !next.body.trim() && !next.images.length)

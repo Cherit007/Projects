@@ -16,6 +16,7 @@ function compactNoteBlocks(blocks) {
     const b = blocks[i]
     const next = blocks[i + 1]
     if (
+      i > 0 &&
       isBlankTextBlock(b) &&
       (next?.type === 'image' || next?.type === 'qa')
     ) {
@@ -51,6 +52,7 @@ function moveMediaBlockToIndex(blocks, blockId, insertIndex) {
   let idx = insertIndex
   if (from < insertIndex) idx -= 1
   idx = Math.max(0, Math.min(without.length, idx))
+  if (without[0]?.type === 'text') idx = Math.max(1, idx)
   if (idx === from) return blocks
   return compactNoteBlocks([
     ...without.slice(0, idx),
@@ -96,6 +98,12 @@ function fail(label, detail) {
   const q1 = next.findIndex((b) => b.id === 'qa1')
   if (qi >= 0 && q1 >= 0 && qi < q1) ok('move qa2 above qa1')
   else fail('move qa2 above qa1', next.map((b) => b.id))
+}
+
+{
+  const next = moveMediaBlockToIndex(base, 'qa2', 0)
+  if (next[0]?.type === 'text' && next[1]?.id === 'qa2') ok('clamp media below title')
+  else fail('clamp media below title', next.map((b) => b.id || b.type))
 }
 
 {
