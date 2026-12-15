@@ -71,6 +71,7 @@ Pack TypeScript under `src/data/gagan*Pack.ts` is **authoring input only**. The 
 3. From `exam-tracker/`:
 
 ```bash
+npm install              # installs tsx + firebase-admin (required once after pull)
 export FIREBASE_SERVICE_ACCOUNT_PATH=/path/to/serviceAccount.json
 npm run seed:qbank:dry   # counts only
 npm run seed:qbank       # upserts catalog/gaganQbank/questions

@@ -10,8 +10,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "verify:sync": "node scripts/verify-sync.mjs",
-    "seed:qbank": "tsx scripts/seed-gagan-firestore.ts",
-    "seed:qbank:dry": "tsx scripts/seed-gagan-firestore.ts --dry-run"
+    "seed:qbank": "npx tsx scripts/seed-gagan-firestore.ts",
+    "seed:qbank:dry": "npx tsx scripts/seed-gagan-firestore.ts --dry-run"
   },
   "dependencies": {
     "firebase": "^13.0.0",
