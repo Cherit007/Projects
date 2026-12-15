@@ -498,6 +498,10 @@ export function VideoNotesPad({
         setSlashMenu(null)
         setSelBubble(null)
         setStyleOpen(false)
+        if (!toolsCollapsed) {
+          setToolsCollapsed(true)
+          savePadToolsCollapsed(true)
+        }
         setFindOpen((open) => {
           if (open) {
             setFindQuery('')
@@ -3362,208 +3366,253 @@ export function VideoNotesPad({
           </div>
         )}
 
-        {toolsCollapsed ? (
-          <button
-            type="button"
-            className="an-pad-float-peek an-pad-hide-focus an-pad-hide-reader"
-            title="Show format toolbar"
-            onClick={() => {
-              setToolsCollapsed(false)
-              savePadToolsCollapsed(false)
-            }}
-          >
-            Format ▴
-          </button>
-        ) : (
-        <div
-          className="an-pad-float-bar an-pad-hide-focus an-pad-hide-reader"
-          role="toolbar"
-          aria-label="Format"
-        >
-          <button
-            type="button"
-            title="Collapse format toolbar"
-            onClick={() => {
-              setToolsCollapsed(true)
-              savePadToolsCollapsed(true)
-            }}
-          >
-            ▾
-          </button>
-          <button
-            type="button"
-            title="Heading"
-            onClick={() => withActiveEditor((h) => h.apply('heading'))}
-          >
-            H
-          </button>
-          <button
-            type="button"
-            title="Bold (⌘B)"
-            onClick={() => withActiveEditor((h) => h.apply('bold'))}
-          >
-            <strong>B</strong>
-          </button>
-          <button
-            type="button"
-            title="Italic (⌘I)"
-            onClick={() => withActiveEditor((h) => h.apply('italic'))}
-          >
-            <em>I</em>
-          </button>
-          <button
-            type="button"
-            title="Underline (⌘U)"
-            onClick={() => withActiveEditor((h) => h.apply('underline'))}
-          >
-            <span style={{ textDecoration: 'underline' }}>U</span>
-          </button>
-          <button
-            type="button"
-            title="Link (⌘K)"
-            onClick={() => withActiveEditor((h) => h.apply('link'))}
-          >
-            Link
-          </button>
-          <button
-            type="button"
-            title="Smaller selected text"
-            onMouseDown={(e) => {
-              e.preventDefault()
-              withActiveEditor((h) => h.apply('fontSmaller'))
-            }}
-          >
-            A−
-          </button>
-          <button
-            type="button"
-            title="Larger selected text"
-            onMouseDown={(e) => {
-              e.preventDefault()
-              withActiveEditor((h) => h.apply('fontLarger'))
-            }}
-          >
-            A+
-          </button>
-          <button
-            type="button"
-            title="Bullet list"
-            onClick={() => withActiveEditor((h) => h.apply('bullet'))}
-          >
-            ≡
-          </button>
-          <button
-            type="button"
-            title="Highlight / cloze answer (⌘H)"
-            onClick={() => withActiveEditor((h) => h.apply('cloze'))}
-          >
-            <span className="an-pad-hl-ico">A</span>
-          </button>
-          <span className="an-pad-float-sep" />
-          <input
-            type="text"
-            value={timeDraft}
-            onChange={(e) => setTimeDraft(e.target.value)}
-            placeholder="0:00"
-            aria-label="Timestamp"
-            className="an-pad-time"
-          />
-          <button
-            type="button"
-            className="an-pad-photo"
-            title="Add screenshot"
-            onClick={() => fileRef.current?.click()}
-          >
-            ▣
-          </button>
-          <button
-            type="button"
-            className="an-pad-float-wide"
-            title="Add Q&A card at cursor (/qa)"
-            onClick={() => openQaForm()}
-          >
-            <span className="material-symbols-outlined" aria-hidden>
-              quiz
-            </span>
-            Q&A
-          </button>
-          <button
-            type="button"
-            title="Handwriting canvas"
-            onClick={() => setHandOpen(true)}
-          >
-            ✎
-          </button>
-          {!standalone && (
+        <div className="an-pad-tools an-pad-hide-focus an-pad-hide-reader">
+          {!toolsCollapsed && (
             <button
               type="button"
-              title="Capture paused video frame at cursor (clean still)"
-              onClick={() => captureVideoFrame()}
-            >
-              ⧉
-            </button>
+              className="an-pad-tools-scrim"
+              aria-label="Close tools"
+              onClick={() => {
+                setToolsCollapsed(true)
+                savePadToolsCollapsed(true)
+              }}
+            />
           )}
-          {!standalone && (
-            <button
-              type="button"
-              title="Whiteboard snip — crop a diagram or table"
-              disabled={snipStarting}
-              onClick={() => openWhiteboardSnip()}
+          {!toolsCollapsed && (
+            <div
+              className="an-pad-tools-panel"
+              role="toolbar"
+              aria-label="Note tools"
             >
-              ⌗
-            </button>
+              <header className="an-pad-tools-head">
+                <strong>Tools</strong>
+                <button
+                  type="button"
+                  className="an-pad-tools-close"
+                  title="Close"
+                  onClick={() => {
+                    setToolsCollapsed(true)
+                    savePadToolsCollapsed(true)
+                  }}
+                >
+                  ✕
+                </button>
+              </header>
+
+              <div className="an-pad-tools-group" aria-label="Format">
+                <span className="an-pad-tools-label">Format</span>
+                <div className="an-pad-tools-row">
+                  <button
+                    type="button"
+                    title="Heading"
+                    onClick={() => withActiveEditor((h) => h.apply('heading'))}
+                  >
+                    H
+                  </button>
+                  <button
+                    type="button"
+                    title="Bold (⌘B)"
+                    onClick={() => withActiveEditor((h) => h.apply('bold'))}
+                  >
+                    <strong>B</strong>
+                  </button>
+                  <button
+                    type="button"
+                    title="Italic (⌘I)"
+                    onClick={() => withActiveEditor((h) => h.apply('italic'))}
+                  >
+                    <em>I</em>
+                  </button>
+                  <button
+                    type="button"
+                    title="Underline (⌘U)"
+                    onClick={() => withActiveEditor((h) => h.apply('underline'))}
+                  >
+                    <span style={{ textDecoration: 'underline' }}>U</span>
+                  </button>
+                  <button
+                    type="button"
+                    title="Link (⌘K)"
+                    onClick={() => withActiveEditor((h) => h.apply('link'))}
+                  >
+                    Link
+                  </button>
+                  <button
+                    type="button"
+                    title="Smaller selected text"
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      withActiveEditor((h) => h.apply('fontSmaller'))
+                    }}
+                  >
+                    A−
+                  </button>
+                  <button
+                    type="button"
+                    title="Larger selected text"
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      withActiveEditor((h) => h.apply('fontLarger'))
+                    }}
+                  >
+                    A+
+                  </button>
+                  <button
+                    type="button"
+                    title="Bullet list"
+                    onClick={() => withActiveEditor((h) => h.apply('bullet'))}
+                  >
+                    ≡
+                  </button>
+                  <button
+                    type="button"
+                    title="Highlight / cloze answer (⌘H)"
+                    onClick={() => withActiveEditor((h) => h.apply('cloze'))}
+                  >
+                    <span className="an-pad-hl-ico">A</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="an-pad-tools-group" aria-label="Insert">
+                <span className="an-pad-tools-label">Insert</span>
+                <div className="an-pad-tools-row">
+                  <label className="an-pad-tools-time" title="Timestamp">
+                    <span>Time</span>
+                    <input
+                      type="text"
+                      value={timeDraft}
+                      onChange={(e) => setTimeDraft(e.target.value)}
+                      placeholder="0:00"
+                      aria-label="Timestamp"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="an-pad-photo"
+                    title="Add screenshot"
+                    onClick={() => fileRef.current?.click()}
+                  >
+                    ▣
+                  </button>
+                  <button
+                    type="button"
+                    title="Add Q&A card at cursor (/qa)"
+                    onClick={() => openQaForm()}
+                  >
+                    Q&A
+                  </button>
+                  <button
+                    type="button"
+                    title="Handwriting canvas"
+                    onClick={() => setHandOpen(true)}
+                  >
+                    ✎
+                  </button>
+                  {!standalone && (
+                    <button
+                      type="button"
+                      title="Capture paused video frame at cursor"
+                      onClick={() => captureVideoFrame()}
+                    >
+                      ⧉
+                    </button>
+                  )}
+                  {!standalone && (
+                    <button
+                      type="button"
+                      title="Whiteboard snip — crop a diagram or table"
+                      disabled={snipStarting}
+                      onClick={() => openWhiteboardSnip()}
+                    >
+                      ⌗
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    title="Pin source at caret"
+                    onClick={() => void pinSourceAtCaret()}
+                  >
+                    ⌖
+                  </button>
+                </div>
+              </div>
+
+              <div className="an-pad-tools-group" aria-label="More">
+                <span className="an-pad-tools-label">More</span>
+                <div className="an-pad-tools-row">
+                  <button
+                    type="button"
+                    title="Version history"
+                    onClick={() => void openVersions()}
+                  >
+                    ⟲
+                  </button>
+                  <button
+                    type="button"
+                    title="Export Markdown"
+                    onClick={() => exportCurrentMarkdown()}
+                  >
+                    MD
+                  </button>
+                  <button
+                    type="button"
+                    title="Print / PDF"
+                    onClick={() => exportCurrentPdf()}
+                  >
+                    PDF
+                  </button>
+                  <button
+                    type="button"
+                    className={marginOpen ? 'on' : ''}
+                    title="Toggle margin notes"
+                    onClick={() => setMarginOpen((v) => !v)}
+                  >
+                    Margin
+                  </button>
+                  {!standalone && (
+                    <a
+                      className="an-pad-yt"
+                      href={youtubeWatchUrl(videoId, {
+                        startSec: parseNoteTime(timeDraft) ?? timestampSec,
+                      })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Open YouTube"
+                    >
+                      ▶
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="an-pad-tools-drill"
+                title="Send to Practice Drill"
+                onClick={() => void sendToPracticeDrill()}
+              >
+                Send to Practice Drill
+              </button>
+            </div>
           )}
+
           <button
             type="button"
-            title="Pin source at caret"
-            onClick={() => void pinSourceAtCaret()}
-          >
-            ⌖
-          </button>
-          <button
-            type="button"
-            title="Version history"
-            onClick={() => void openVersions()}
-          >
-            ⟲
-          </button>
-          <button
-            type="button"
-            title="Export Markdown"
-            onClick={() => exportCurrentMarkdown()}
-          >
-            MD
-          </button>
-          <button
-            type="button"
-            title="Print / PDF"
-            onClick={() => exportCurrentPdf()}
-          >
-            PDF
-          </button>
-          <span className="an-pad-float-sep" />
-          <button
-            type="button"
-            className={`an-pad-float-wide${marginOpen ? ' on' : ''}`}
-            title="Toggle margin notes"
-            onClick={() => setMarginOpen((v) => !v)}
+            className={`an-pad-tools-fab${toolsCollapsed ? '' : ' is-open'}`}
+            title={toolsCollapsed ? 'Open tools' : 'Close tools'}
+            aria-expanded={!toolsCollapsed}
+            onClick={() => {
+              const next = !toolsCollapsed
+              setToolsCollapsed(next)
+              savePadToolsCollapsed(next)
+            }}
           >
             <span className="material-symbols-outlined" aria-hidden>
-              sticky_note_2
+              {toolsCollapsed ? 'construction' : 'close'}
             </span>
-            Margin
           </button>
-          <button
-            type="button"
-            className="an-pad-float-wide an-pad-float-drill"
-            title="Send to Practice Drill"
-            onClick={() => void sendToPracticeDrill()}
-          >
-            <span className="material-symbols-outlined" aria-hidden>
-              quiz
-            </span>
-            Send to Practice Drill
-          </button>
+
           <input
             ref={fileRef}
             type="file"
@@ -3575,21 +3624,7 @@ export function VideoNotesPad({
               e.target.value = ''
             }}
           />
-          {!standalone && (
-            <a
-              className="an-pad-yt"
-              href={youtubeWatchUrl(videoId, {
-                startSec: parseNoteTime(timeDraft) ?? timestampSec,
-              })}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Open YouTube"
-            >
-              ▶
-            </a>
-          )}
         </div>
-        )}
       </div>
 
       <NoteQaInsertForm

@@ -102,7 +102,16 @@ function notePreview(note: VideoNoteEntry): string {
     if (b.type !== 'text') continue
     const line = b.text
       .split('\n')
-      .map((l) => l.replace(/^#+\s*/, '').replace(/^>\s*/, '').trim())
+      .map((l) =>
+        l
+          .replace(/^#+\s*/, '')
+          .replace(/^>\s*/, '')
+          .replace(/^[-*•]\s+/, '')
+          .replace(/\*\*(.*?)\*\*/g, '$1')
+          .replace(/\*(.*?)\*/g, '$1')
+          .replace(/`([^`]+)`/g, '$1')
+          .trim(),
+      )
       .find((l) => l.length > 8)
     if (line) return line.slice(0, 110)
   }
@@ -1253,6 +1262,12 @@ function NoteListCard({
   const words = wordCount(note)
   const isYt = !isStandaloneNote(note)
 
+  const kindLabel = due
+    ? 'Recall due'
+    : isYt
+      ? 'Video'
+      : NOTE_KIND_LABELS[note.kind ?? 'blank']
+
   return (
     <article
       className={`ns-note-card${active ? ' on' : ''}${note.pinned ? ' pinned' : ''}${view === 'compact' ? ' compact' : ''}`}
@@ -1266,33 +1281,30 @@ function NoteListCard({
         }
       }}
     >
-      <header>
-        <h3>{noteTitle(note)}</h3>
-        {note.pinned ? (
-          <Icon name="push_pin" />
-        ) : due ? (
-          <Icon name="psychology" />
-        ) : isYt ? (
-          <Icon name="smart_display" />
-        ) : note.starred ? (
-          <Icon name="star" />
-        ) : (
-          <Icon name="draw" />
-        )}
-      </header>
-      {view !== 'compact' && <p>{notePreview(note)}</p>}
-      <footer>
-        <span>
-          {relativeTime(note.updatedAt)} · {words}w
-        </span>
-        <span className={`ns-badge${due ? ' due' : ''}`}>
-          {due
-            ? 'Recall due'
-            : isYt
-              ? 'Video Note'
-              : NOTE_KIND_LABELS[note.kind ?? 'blank']}
-        </span>
-      </footer>
+      <div className="ns-note-card-main">
+        <header>
+          <h3>{noteTitle(note)}</h3>
+          <span className="ns-note-card-mark" aria-hidden>
+            {note.pinned ? (
+              <Icon name="push_pin" />
+            ) : due ? (
+              <Icon name="psychology" />
+            ) : isYt ? (
+              <Icon name="smart_display" />
+            ) : note.starred ? (
+              <Icon name="star" />
+            ) : null}
+          </span>
+        </header>
+        {view !== 'compact' && <p>{notePreview(note)}</p>}
+        <footer>
+          <span className="ns-note-meta">
+            {relativeTime(note.updatedAt)}
+            {words > 0 ? ` · ${words}w` : ''}
+          </span>
+          <span className={`ns-badge${due ? ' due' : ''}`}>{kindLabel}</span>
+        </footer>
+      </div>
       <div
         className="ns-note-card-actions"
         onClick={(e) => e.stopPropagation()}
@@ -1307,7 +1319,11 @@ function NoteListCard({
         <button type="button" title="Duplicate" onClick={onDuplicate}>
           Dup
         </button>
-        <button type="button" title={trashMode ? 'Restore' : 'Trash'} onClick={onTrash}>
+        <button
+          type="button"
+          title={trashMode ? 'Restore' : 'Trash'}
+          onClick={onTrash}
+        >
           {trashMode ? 'Restore' : 'Trash'}
         </button>
       </div>

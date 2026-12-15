@@ -234,9 +234,12 @@ export function savePadTopCollapsed(on: boolean): void {
 
 export function loadPadToolsCollapsed(): boolean {
   try {
-    return localStorage.getItem(PAD_TOOLS_COLLAPSE_KEY) === '1'
+    const v = localStorage.getItem(PAD_TOOLS_COLLAPSE_KEY)
+    // Default: collapsed FAB (unset → closed). Explicit "0" keeps it open.
+    if (v === null) return true
+    return v === '1'
   } catch {
-    return false
+    return true
   }
 }
 
