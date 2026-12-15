@@ -327,8 +327,8 @@ export function VideoNotesPad({
   const [snipOpen, setSnipOpen] = useState(false)
   const [snipFrame, setSnipFrame] = useState<CaptureFrame | null>(null)
   const [snipStarting, setSnipStarting] = useState(false)
-  const [shorthandOpen, setShorthandOpen] = useState(true)
-  const [marginOpen, setMarginOpen] = useState(true)
+  const [shorthandOpen, setShorthandOpen] = useState(false)
+  const [marginOpen, setMarginOpen] = useState(false)
   const [marginData, setMarginData] = useState<NoteMarginData>(() =>
     emptyMarginData(),
   )

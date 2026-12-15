@@ -180,7 +180,7 @@ export function NotesPage() {
     'list',
   )
   const [mode, setMode] = useState<DocMode>('edit')
-  const [insightsOpen, setInsightsOpen] = useState(true)
+  const [insightsOpen, setInsightsOpen] = useState(false)
   const [readProgress, setReadProgress] = useState(0)
   const paperScrollRef = useRef<HTMLDivElement>(null)
   const [tabs, setTabs] = useState<NoteTab[]>(() => loadTabs())
