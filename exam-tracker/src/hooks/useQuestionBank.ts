@@ -23,6 +23,10 @@ import {
   putQuestions,
 } from '../utils/questionBankDb'
 import {
+  ensureGaganSeedsInDb,
+  type GaganSeedEnsureResult,
+} from '../utils/gaganSeedEnsure'
+import {
   ensureQuestionImages,
   scheduleQbankCloudSave,
 } from '../utils/qbankCloudSync'
@@ -56,6 +60,9 @@ export function useQuestionBank() {
     let cancelled = false
     void (async () => {
       try {
+        // Seed packs → IndexedDB (then Firebase when signed in); drills read DB only
+        await ensureGaganSeedsInDb()
+        if (cancelled) return
         await refresh()
       } catch (e) {
         if (!cancelled) {
@@ -137,6 +144,12 @@ export function useQuestionBank() {
     scheduleQbankCloudSave()
   }, [])
 
+  const ensureGaganSeeds = useCallback(async (): Promise<GaganSeedEnsureResult> => {
+    const result = await ensureGaganSeedsInDb()
+    if (result.added > 0) await refresh()
+    return result
+  }, [refresh])
+
   const startAttempt = useCallback(
     async (
       topicId: string,
@@ -154,7 +167,10 @@ export function useQuestionBank() {
       }
       const ids = opts?.topicIds?.length ? opts.topicIds : [topicId]
       const idSet = new Set(ids)
-      let pool = questions.filter((q) => idSet.has(q.topicId))
+      // Make sure Gagan topics are in IDB/Firebase before sampling
+      await ensureGaganSeedsInDb()
+      const latest = await listQuestions()
+      let pool = latest.filter((q) => idSet.has(q.topicId))
       if (opts?.poolQuestionIds?.length) {
         const allow = new Set(opts.poolQuestionIds)
         pool = pool.filter((q) => allow.has(q.id))
@@ -190,7 +206,7 @@ export function useQuestionBank() {
       scheduleQbankCloudSave()
       return attempt
     },
-    [questions],
+    [],
   )
 
   const saveAttempt = useCallback(async (attempt: PracticeAttempt) => {
@@ -232,5 +248,6 @@ export function useQuestionBank() {
     loadAttemptBundle,
     removeAttempt,
     refresh,
+    ensureGaganSeeds,
   }
 }
