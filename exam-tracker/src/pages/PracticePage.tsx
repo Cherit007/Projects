@@ -123,6 +123,7 @@ export function PracticePage() {
     removeQuestion,
     startAttempt,
     removeAttempt,
+    ensureGaganSeeds,
   } = useQuestionBank()
 
   const [topicId, setTopicId] = useState(TOPICS[0]?.id ?? '')
@@ -211,9 +212,9 @@ export function PracticePage() {
   )
 
   const totalInBank = questions.length
-  const batch1Loaded = GAGAN_BATCH1_TOPIC_IDS.every(
+  const gaganLoadedCount = gaganMixTopicIds.filter(
     (id) => (countsByTopic.get(id) ?? 0) > 0,
-  )
+  ).length
   const available = filteredPool.length
   const focusTopic =
     selectedTopics.find((t) => t.id === topicId) ?? selectedTopics[0]
@@ -523,65 +524,6 @@ export function PracticePage() {
     }
   }
 
-  const loadGaganBatch = async (
-    packs: typeof GAGAN_BATCH1_PACKS,
-    opts: { label: string; topicIds: string[]; successDetail: string },
-  ) => {
-    setBusy(true)
-    setMsg('')
-    try {
-      let total = 0
-      for (const pack of packs) {
-        const already = questions.filter(
-          (q) =>
-            q.topicId === pack.topicId &&
-            (q.prompt?.startsWith(pack.promptPrefix) ||
-              q.prompt?.includes(pack.packId)),
-        )
-        const existingNums = new Set(
-          already
-            .map((q) => {
-              const m = q.prompt?.match(
-                new RegExp(
-                  `${pack.promptPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+)`,
-                ),
-              )
-              return m ? Number(m[1]) : NaN
-            })
-            .filter((n) => Number.isFinite(n)),
-        )
-        const toAdd = pack.items.filter((it) => !existingNums.has(it.number))
-        if (!toAdd.length) continue
-        const created = await addQuestions(
-          toAdd.map((it) => ({
-            topicId: pack.topicId,
-            imageDataUrl: STEM_ONLY_IMAGE,
-            answerKey: it.answerKey,
-            stem: it.stem,
-            options: it.options,
-            explanation: it.explanation,
-            source: 'seed' as const,
-            prompt: `${pack.promptPrefix}${it.number} · ${pack.packId}${
-              it.sourceTag ? ` · ${it.sourceTag}` : ''
-            }`,
-          })),
-        )
-        total += created.length
-      }
-      setSelectedIds(opts.topicIds)
-      setTopicId(opts.topicIds[0] ?? topicId)
-      setMsg(
-        total
-          ? `${opts.label} loaded: ${total} new questions across ${opts.successDetail}. Sign in + Sync for Firebase.`
-          : `${opts.label} already fully loaded.`,
-      )
-    } catch (e) {
-      setMsg(e instanceof Error ? e.message : `Could not load ${opts.label}`)
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const onStart = async () => {
     if (!selectedIds.length) {
       setMsg('Select at least one topic.')
@@ -636,13 +578,15 @@ export function PracticePage() {
           <div className="pb-title-row">
             <h1>Practice bank</h1>
             <span className="pb-pill">{totalInBank} Qs in bank</span>
-            {batch1Loaded ? (
-              <span className="pb-pill muted">Batch 1 synced</span>
+            {gaganLoadedCount > 0 ? (
+              <span className="pb-pill muted">
+                Gagan {gaganLoadedCount}/{gaganMixTopicIds.length} topics
+              </span>
             ) : null}
           </div>
           <p className="pb-lede">
-            Select one or more topics, filter by unused or missed questions, and
-            launch a timed drill—or import new screenshots via OCR.
+            Questions load from your local bank + Firebase (auto-seeded). Select
+            topics, filter unused/missed, and start a timed drill.
           </p>
         </div>
         <div className="pb-header-actions">
@@ -664,53 +608,29 @@ export function PracticePage() {
             type="button"
             className="pb-btn soft"
             disabled={busy || ocrBusy}
-            onClick={() =>
-              void loadGaganBatch(GAGAN_BATCH1_PACKS, {
-                label: 'Batch 1',
-                topicIds: GAGAN_BATCH1_TOPIC_IDS,
-                successDetail:
-                  'Number System, Simplification, LCM & HCF, Percentage, Profit & Loss',
-              })
-            }
+            onClick={() => {
+              setBusy(true)
+              setMsg('')
+              void ensureGaganSeeds()
+                .then((r) => {
+                  setMsg(
+                    r.added
+                      ? `Synced ${r.added} new questions into the bank (${r.totalSeed} Gagan total). Sign in to push Firebase.`
+                      : `Bank already has all ${r.totalSeed} Gagan questions.`,
+                  )
+                })
+                .catch((e) =>
+                  setMsg(
+                    e instanceof Error ? e.message : 'Could not sync seed bank',
+                  ),
+                )
+                .finally(() => setBusy(false))
+            }}
           >
             <span className="material-symbols-outlined" aria-hidden>
-              download
+              cloud_sync
             </span>
-            Batch 1 (5 topics)
-          </button>
-          <button
-            type="button"
-            className="pb-btn soft"
-            disabled={busy || ocrBusy}
-            onClick={() =>
-              void loadGaganBatch(GAGAN_BATCH2_PACKS, {
-                label: 'Batch 2',
-                topicIds: GAGAN_BATCH2_TOPIC_IDS,
-                successDetail: 'Discount → Speed (10 topics)',
-              })
-            }
-          >
-            <span className="material-symbols-outlined" aria-hidden>
-              download
-            </span>
-            Batch 2 (10)
-          </button>
-          <button
-            type="button"
-            className="pb-btn soft"
-            disabled={busy || ocrBusy}
-            onClick={() =>
-              void loadGaganBatch(GAGAN_BATCH3_PACKS, {
-                label: 'Batch 3',
-                topicIds: GAGAN_BATCH3_TOPIC_IDS,
-                successDetail: 'Boat & Stream → Probability (10 topics)',
-              })
-            }
-          >
-            <span className="material-symbols-outlined" aria-hidden>
-              download
-            </span>
-            Batch 3 (10)
+            Sync bank
           </button>
         </div>
       </header>
