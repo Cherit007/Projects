@@ -75,7 +75,13 @@ export async function reconcileAllCloud(
   const qbank = await safe(
     'qbank',
     () => reconcileQbankCloud(),
-    { pulledQ: 0, pulledA: 0, pushedQ: 0, pushedA: 0 },
+    {
+      pulledQ: 0,
+      pulledA: 0,
+      pushedQ: 0,
+      pushedA: 0,
+      catalogAdded: 0,
+    },
     errors,
   )
   return { pdfs, notes, notebooks, qbank, errors }

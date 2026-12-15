@@ -1,27 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { TOPICS } from '../data/topics'
-import type { Topic, TopicArea } from '../data/types'
-import { useQuestionBank } from '../hooks/useQuestionBank'
 import {
-  GAGAN_BATCH1_PACKS,
-  GAGAN_BATCH1_TOPIC_IDS,
+  GAGAN_CATALOG_TOPIC_IDS,
+  GAGAN_TOPIC_META,
+} from '../data/gaganCatalogMeta'
+import {
   GAGAN_COMPLETE_QUANT,
   GAGAN_SECTIONAL_QUANT,
-} from '../data/gaganBatch1'
-import {
-  GAGAN_BATCH2_PACKS,
-  GAGAN_BATCH2_TOPIC_IDS,
-} from '../data/gaganBatch2'
-import {
-  GAGAN_BATCH3_PACKS,
-  GAGAN_BATCH3_TOPIC_IDS,
-} from '../data/gaganBatch3'
+} from '../data/gaganPackShared'
 import {
   PERCENTAGE_ANSWER_KEY,
   PERCENTAGE_PACK_TOPIC_ID,
-  STEM_ONLY_IMAGE,
 } from '../data/percentageChampionPack'
+import { TOPICS } from '../data/topics'
+import type { Topic, TopicArea } from '../data/types'
+import { useQuestionBank } from '../hooks/useQuestionBank'
 import {
   ANSWER_KEYS,
   compressQuestionImage,
@@ -58,21 +51,6 @@ const AREA_CHIPS: Array<TopicArea | 'all'> = [
   'english',
   'reasoning',
 ]
-
-const GAGAN_TOPIC_META = new Map<
-  string,
-  { batch: 1 | 2 | 3; label: string }
->([
-  ...GAGAN_BATCH1_PACKS.map(
-    (p) => [p.topicId, { batch: 1 as const, label: p.label }] as const,
-  ),
-  ...GAGAN_BATCH2_PACKS.map(
-    (p) => [p.topicId, { batch: 2 as const, label: p.label }] as const,
-  ),
-  ...GAGAN_BATCH3_PACKS.map(
-    (p) => [p.topicId, { batch: 3 as const, label: p.label }] as const,
-  ),
-])
 
 type DraftItem = {
   localId: string
@@ -123,7 +101,7 @@ export function PracticePage() {
     removeQuestion,
     startAttempt,
     removeAttempt,
-    ensureGaganSeeds,
+    syncCatalogBank,
   } = useQuestionBank()
 
   const [topicId, setTopicId] = useState(TOPICS[0]?.id ?? '')
@@ -163,14 +141,7 @@ export function PracticePage() {
     [attempts, questions],
   )
 
-  const gaganMixTopicIds = useMemo(
-    () => [
-      ...GAGAN_BATCH1_TOPIC_IDS,
-      ...GAGAN_BATCH2_TOPIC_IDS,
-      ...GAGAN_BATCH3_TOPIC_IDS,
-    ],
-    [],
-  )
+  const gaganMixTopicIds = useMemo(() => [...GAGAN_CATALOG_TOPIC_IDS], [])
 
   const bankTopics = useMemo(() => {
     const withQs = new Set(
@@ -444,86 +415,6 @@ export function PracticePage() {
     }
   }
 
-  const loadSeedPack = async (opts: {
-    packId: string
-    topicId: string
-    promptPrefix: string
-    items: Array<{
-      number: number
-      stem: string
-      options: Partial<Record<AnswerKey, string>>
-      answerKey: AnswerKey
-      explanation?: string
-      sourceTag?: string
-    }>
-    label: string
-  }) => {
-    const already = questions.filter(
-      (q) =>
-        q.topicId === opts.topicId &&
-        (q.prompt?.startsWith(opts.promptPrefix) ||
-          q.prompt?.includes(opts.packId) ||
-          q.prompt?.includes('pl-champion-ssc-1-63')),
-    )
-    const existingNums = new Set(
-      already
-        .map((q) => {
-          const m = q.prompt?.match(
-            new RegExp(
-              `${opts.promptPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+)`,
-            ),
-          )
-          return m ? Number(m[1]) : NaN
-        })
-        .filter((n) => Number.isFinite(n)),
-    )
-    const toAdd = opts.items.filter((it) => !existingNums.has(it.number))
-    if (!toAdd.length) {
-      setMsg(
-        `${opts.label} already loaded (${already.length} questions).`,
-      )
-      setTopicId(opts.topicId)
-      setSelectedIds((prev) =>
-        prev.includes(opts.topicId) ? prev : [...prev, opts.topicId],
-      )
-      return
-    }
-    setBusy(true)
-    setMsg('')
-    try {
-      setTopicId(opts.topicId)
-      setSelectedIds((prev) =>
-        prev.includes(opts.topicId) ? prev : [...prev, opts.topicId],
-      )
-      const created = await addQuestions(
-        toAdd.map((it) => ({
-          topicId: opts.topicId,
-          imageDataUrl: STEM_ONLY_IMAGE,
-          answerKey: it.answerKey,
-          stem: it.stem,
-          options: it.options,
-          explanation: it.explanation,
-          source: 'seed' as const,
-          prompt: `${opts.promptPrefix}${it.number} · ${opts.packId}${
-            it.sourceTag ? ` · ${it.sourceTag}` : ''
-          }`,
-        })),
-      )
-      setMsg(
-        `Loaded ${created.length} ${opts.label} question${
-          created.length === 1 ? '' : 's'
-        }${already.length ? ` · ${already.length} already present` : ''}. Sync when signed in.`,
-      )
-      setQCount(Math.min(25, created.length + already.length))
-    } catch (e) {
-      setMsg(
-        e instanceof Error ? e.message : `Could not load ${opts.label} pack`,
-      )
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const onStart = async () => {
     if (!selectedIds.length) {
       setMsg('Select at least one topic.')
@@ -532,7 +423,7 @@ export function PracticePage() {
     if (available <= 0) {
       setMsg(
         poolMode === 'all'
-          ? 'No questions in the selected topics yet — load a batch or scan OCR.'
+          ? 'No questions in the selected topics yet — sign in and Pull bank, or scan OCR.'
           : `No ${poolMode} questions in this pool — try All or another filter.`,
       )
       return
@@ -585,8 +476,9 @@ export function PracticePage() {
             ) : null}
           </div>
           <p className="pb-lede">
-            Questions load from your local bank + Firebase (auto-seeded). Select
-            topics, filter unused/missed, and start a timed drill.
+            Questions load from the Firebase catalog into your local bank when
+            you are signed in. Select topics, filter unused/missed, and start a
+            timed drill.
           </p>
         </div>
         <div className="pb-header-actions">
@@ -611,17 +503,31 @@ export function PracticePage() {
             onClick={() => {
               setBusy(true)
               setMsg('')
-              void ensureGaganSeeds()
+              void syncCatalogBank()
                 .then((r) => {
+                  if (!r.signedIn) {
+                    setMsg(
+                      'Sign in to pull the shared Gagan bank from Firebase.',
+                    )
+                    return
+                  }
+                  if (!r.totalCatalog) {
+                    setMsg(
+                      'Catalog is empty. Run npm run seed:qbank (with a service account) then publish firestore.rules.',
+                    )
+                    return
+                  }
                   setMsg(
-                    r.added
-                      ? `Synced ${r.added} new questions into the bank (${r.totalSeed} Gagan total). Sign in to push Firebase.`
-                      : `Bank already has all ${r.totalSeed} Gagan questions.`,
+                    r.added || r.updated
+                      ? `Pulled catalog: +${r.added} new, ${r.updated} updated (${r.totalCatalog} in Firebase).`
+                      : `Bank already matches catalog (${r.totalCatalog} questions).`,
                   )
                 })
                 .catch((e) =>
                   setMsg(
-                    e instanceof Error ? e.message : 'Could not sync seed bank',
+                    e instanceof Error
+                      ? e.message
+                      : 'Could not pull catalog from Firebase',
                   ),
                 )
                 .finally(() => setBusy(false))
@@ -630,7 +536,7 @@ export function PracticePage() {
             <span className="material-symbols-outlined" aria-hidden>
               cloud_sync
             </span>
-            Sync bank
+            Pull bank
           </button>
         </div>
       </header>
@@ -1057,32 +963,6 @@ export function PracticePage() {
               </button>
             </>
           ) : null}
-
-          <div className="pb-seed-row">
-            {[
-              ...GAGAN_BATCH1_PACKS,
-              ...GAGAN_BATCH2_PACKS,
-              ...GAGAN_BATCH3_PACKS,
-            ].map((pack) => (
-              <button
-                key={pack.packId}
-                type="button"
-                className="pb-btn ghost"
-                disabled={busy || ocrBusy}
-                onClick={() =>
-                  void loadSeedPack({
-                    packId: pack.packId,
-                    topicId: pack.topicId,
-                    promptPrefix: pack.promptPrefix,
-                    items: pack.items,
-                    label: pack.label,
-                  })
-                }
-              >
-                {pack.label} ({pack.items.length})
-              </button>
-            ))}
-          </div>
 
           {selectedPool.length > 0 && selectedIds.length === 1 ? (
             <ul className="pb-q-list">

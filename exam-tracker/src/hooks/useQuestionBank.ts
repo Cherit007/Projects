@@ -23,9 +23,9 @@ import {
   putQuestions,
 } from '../utils/questionBankDb'
 import {
-  ensureGaganSeedsInDb,
-  type GaganSeedEnsureResult,
-} from '../utils/gaganSeedEnsure'
+  pullCatalogQbank,
+  type CatalogPullResult,
+} from '../utils/qbankCatalogSync'
 import {
   ensureQuestionImages,
   scheduleQbankCloudSave,
@@ -60,8 +60,9 @@ export function useQuestionBank() {
     let cancelled = false
     void (async () => {
       try {
-        // Seed packs → IndexedDB (then Firebase when signed in); drills read DB only
-        await ensureGaganSeedsInDb()
+        // Shared catalog lives in Firestore; pull when signed in.
+        // Offline / signed-out still uses whatever is already in IndexedDB.
+        await pullCatalogQbank()
         if (cancelled) return
         await refresh()
       } catch (e) {
@@ -79,7 +80,14 @@ export function useQuestionBank() {
 
   useEffect(() => {
     return onCloudReconciled(() => {
-      void refresh().catch(() => undefined)
+      void (async () => {
+        try {
+          await pullCatalogQbank()
+        } catch {
+          /* ignore — user bank still usable */
+        }
+        await refresh().catch(() => undefined)
+      })()
     })
   }, [refresh])
 
@@ -144,9 +152,9 @@ export function useQuestionBank() {
     scheduleQbankCloudSave()
   }, [])
 
-  const ensureGaganSeeds = useCallback(async (): Promise<GaganSeedEnsureResult> => {
-    const result = await ensureGaganSeedsInDb()
-    if (result.added > 0) await refresh()
+  const syncCatalogBank = useCallback(async (): Promise<CatalogPullResult> => {
+    const result = await pullCatalogQbank()
+    if (result.added > 0 || result.updated > 0) await refresh()
     return result
   }, [refresh])
 
@@ -167,15 +175,23 @@ export function useQuestionBank() {
       }
       const ids = opts?.topicIds?.length ? opts.topicIds : [topicId]
       const idSet = new Set(ids)
-      // Make sure Gagan topics are in IDB/Firebase before sampling
-      await ensureGaganSeedsInDb()
+      // Refresh catalog from Firebase before sampling (when signed in)
+      try {
+        await pullCatalogQbank()
+      } catch {
+        /* use IDB cache */
+      }
       const latest = await listQuestions()
       let pool = latest.filter((q) => idSet.has(q.topicId))
       if (opts?.poolQuestionIds?.length) {
         const allow = new Set(opts.poolQuestionIds)
         pool = pool.filter((q) => allow.has(q.id))
       }
-      if (!pool.length) throw new Error('No questions in this topic yet')
+      if (!pool.length) {
+        throw new Error(
+          'No questions in this topic yet. Sign in to pull the shared bank from Firebase, or upload your own.',
+        )
+      }
       const picked = pickQuestions(pool, config.questionCount, config.shuffle)
       if (!picked.length) throw new Error('Could not pick questions')
       const started = new Date()
@@ -248,6 +264,6 @@ export function useQuestionBank() {
     loadAttemptBundle,
     removeAttempt,
     refresh,
-    ensureGaganSeeds,
+    syncCatalogBank,
   }
 }

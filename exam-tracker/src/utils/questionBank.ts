@@ -23,7 +23,13 @@ export type BankQuestion = {
   imagePath?: string
   solutionImagePath?: string
   /** How the question entered the bank */
-  source?: 'photo' | 'ocr-screenshot' | 'pdf' | 'seed' | 'note-cloze'
+  source?:
+    | 'photo'
+    | 'ocr-screenshot'
+    | 'pdf'
+    | 'seed'
+    | 'catalog'
+    | 'note-cloze'
   difficulty?: 'easy' | 'medium' | 'hard'
   createdAt: string
   updatedAt: string

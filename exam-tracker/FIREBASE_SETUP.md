@@ -57,6 +57,23 @@ Then re-run the **Deploy ExamPulse to GitHub Pages** workflow (or push a change 
   - **YouTube library / watch % / queues** → `users/{uid}.app` (unchanged)
   - **Notebooks** → `users/{uid}/notebooks/{id}`
   - **Practice questions + attempts** → `users/{uid}/questions|attempts` + Storage `qbank/`
-- Prep Lab → **Sync all cloud data now** forces a full reconcile.
+  - **Shared Gagan qbank (read-only)** → `catalog/gaganQbank/questions/*` (seeded by Admin script; Practice pulls into IndexedDB when signed in)
+- Prep Lab → **Sync all cloud data now** forces a full reconcile (includes catalog pull).
 - Re-publish **`firestore.rules`** and **`storage.rules`** after pulling this update (required).
 - Sign out: last state remains on this device; other devices keep their last cloud pull until you sign in again.
+
+## 5. Seed the shared Gagan question bank (Admin)
+
+Pack TypeScript under `src/data/gagan*Pack.ts` is **authoring input only**. The website does **not** load those files at runtime.
+
+1. Publish updated `firestore.rules` (catalog read for signed-in users).
+2. Create a Firebase service account key (Console → Project settings → Service accounts).
+3. From `exam-tracker/`:
+
+```bash
+export FIREBASE_SERVICE_ACCOUNT_PATH=/path/to/serviceAccount.json
+npm run seed:qbank:dry   # counts only
+npm run seed:qbank       # upserts catalog/gaganQbank/questions
+```
+
+4. Sign in on the site → Practice → **Pull bank** (also runs automatically on Practice load / cloud reconcile).
