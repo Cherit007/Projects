@@ -58,7 +58,7 @@ export const GAGAN_SECTIONAL_QUANT = {
   shuffle: true,
 } as const
 
-/** Larger Quant pool drill while only batch-1 topics exist. */
+/** Larger Quant pool drill across seeded Gagan topics. */
 export const GAGAN_COMPLETE_QUANT = {
   questionCount: 50,
   durationSec: 50 * 60,
@@ -78,3 +78,16 @@ export const GAGAN_BATCH1_META = {
     'Profit & Loss',
   ] as const,
 }
+
+export const GAGAN_BATCH2_CHAPTERS = [
+  'Discount',
+  'Simple Interest',
+  'Compound Interest',
+  'Ratio & Proportion',
+  'Mixture & Alligation',
+  'Partnership',
+  'Average',
+  'Time & Work',
+  'Pipe & Cistern',
+  'Time, Speed & Distance',
+] as const
