@@ -42,6 +42,59 @@ type CloudPdfMeta = PdfDocMeta & {
   marksSyncHash?: string
 }
 
+/** Firestore rejects `undefined` field values — that was orphaning Drive uploads. */
+function stripUndefinedDeep<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as T
+  }
+  const proto = Object.getPrototypeOf(value)
+  if (proto !== Object.prototype && proto !== null) return value
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (v === undefined) continue
+    out[k] = stripUndefinedDeep(v)
+  }
+  return out as T
+}
+
+/** Fields safe to mirror into users/{uid}/pdfDocs (no covers / local-only flags). */
+function cloudPdfPayload(
+  meta: PdfDocMeta,
+  extra: {
+    storagePath?: string
+    marksSyncHash: string
+    strokes: PdfStroke[]
+    bookmarks: PdfBookmark[]
+    notes: PdfStickyNote[]
+  },
+): CloudPdfMeta {
+  return stripUndefinedDeep({
+    id: meta.id,
+    name: meta.name,
+    sizeBytes: meta.sizeBytes,
+    pageCount: meta.pageCount,
+    lastPage: meta.lastPage,
+    zoom: meta.zoom,
+    spread: meta.spread,
+    folder: meta.folder,
+    tags: meta.tags,
+    theme: meta.theme,
+    fitMode: meta.fitMode,
+    visitedPages: meta.visitedPages,
+    layers: meta.layers,
+    activeLayerId: meta.activeLayerId,
+    createdAt: meta.createdAt,
+    updatedAt: meta.updatedAt,
+    storagePath: extra.storagePath,
+    marksSyncHash: extra.marksSyncHash,
+    strokes: extra.strokes,
+    bookmarks: extra.bookmarks,
+    notes: extra.notes,
+    deleted: false,
+  })
+}
+
 function metaDoc(uid: string, docId: string) {
   const db = getFirebaseDb()
   if (!db) return null
@@ -128,25 +181,17 @@ export async function pushPdfToCloud(
   }
 
   const marksSyncHash = await hashPdfMarks({ strokes, bookmarks, notes })
-  // Avoid huge Firestore docs — strip cover from cloud meta
-  const {
-    coverDataUrl: _c,
-    storagePath: _s,
-    marksSyncHash: _h,
-    blobMissing: _b,
-    ...cloudMeta
-  } = meta as PdfDocMeta & { storagePath?: string }
+  // Avoid huge Firestore docs — no coverDataUrl; strip undefined so setDoc can't fail
+  // after Drive already uploaded (that left cloud PDF count at 0).
   await setDoc(
     mr,
-    {
-      ...cloudMeta,
-      ...(storagePath ? { storagePath } : {}),
+    cloudPdfPayload(meta, {
+      storagePath,
       marksSyncHash,
       strokes,
       bookmarks,
       notes,
-      deleted: false,
-    } satisfies CloudPdfMeta,
+    }),
     { merge: true },
   )
   // Persist canonical Drive id + hash locally so later ink saves skip binary path
@@ -177,24 +222,15 @@ export async function pushPdfMarksToCloud(
   if (meta.marksSyncHash && meta.marksSyncHash === marksSyncHash) {
     return
   }
-  const {
-    coverDataUrl: _c,
-    storagePath: _s,
-    marksSyncHash: _h,
-    blobMissing: _b,
-    ...cloudMeta
-  } = meta as PdfDocMeta & { storagePath?: string }
   await setDoc(
     mr,
-    {
-      ...cloudMeta,
-      ...(meta.storagePath ? { storagePath: meta.storagePath } : {}),
+    cloudPdfPayload(meta, {
+      storagePath: meta.storagePath,
       marksSyncHash,
       strokes,
       bookmarks,
       notes,
-      deleted: false,
-    } satisfies CloudPdfMeta,
+    }),
     { merge: true },
   )
   await updatePdfMeta({ ...meta, marksSyncHash })

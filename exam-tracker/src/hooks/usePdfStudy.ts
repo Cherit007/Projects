@@ -154,8 +154,9 @@ export function usePdfStudy(
           setCloudNote('Uploaded to your cloud library')
         } catch (e) {
           console.warn(e)
+          const detail = e instanceof Error ? e.message : 'cloud upload failed'
           setCloudNote(
-            'Saved on this device — cloud upload failed (sign-in / Storage rules)',
+            `Saved on this device — cloud sync failed (${detail}). Tap Sync, then try again.`,
           )
         }
       } else {
