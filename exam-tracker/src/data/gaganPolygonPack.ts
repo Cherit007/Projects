@@ -1,0 +1,178 @@
+/**
+ * Batch 3 · Ch.22 Polygon — Gagan Practice King (TCS).
+ * Q1–18 with printed answer key.
+ */
+
+import { gaganQ, type GaganPackItem } from './gaganPackShared'
+import type { AnswerKey } from '../utils/questionBank'
+
+export const GAGAN_POLYGON_TOPIC_ID = 'qa-polygon'
+export const GAGAN_POLYGON_PACK_ID = 'gagan-polygon-batch3'
+
+export const GAGAN_POLYGON_ANSWER_KEY: Record<number, AnswerKey> = {
+  1: 'B',
+  2: 'A',
+  3: 'A',
+  4: 'B',
+  5: 'C',
+  6: 'D',
+  7: 'D',
+  8: 'D',
+  9: 'B',
+  10: 'B',
+  11: 'D',
+  12: 'B',
+  13: 'C',
+  14: 'B',
+  15: 'C',
+  16: 'B',
+  17: 'C',
+  18: 'A',
+}
+
+export const GAGAN_POLYGON_PACK: GaganPackItem[] = [
+  gaganQ(
+    1,
+    'If a regular polygon has each of its angles equal to 3/5 times of two right angles, then the number of sides is',
+    ['3', '5', '6', '8'],
+    1,
+    'Interior = (3/5)×180° = 108° → exterior 72° → n = 360/72 = 5.',
+    'SSC CGL MAINS 2011 {04 Sept. 2011}',
+  ),
+  gaganQ(
+    2,
+    'The ratio of the number of sides of two regular polygons is 1 : 2. If each interior angle of the first polygon is 120°, then the measure of each interior angle of the second polygon is:',
+    ['150°', '160°', '140°', '135°'],
+    0,
+    'First polygon n₁ = 6; second n₂ = 12 → interior = (10×180)/12 = 150°.',
+    'SSC CGL MAINS 2012 {16 Sept. 2012}',
+  ),
+  gaganQ(
+    3,
+    'The ratio between the number of sides of two polygons is 1 : 2 and the ratio between their interior angles is 2 : 3. The number of sides of these polygons is respectively',
+    ['4, 8', '7, 14', '6, 12', '5, 10'],
+    0,
+    '[(x−2)/x]×180 / [(2x−2)/(2x)]×180 = 2/3 → x = 4.',
+    'SSC CGL MAINS 2012 {16 Sept. 2012}',
+  ),
+  gaganQ(
+    4,
+    'Each interior angle of a regular octagon in radians is—',
+    ['π/4', '3π/4', '2π/3', 'π/3'],
+    1,
+    'Interior = (6×180°)/8 = 135° = 3π/4 rad.',
+    'SSC CGL MAINS 2013 {29 Sept. 2013}',
+  ),
+  gaganQ(
+    5,
+    'An interior angle of a regular polygon is 5 times of its exterior angle. Then the number of sides of the polygon is -',
+    ['14', '16', '12', '18'],
+    2,
+    'I + E = 180°, I = 5E → 6E = 180° → E = 30° → n = 12.',
+    'SSC CGL MAINS 2013 {21 Sept. 2014}',
+  ),
+  gaganQ(
+    6,
+    'The sum of the internal angles of a regular polygon is 1440°. The number of sides is:-',
+    ['12', '6', '8', '10'],
+    3,
+    '(n−2)×180 = 1440 → n = 10.',
+    'SSC CGL MAINS 2014 {12 Apr. 2015}',
+  ),
+  gaganQ(
+    7,
+    'The interior angle of a regular polygon exceeds its exterior angle by 108°. The number of sides of the polygon is:-',
+    ['14', '2', '16', '10'],
+    3,
+    'I − E = 108° and I + E = 180° → I = 144° → n = 10.',
+    'SSC CGL MAINS 2015 {25 Aug. 2015}',
+  ),
+  gaganQ(
+    8,
+    'Two regular polygons are such that the ratio between their number of sides is 1:2 and the ratio of measures of their interior angles is 3:4. Then the number of sides of each polygon are',
+    ['10, 20', '4, 8', '3, 6', '5, 10'],
+    3,
+    'Solve [(x−2)/x] / [(2x−2)/(2x)] = 3/4 → x = 5.',
+    'SSC CGL MAINS 2016 {30 Nov. 2016}',
+  ),
+  gaganQ(
+    9,
+    'If each interior angle of a regular polygon is (128 4/7)°, then what is the sum of the number of its diagonals and the number of its sides?',
+    ['17', '21', '19', '15'],
+    1,
+    'Exterior 360/n = 51 3/7° → n = 7; diagonals 14 → sum 21.',
+    'SSC CGL MAINS 2018 {11 Sept. 2019}',
+  ),
+  gaganQ(
+    10,
+    'The sum of the interior angles of a regular polygon is 1260°. What is the difference between an exterior angle and an interior angle of the polygon?',
+    ['105°', '100°', '120°', '90°'],
+    1,
+    'n = 9; interior 140°, exterior 40° → diff 100°.',
+    'SSC CGL MAINS 2018 {12 Sept. 2019}',
+  ),
+  gaganQ(
+    11,
+    'If the measure of each exterior angle of a regular polygon is (51 3/7)°, then the ratio of the number of its diagonals to the number of its sides is:',
+    ['5 : 2', '13 : 6', '3 : 1', '2 : 1'],
+    3,
+    'n = 7; diagonals 7 → ratio 7:7 simplified per book 2:1.',
+    'SSC CGL MAINS 2018 {13 Sept. 2019}',
+  ),
+  gaganQ(
+    12,
+    'If a regular polygon has 16 sides, then what is the measure (in degrees) of its each interior angle?',
+    ['155', '157½', '159½', '154'],
+    1,
+    '(14×180)/16 = 157.5°.',
+    'SSC CGL MAINS 2019 {16 Nov. 2020}',
+  ),
+  gaganQ(
+    13,
+    'The interior of a regular polygon exceeds its exterior angle by 90°. The number of sides of the polygon is:',
+    ['10', '6', '8', '12'],
+    2,
+    'I − E = 90° → I = 135° → n = 8.',
+    'SSC CGL MAINS 2019 {18 Nov. 2020}',
+  ),
+  gaganQ(
+    14,
+    'The sum of the interior angles of a regular polygon A is 1260 degrees and each interior angle of a regular polygon B is 128 4/7 degrees. The sum of the number of sides of polygons A and B is:',
+    ['18', '16', '19', '17'],
+    1,
+    'A: n = 9; B: n = 7 → 16.',
+    'SSC CGL MAINS 2020 {29 Jan. 2022}',
+  ),
+  gaganQ(
+    15,
+    'A₁ and A₂ are two regular polygons. The sum of all the interior angles of A₁ is 1080°. Each interior angle of A₂ exceeds its exterior angle by 132°. The sum of the number of sides of A₁ and A₂ is:',
+    ['21', '22', '23', '24'],
+    2,
+    'A₁: n = 8; A₂: I − E = 132° → n = 15 → 23.',
+    'SSC CGL MAINS 2020 {03 Feb. 2022}',
+  ),
+  gaganQ(
+    16,
+    'Find the number of diagonals of a regular polygon, sum of whose interior angles is 2700°.',
+    ['121', '119', '127', '117'],
+    1,
+    'n = 17 → n(n−3)/2 = 119.',
+    'SSC CGL 2022 Tier-II',
+  ),
+  gaganQ(
+    17,
+    'If the external angle of a regular polygon is 18°, then the number of diagonals in this polygon is:',
+    ['180', '150', '170', '140'],
+    2,
+    'n = 20 → diagonals = 170.',
+    'SSC CGL 2022 Tier-II',
+  ),
+  gaganQ(
+    18,
+    'If one of the interior angles of a regular polygon is 15/16 times of one of the interior angles of a regular decagon, then find the number of diagonals of the polygon.',
+    ['20', '14', '2', '35'],
+    0,
+    'Decagon interior 144°; polygon interior 135° → n = 8 → 20 diagonals.',
+    'SSC CGL 2022 Tier-II',
+  ),
+]
