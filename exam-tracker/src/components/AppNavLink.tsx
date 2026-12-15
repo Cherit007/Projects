@@ -25,7 +25,11 @@ export function AppNavLink({ to, end = false, children, className }: Props) {
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault()
     e.stopPropagation()
-    if (pathname === to) return
+    // Same path with query (e.g. /youtube?watch=…) still navigates so
+    // navbar can return to the clean library URL.
+    const alreadyThere =
+      pathname === to && !location.search && !location.hash
+    if (alreadyThere) return
     navigate(to)
   }
 

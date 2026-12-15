@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ExternalProgressLog } from '../components/ExternalProgressLog'
 import { PaneResizeHandle } from '../components/PaneResizeHandle'
 import { TopicPicker } from '../components/TopicPicker'
@@ -29,8 +29,8 @@ import {
 import {
   loadNotesContinue,
   loadSplitPadBarCollapsed,
-  loadYtActiveId,
   persistYtActiveId,
+  readYtWatchFromLocationSearch,
   saveSplitPadBarCollapsed,
 } from '../utils/notePadUi'
 import { openNotesPadWindow, videoCaptureHref } from '../utils/videoNotes'
@@ -69,6 +69,8 @@ export function VideosPage() {
     updateNote,
     removeNote,
   } = useVideoNotes()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const watchFromUrl = readYtWatchFromLocationSearch(searchParams.toString())
 
   const [title, setTitle] = useState('')
   const [section, setSection] = useState<string>('GK Static')
@@ -80,7 +82,26 @@ export function VideosPage() {
   const [filter, setFilter] = useState('All')
   const [status, setStatus] = useState<StatusFilter>('All')
   const [query, setQuery] = useState('')
-  const [activeId, setActiveId] = useState<string | null>(() => loadYtActiveId())
+  // URL ?watch= is source of truth (refresh keeps video; bare /youtube = library)
+  const [activeId, setActiveIdState] = useState<string | null>(() => watchFromUrl)
+
+  const setActiveId = useCallback(
+    (id: string | null) => {
+      setActiveIdState(id)
+      setSearchParams(
+        (prev) => {
+          const cur = prev.get('watch')
+          if (id ? cur === id : !cur) return prev
+          const next = new URLSearchParams(prev)
+          if (id) next.set('watch', id)
+          else next.delete('watch')
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setSearchParams],
+  )
   const [splitPadBarCollapsed, setSplitPadBarCollapsed] = useState(() =>
     loadSplitPadBarCollapsed(),
   )
@@ -499,7 +520,12 @@ export function VideosPage() {
     setLivePct(null)
   }, [activeId])
 
-  // Keep the playing video across refresh (URL ?watch= + localStorage)
+  // Navbar → /youtube (no ?watch) closes the player; refresh with ?watch keeps it
+  useEffect(() => {
+    setActiveIdState(watchFromUrl)
+  }, [watchFromUrl])
+
+  // Optional last-watched hint for continue UI (does not auto-open)
   useEffect(() => {
     persistYtActiveId(activeId)
   }, [activeId])

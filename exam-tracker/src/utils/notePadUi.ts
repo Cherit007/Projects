@@ -267,34 +267,42 @@ export function saveSplitPadBarCollapsed(on: boolean): void {
   }
 }
 
-/** Last watched library video id (survives refresh on /youtube). */
-export function loadYtActiveId(): string | null {
+/**
+ * Active watch id from the router location search only (`?watch=`).
+ * Hash routes use `#/youtube?watch=…` — parse that, not window.location.search.
+ * Do not fall back to localStorage: navbar → /youtube must open the library.
+ */
+export function readYtWatchFromLocationSearch(search: string): string | null {
   try {
-    const fromUrl = new URLSearchParams(window.location.search).get('watch')
-    if (fromUrl) return fromUrl
-    return localStorage.getItem(YT_ACTIVE_KEY)
+    const id = new URLSearchParams(
+      search.startsWith('?') ? search.slice(1) : search,
+    ).get('watch')
+    return id && id.trim() ? id.trim() : null
   } catch {
     return null
   }
 }
 
+/** @deprecated Prefer readYtWatchFromLocationSearch + React Router search. */
+export function loadYtActiveId(): string | null {
+  try {
+    const hash = window.location.hash || ''
+    const q = hash.indexOf('?')
+    if (q >= 0) {
+      const fromHash = readYtWatchFromLocationSearch(hash.slice(q))
+      if (fromHash) return fromHash
+    }
+    return readYtWatchFromLocationSearch(window.location.search)
+  } catch {
+    return null
+  }
+}
+
+/** Remember last id for optional “continue” UI — does not auto-open the player. */
 export function persistYtActiveId(id: string | null): void {
   try {
     if (id) localStorage.setItem(YT_ACTIVE_KEY, id)
     else localStorage.removeItem(YT_ACTIVE_KEY)
-  } catch {
-    /* ignore */
-  }
-  try {
-    const url = new URL(window.location.href)
-    const cur = url.searchParams.get('watch')
-    if (id && cur !== id) {
-      url.searchParams.set('watch', id)
-      window.history.replaceState(window.history.state, '', url)
-    } else if (!id && cur) {
-      url.searchParams.delete('watch')
-      window.history.replaceState(window.history.state, '', url)
-    }
   } catch {
     /* ignore */
   }
