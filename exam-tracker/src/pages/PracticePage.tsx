@@ -4,17 +4,17 @@ import { TOPICS } from '../data/topics'
 import type { TopicArea } from '../data/types'
 import { useQuestionBank } from '../hooks/useQuestionBank'
 import {
+  GAGAN_BATCH1_PACKS,
+  GAGAN_BATCH1_TOPIC_IDS,
+  GAGAN_COMPLETE_QUANT,
+  GAGAN_SECTIONAL_QUANT,
+  GAGAN_TOPIC_TEST,
+} from '../data/gaganBatch1'
+import {
   PERCENTAGE_ANSWER_KEY,
-  PERCENTAGE_CHAMPION_PACK,
-  PERCENTAGE_PACK_ID,
   PERCENTAGE_PACK_TOPIC_ID,
   STEM_ONLY_IMAGE,
 } from '../data/percentageChampionPack'
-import {
-  PROFIT_LOSS_CHAMPION_PACK,
-  PROFIT_LOSS_PACK_ID,
-  PROFIT_LOSS_PACK_TOPIC_ID,
-} from '../data/profitLossChampionPack'
 import {
   ANSWER_KEYS,
   DEFAULT_PRACTICE_CONFIG,
@@ -280,6 +280,7 @@ export function PracticePage() {
       stem: string
       options: Partial<Record<AnswerKey, string>>
       answerKey: AnswerKey
+      explanation?: string
       sourceTag?: string
     }>
     label: string
@@ -321,6 +322,7 @@ export function PracticePage() {
           answerKey: it.answerKey,
           stem: it.stem,
           options: it.options,
+          explanation: it.explanation,
           source: 'seed' as const,
           prompt: `${opts.promptPrefix}${it.number} · ${opts.packId}${
             it.sourceTag ? ` · ${it.sourceTag}` : ''
@@ -331,11 +333,11 @@ export function PracticePage() {
       setMsg(
         `Loaded ${created.length} ${opts.label} question${
           created.length === 1 ? '' : 's'
-        } (answer keys only — no solutions) into Percentage, Profit & Loss${
+        } with answer keys + solutions into the bank${
           already.length
-            ? ` · ${already.length} were already in the bank`
+            ? ` · ${already.length} were already present`
             : ''
-        }.`,
+        }. Sync when signed in to push to Firebase.`,
       )
       setQCount(Math.min(25, created.length + already.length))
     } catch (e) {
@@ -347,23 +349,91 @@ export function PracticePage() {
     }
   }
 
-  const onLoadPercentagePack = () =>
-    void loadSeedPack({
-      packId: PERCENTAGE_PACK_ID,
-      topicId: PERCENTAGE_PACK_TOPIC_ID,
-      promptPrefix: 'Pct Q',
-      items: PERCENTAGE_CHAMPION_PACK,
-      label: 'Percentage',
-    })
+  const onLoadGaganBatch1 = async () => {
+    setBusy(true)
+    setMsg('')
+    try {
+      let total = 0
+      for (const pack of GAGAN_BATCH1_PACKS) {
+        const already = questions.filter(
+          (q) =>
+            q.topicId === pack.topicId &&
+            (q.prompt?.startsWith(pack.promptPrefix) ||
+              q.prompt?.includes(pack.packId)),
+        )
+        const existingNums = new Set(
+          already
+            .map((q) => {
+              const m = q.prompt?.match(
+                new RegExp(
+                  `${pack.promptPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+)`,
+                ),
+              )
+              return m ? Number(m[1]) : NaN
+            })
+            .filter((n) => Number.isFinite(n)),
+        )
+        const toAdd = pack.items.filter((it) => !existingNums.has(it.number))
+        if (!toAdd.length) continue
+        const created = await addQuestions(
+          toAdd.map((it) => ({
+            topicId: pack.topicId,
+            imageDataUrl: STEM_ONLY_IMAGE,
+            answerKey: it.answerKey,
+            stem: it.stem,
+            options: it.options,
+            explanation: it.explanation,
+            source: 'seed' as const,
+            prompt: `${pack.promptPrefix}${it.number} · ${pack.packId}${
+              it.sourceTag ? ` · ${it.sourceTag}` : ''
+            }`,
+          })),
+        )
+        total += created.length
+      }
+      setTopicId(GAGAN_BATCH1_TOPIC_IDS[0] ?? topicId)
+      setTab('drill')
+      setMsg(
+        total
+          ? `Batch 1 loaded: ${total} new questions across Number System, Simplification, LCM & HCF, Percentage, Profit & Loss. Sign in + Sync to store in Firebase.`
+          : 'Batch 1 already fully loaded for these topics.',
+      )
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Could not load Gagan Batch 1')
+    } finally {
+      setBusy(false)
+    }
+  }
 
-  const onLoadProfitLossPack = () =>
-    void loadSeedPack({
-      packId: PROFIT_LOSS_PACK_ID,
-      topicId: PROFIT_LOSS_PACK_TOPIC_ID,
-      promptPrefix: 'P&L Q',
-      items: PROFIT_LOSS_CHAMPION_PACK,
-      label: 'Profit & Loss',
-    })
+  const onStartPreset = async (
+    kind: 'topic' | 'sectional' | 'complete',
+  ) => {
+    setBusy(true)
+    setMsg('')
+    try {
+      if (kind === 'topic') {
+        const attempt = await startAttempt(topicId, { ...GAGAN_TOPIC_TEST })
+        openExamWindow(attempt.id)
+        return
+      }
+      const attempt = await startAttempt(
+        GAGAN_BATCH1_TOPIC_IDS[0] ?? topicId,
+        kind === 'sectional' ? { ...GAGAN_SECTIONAL_QUANT } : { ...GAGAN_COMPLETE_QUANT },
+        {
+          topicIds: GAGAN_BATCH1_TOPIC_IDS,
+          title:
+            kind === 'sectional'
+              ? 'Quant sectional · Batch 1'
+              : 'Quant complete · Batch 1',
+        },
+      )
+      openExamWindow(attempt.id)
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Could not start test')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const onStart = async () => {
     if (available <= 0) {
@@ -476,29 +546,41 @@ export function PracticePage() {
       {tab === 'bank' ? (
         <>
           <section className="practice-composer cardish" aria-label="Seed packs">
-            <h2>SSC packs (keys only)</h2>
+            <h2>Gagan Practice King · Batch 1</h2>
             <p className="lede">
-              Load English MCQs with answer keys into{' '}
-              <strong>Percentage, Profit &amp; Loss</strong>. Solutions skipped
-              for now — drill scoring still works from the keys.
+              First 5 chapters into their own topics: Number System,
+              Simplification, LCM &amp; HCF, Percentage, Profit &amp; Loss —
+              with answer keys + solutions. Sign in and Sync to push the bank to
+              Firebase (same path as other qbank data).
             </p>
             <div className="practice-seed-actions">
               <button
                 type="button"
                 className="btn primary"
                 disabled={busy || ocrBusy}
-                onClick={onLoadPercentagePack}
+                onClick={() => void onLoadGaganBatch1()}
               >
-                {busy ? 'Loading…' : 'Load Percentage (53 Qs)'}
+                {busy ? 'Loading…' : 'Load Batch 1 (5 topics)'}
               </button>
-              <button
-                type="button"
-                className="btn primary"
-                disabled={busy || ocrBusy}
-                onClick={onLoadProfitLossPack}
-              >
-                {busy ? 'Loading…' : 'Load Profit & Loss (73 Qs)'}
-              </button>
+              {GAGAN_BATCH1_PACKS.map((pack) => (
+                <button
+                  key={pack.packId}
+                  type="button"
+                  className="btn ghost-btn"
+                  disabled={busy || ocrBusy}
+                  onClick={() =>
+                    void loadSeedPack({
+                      packId: pack.packId,
+                      topicId: pack.topicId,
+                      promptPrefix: pack.promptPrefix,
+                      items: pack.items,
+                      label: pack.label,
+                    })
+                  }
+                >
+                  {pack.label} ({pack.items.length})
+                </button>
+              ))}
             </div>
           </section>
 
@@ -825,6 +907,36 @@ export function PracticePage() {
                 />
                 Shuffle
               </label>
+            </div>
+
+            <div className="practice-seed-actions" style={{ marginBottom: '0.75rem' }}>
+              <button
+                type="button"
+                className="btn ghost-btn"
+                disabled={busy || available === 0}
+                onClick={() => void onStartPreset('topic')}
+                title="15 Q · 20 min · +2/−0.5 · current topic"
+              >
+                Topic test
+              </button>
+              <button
+                type="button"
+                className="btn ghost-btn"
+                disabled={busy}
+                onClick={() => void onStartPreset('sectional')}
+                title="25 Q · 25 min · Batch 1 Quant mix"
+              >
+                Quant sectional
+              </button>
+              <button
+                type="button"
+                className="btn ghost-btn"
+                disabled={busy}
+                onClick={() => void onStartPreset('complete')}
+                title="50 Q · 50 min · Batch 1 Quant pool"
+              >
+                Quant complete
+              </button>
             </div>
 
             <div className="practice-start-row">

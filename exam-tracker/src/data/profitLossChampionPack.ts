@@ -1,11 +1,11 @@
 /**
  * SSC CGL Profit & Loss pack (English stems + options + answer keys).
- * Solutions / explanations intentionally omitted for now.
+ * Batch 1 · Gagan Practice King Ch.5 — dedicated topic + solution stubs.
  */
 
 import type { AnswerKey } from '../utils/questionBank'
 
-export const PROFIT_LOSS_PACK_TOPIC_ID = 'qa-percent-pl'
+export const PROFIT_LOSS_PACK_TOPIC_ID = 'qa-profit-loss'
 export const PROFIT_LOSS_PACK_ID = 'pl-champion-ssc-1-73'
 
 export type ProfitLossPackItem = {
@@ -13,6 +13,7 @@ export type ProfitLossPackItem = {
   stem: string
   options: Record<'A' | 'B' | 'C' | 'D', string>
   answerKey: AnswerKey
+  explanation?: string
   sourceTag?: string
 }
 
@@ -27,6 +28,7 @@ function q(
   options: [string, string, string, string],
   answer: 0 | 1 | 2 | 3,
   sourceTag?: string,
+  explanation?: string,
 ): ProfitLossPackItem {
   const keys = [A, B, C, D] as const
   return {
@@ -40,6 +42,9 @@ function q(
     },
     answerKey: keys[answer],
     sourceTag,
+    explanation:
+      explanation ??
+      `Answer key (${keys[answer]}) from Gagan Practice King · Profit & Loss. Full printed solution is in Ch.5 Hints & Solutions.`,
   }
 }
 
