@@ -1,11 +1,11 @@
 /**
  * SSC CGL Percentage pack (English stems + options + answer keys).
- * Solutions / explanations intentionally omitted for now.
+ * Batch 1 · Gagan Practice King Ch.4 — explanations added where available.
  */
 
 import type { AnswerKey } from '../utils/questionBank'
 
-export const PERCENTAGE_PACK_TOPIC_ID = 'qa-percent-pl'
+export const PERCENTAGE_PACK_TOPIC_ID = 'qa-percentage'
 export const PERCENTAGE_PACK_ID = 'pct-champion-ssc-1-53'
 
 export type PercentagePackItem = {
@@ -13,6 +13,7 @@ export type PercentagePackItem = {
   stem: string
   options: Record<'A' | 'B' | 'C' | 'D', string>
   answerKey: AnswerKey
+  explanation?: string
   /** Exam tag when known */
   sourceTag?: string
 }
@@ -28,6 +29,7 @@ function q(
   options: [string, string, string, string],
   answer: 0 | 1 | 2 | 3,
   sourceTag?: string,
+  explanation?: string,
 ): PercentagePackItem {
   const keys = [A, B, C, D] as const
   return {
@@ -41,6 +43,9 @@ function q(
     },
     answerKey: keys[answer],
     sourceTag,
+    explanation:
+      explanation ??
+      `Answer key (${keys[answer]}) from Gagan Practice King · Percentage. Open Review after a drill for the printed solution walkthrough in the book (Ch.4).`,
   }
 }
 

@@ -138,12 +138,18 @@ export function useQuestionBank() {
   }, [])
 
   const startAttempt = useCallback(
-    async (topicId: string, configPartial?: Partial<PracticeConfig>) => {
+    async (
+      topicId: string,
+      configPartial?: Partial<PracticeConfig>,
+      opts?: { topicIds?: string[]; title?: string },
+    ) => {
       const config: PracticeConfig = {
         ...DEFAULT_PRACTICE_CONFIG,
         ...configPartial,
       }
-      const pool = questions.filter((q) => q.topicId === topicId)
+      const ids = opts?.topicIds?.length ? opts.topicIds : [topicId]
+      const idSet = new Set(ids)
+      const pool = questions.filter((q) => idSet.has(q.topicId))
       if (!pool.length) throw new Error('No questions in this topic yet')
       const picked = pickQuestions(pool, config.questionCount, config.shuffle)
       if (!picked.length) throw new Error('Could not pick questions')
@@ -154,8 +160,12 @@ export function useQuestionBank() {
       const topic = TOPICS.find((t) => t.id === topicId)
       const attempt: PracticeAttempt = {
         id: newId('att'),
-        topicId,
-        topicTitle: topic?.title ?? topicId,
+        topicId: ids.length === 1 ? topicId : `multi:${ids.join('+')}`,
+        topicTitle:
+          opts?.title ??
+          (ids.length === 1
+            ? (topic?.title ?? topicId)
+            : `Mixed · ${ids.length} topics`),
         config: {
           ...config,
           questionCount: picked.length,
