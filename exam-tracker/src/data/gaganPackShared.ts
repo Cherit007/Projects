@@ -91,3 +91,16 @@ export const GAGAN_BATCH2_CHAPTERS = [
   'Pipe & Cistern',
   'Time, Speed & Distance',
 ] as const
+
+export const GAGAN_BATCH3_CHAPTERS = [
+  'Boat & Stream',
+  'Algebra',
+  'Trigonometry',
+  'Height & Distance',
+  'Geometry',
+  'Co-ordinate Geometry',
+  'Polygon',
+  'Mensuration',
+  'Data Interpretation',
+  'Probability',
+] as const

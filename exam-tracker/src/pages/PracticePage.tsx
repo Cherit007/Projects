@@ -14,6 +14,10 @@ import {
   GAGAN_BATCH2_TOPIC_IDS,
 } from '../data/gaganBatch2'
 import {
+  GAGAN_BATCH3_PACKS,
+  GAGAN_BATCH3_TOPIC_IDS,
+} from '../data/gaganBatch3'
+import {
   PERCENTAGE_ANSWER_KEY,
   PERCENTAGE_PACK_TOPIC_ID,
   STEM_ONLY_IMAGE,
@@ -55,12 +59,18 @@ const AREA_CHIPS: Array<TopicArea | 'all'> = [
   'reasoning',
 ]
 
-const GAGAN_TOPIC_META = new Map<string, { batch: 1 | 2; label: string }>([
+const GAGAN_TOPIC_META = new Map<
+  string,
+  { batch: 1 | 2 | 3; label: string }
+>([
   ...GAGAN_BATCH1_PACKS.map(
     (p) => [p.topicId, { batch: 1 as const, label: p.label }] as const,
   ),
   ...GAGAN_BATCH2_PACKS.map(
     (p) => [p.topicId, { batch: 2 as const, label: p.label }] as const,
+  ),
+  ...GAGAN_BATCH3_PACKS.map(
+    (p) => [p.topicId, { batch: 3 as const, label: p.label }] as const,
   ),
 ])
 
@@ -153,7 +163,11 @@ export function PracticePage() {
   )
 
   const gaganMixTopicIds = useMemo(
-    () => [...GAGAN_BATCH1_TOPIC_IDS, ...GAGAN_BATCH2_TOPIC_IDS],
+    () => [
+      ...GAGAN_BATCH1_TOPIC_IDS,
+      ...GAGAN_BATCH2_TOPIC_IDS,
+      ...GAGAN_BATCH3_TOPIC_IDS,
+    ],
     [],
   )
 
@@ -681,6 +695,23 @@ export function PracticePage() {
             </span>
             Batch 2 (10)
           </button>
+          <button
+            type="button"
+            className="pb-btn soft"
+            disabled={busy || ocrBusy}
+            onClick={() =>
+              void loadGaganBatch(GAGAN_BATCH3_PACKS, {
+                label: 'Batch 3',
+                topicIds: GAGAN_BATCH3_TOPIC_IDS,
+                successDetail: 'Boat & Stream → Probability (10 topics)',
+              })
+            }
+          >
+            <span className="material-symbols-outlined" aria-hidden>
+              download
+            </span>
+            Batch 3 (10)
+          </button>
         </div>
       </header>
 
@@ -1108,7 +1139,11 @@ export function PracticePage() {
           ) : null}
 
           <div className="pb-seed-row">
-            {[...GAGAN_BATCH1_PACKS, ...GAGAN_BATCH2_PACKS].map((pack) => (
+            {[
+              ...GAGAN_BATCH1_PACKS,
+              ...GAGAN_BATCH2_PACKS,
+              ...GAGAN_BATCH3_PACKS,
+            ].map((pack) => (
               <button
                 key={pack.packId}
                 type="button"
