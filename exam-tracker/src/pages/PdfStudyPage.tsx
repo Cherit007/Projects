@@ -202,7 +202,7 @@ export function PdfStudyPage() {
       >
         <div className="pdf-drop-copy">
           <strong>{busy ? 'Saving…' : 'Drop PDFs here'}</strong>
-          <span>or choose files · up to 200MB each</span>
+          <span>or choose files · up to 500MB each</span>
         </div>
         <div className="pdf-drop-actions">
           <label className="pdf-inline-label">
