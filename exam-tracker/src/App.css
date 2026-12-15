@@ -10916,13 +10916,14 @@ textarea.an-pad-text {
 @media (max-width: 720px) {
   .an-pad-tools {
     right: 0.65rem;
-    bottom: calc(0.65rem + env(safe-area-inset-bottom));
+    /* Clear fixed mobile bottom nav + safe area */
+    bottom: calc(4.85rem + env(safe-area-inset-bottom));
     max-width: calc(100% - 1.1rem);
   }
 
   .an-pad-tools-panel {
     width: min(100%, calc(100vw - 1.4rem));
-    max-height: min(62dvh, 24rem);
+    max-height: min(58dvh, 22rem);
   }
 
   .an-pad-tools-fab {
@@ -16196,10 +16197,20 @@ html.np-mode-revise mark.an-ed-mark {
   display: none;
   gap: 0.25rem;
   flex-wrap: wrap;
+  margin-top: 0.1rem;
 }
 
 .ns-note-card:hover .ns-note-card-actions,
 .ns-note-card:focus-within .ns-note-card-actions {
+  display: flex;
+}
+
+.ns-note-card.on .ns-note-card-actions {
+  display: none;
+}
+
+.ns-note-card.on:hover .ns-note-card-actions,
+.ns-note-card.on:focus-within .ns-note-card-actions {
   display: flex;
 }
 
@@ -16632,6 +16643,11 @@ html.np-mode-revise mark.an-ed-mark {
 
   .ns-fab {
     display: grid;
+  }
+
+  /* Editing a note: keep only the tools FAB — hide New-note FAB */
+  .ns-studio.mobile-editor .ns-fab {
+    display: none;
   }
 
   .ns-note-card-actions {
