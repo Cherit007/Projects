@@ -245,6 +245,34 @@ export function PdfReaderPage() {
       setMeta(nextMeta)
       dirtyRef.current = false
       setSaveStatus('saved')
+      void import('../utils/continueStudying').then(({ touchContinueStudying }) => {
+        const total = nextMeta.pageCount
+        const left =
+          total && total > 0
+            ? Math.max(0, total - Math.max(1, nextMeta.lastPage))
+            : null
+        touchContinueStudying({
+          kind: 'pdf',
+          id: nextMeta.id,
+          title: nextMeta.name.replace(/\.pdf$/i, '') || nextMeta.name,
+          href: `/pdf/${encodeURIComponent(nextMeta.id)}`,
+          detail: total
+            ? `p.${nextMeta.lastPage}/${total}`
+            : `p.${nextMeta.lastPage}`,
+          minutesLeft:
+            left == null ? null : left <= 0 ? 0 : Math.max(1, Math.round(left * 1.2)),
+          pct: total
+            ? Math.min(
+                100,
+                Math.round(
+                  ((nextMeta.visitedPages?.length || nextMeta.lastPage) / total) *
+                    100,
+                ),
+              )
+            : null,
+          at: nextMeta.updatedAt,
+        })
+      })
     } catch (e) {
       console.warn(e)
       setSaveStatus('error')

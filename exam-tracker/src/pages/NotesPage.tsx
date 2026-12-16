@@ -264,6 +264,20 @@ export function NotesPage() {
   }, [noteId])
 
   useEffect(() => {
+    if (!current || current.trashedAt) return
+    void import('../utils/continueStudying').then(({ touchContinueStudying }) => {
+      touchContinueStudying({
+        kind: 'note',
+        id: current.id,
+        title: noteTitle(current),
+        href: `/notes?note=${encodeURIComponent(current.id)}`,
+        detail: isStandaloneNote(current) ? 'Note' : 'Video note',
+        at: current.updatedAt,
+      })
+    })
+  }, [current?.id])
+
+  useEffect(() => {
     if (!current) return
     const id = current.id
     const title = noteTitle(current)
