@@ -77,14 +77,25 @@ export async function pullCatalogQbank(): Promise<CatalogPullResult> {
       }
     }
 
-    const snap = await getDocs(
-      collection(
-        db,
-        GAGAN_CATALOG_ROOT,
-        GAGAN_CATALOG_DOC,
-        GAGAN_CATALOG_QUESTIONS,
-      ),
-    )
+    let snap
+    try {
+      snap = await getDocs(
+        collection(
+          db,
+          GAGAN_CATALOG_ROOT,
+          GAGAN_CATALOG_DOC,
+          GAGAN_CATALOG_QUESTIONS,
+        ),
+      )
+    } catch (e) {
+      const code = (e as { code?: string })?.code
+      if (code === 'permission-denied') {
+        throw new Error(
+          'Firebase rules are missing catalog read access. In exam-tracker run: npx firebase-tools deploy --only firestore:rules (or paste firestore.rules into Firebase Console → Firestore → Rules → Publish), then Pull bank.',
+        )
+      }
+      throw e
+    }
 
     const local = await listQuestions()
     const byId = new Map(local.map((q) => [q.id, q]))
