@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "eddie": {
+      "url": "https://mcp.heyeddie.ai/api/mcp"
+    },
+    "chatcut": {
+      "url": "https://api.chatcut.io/api/external-mcp/mcp"
+    }
+  }
+}

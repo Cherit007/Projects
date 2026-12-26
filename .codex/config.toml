@@ -1,0 +1,8 @@
+# Project-scoped MCP servers for video editing.
+# Codex loads this file only after the project is trusted.
+
+[mcp_servers.eddie]
+url = "https://mcp.heyeddie.ai/api/mcp"
+
+[mcp_servers.chatcut]
+url = "https://api.chatcut.io/api/external-mcp/mcp"

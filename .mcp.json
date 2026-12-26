@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "eddie": {
+      "type": "http",
+      "url": "https://mcp.heyeddie.ai/api/mcp"
+    },
+    "chatcut": {
+      "type": "http",
+      "url": "https://api.chatcut.io/api/external-mcp/mcp"
+    }
+  }
+}
