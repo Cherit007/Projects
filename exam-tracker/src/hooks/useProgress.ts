@@ -781,10 +781,50 @@ export function useProgress() {
           rewatchDue,
           rewatchInterval,
           updatedAt: new Date().toISOString(),
+          lastPlayedAt:
+            patch.lastPlayedAt !== undefined
+              ? patch.lastPlayedAt
+              : patch.watchedSec !== undefined || patch.pct !== undefined
+                ? new Date().toISOString()
+                : v.lastPlayedAt,
         }
         return normalizeVideoEntries([merged])[0] ?? v
       })
       persist({ ...memoryCache, videoLibrary: next })
+      const touched = next.find((v) => v.id === id)
+      if (
+        touched &&
+        (patch.watchedSec !== undefined ||
+          patch.pct !== undefined ||
+          patch.lastPlayedAt !== undefined)
+      ) {
+        void import('../utils/continueStudying').then(({ touchContinueStudying }) => {
+          const leftSec =
+            touched.durationSec != null
+              ? Math.max(0, touched.durationSec - touched.watchedSec)
+              : null
+          touchContinueStudying({
+            kind: 'video',
+            id: touched.id,
+            title: touched.title || 'YouTube video',
+            href: `/youtube?watch=${encodeURIComponent(touched.id)}`,
+            detail:
+              touched.watchedSec > 0
+                ? `at ${Math.floor(touched.watchedSec / 60)}:${String(
+                    Math.floor(touched.watchedSec % 60),
+                  ).padStart(2, '0')}`
+                : `${touched.pct}%`,
+            minutesLeft:
+              leftSec == null
+                ? null
+                : leftSec < 15 || touched.pct >= 95
+                  ? 0
+                  : Math.max(1, Math.round(leftSec / 60)),
+            pct: touched.pct,
+            at: touched.lastPlayedAt || touched.updatedAt,
+          })
+        })
+      }
     },
     [],
   )
