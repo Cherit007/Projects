@@ -292,6 +292,8 @@ export async function syncQuestionsFromCloud(
           ...(solutionImagePath ? { solutionImagePath } : {}),
           source: raw.source,
           difficulty: raw.difficulty,
+          examTag: raw.examTag,
+          examYear: raw.examYear,
           createdAt: raw.createdAt || new Date().toISOString(),
           updatedAt: raw.updatedAt || new Date().toISOString(),
         }
@@ -321,6 +323,10 @@ export async function syncQuestionsFromCloud(
   return changed
 }
 
+function attemptStamp(a: PracticeAttempt | undefined): string {
+  return a?.updatedAt || a?.submittedAt || a?.startedAt || ''
+}
+
 export async function syncAttemptsFromCloud(
   existingSnap?: Awaited<ReturnType<typeof getDocs>>,
 ): Promise<number> {
@@ -336,8 +342,8 @@ export async function syncAttemptsFromCloud(
   for (const row of snap.docs) {
     const remote = { ...(row.data() as PracticeAttempt), id: row.id }
     const prev = map.get(row.id)
-    const remoteStamp = remote.submittedAt || remote.startedAt || ''
-    const localStamp = prev?.submittedAt || prev?.startedAt || ''
+    const remoteStamp = attemptStamp(remote)
+    const localStamp = attemptStamp(prev)
     if (!prev || remoteStamp >= localStamp) {
       await putAttempt(remote)
       if (!prev || remoteStamp !== localStamp) changed += 1
@@ -385,15 +391,12 @@ export async function pushAttemptsNeedingCloud(
   const cloudStamp = new Map<string, string>()
   for (const row of snap.docs) {
     const remote = row.data() as PracticeAttempt
-    cloudStamp.set(
-      row.id,
-      remote.submittedAt || remote.startedAt || '',
-    )
+    cloudStamp.set(row.id, attemptStamp(remote))
   }
   const local = await listAttempts()
   const need = local.filter((a) => {
     const remoteAt = cloudStamp.get(a.id)
-    const localAt = a.submittedAt || a.startedAt || ''
+    const localAt = attemptStamp(a)
     return remoteAt == null || remoteAt < localAt
   })
   if (!need.length) return 0

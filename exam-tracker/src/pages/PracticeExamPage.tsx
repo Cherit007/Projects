@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AiExplain } from '../components/AiExplain'
+import { PaceSummary } from '../components/PracticeInsightsPanel'
+import { useProgress } from '../hooks/useProgress'
+import {
+  catchUpSections,
+  formatMarks,
+  openSection,
+  sectionResults,
+} from '../utils/examSimulation'
+import { MISTAKE_REASONS } from '../utils/practiceInsights'
+import { todayIso } from '../utils/spacedRepetition'
 import { useQuestionBank } from '../hooks/useQuestionBank'
 import {
   ANSWER_KEYS,
@@ -19,6 +29,7 @@ export function PracticeExamPage() {
   const { attemptId = '' } = useParams()
   const navigate = useNavigate()
   const { loadAttemptBundle, saveAttempt } = useQuestionBank()
+  const { bumpRevisions, addMock } = useProgress()
 
   const [mode, setMode] = useState<Mode>('loading')
   const [attempt, setAttempt] = useState<PracticeAttempt | null>(null)
@@ -48,8 +59,11 @@ export function PracticeExamPage() {
   const currentState: QuestionAttemptState =
     (currentId && attempt?.answers[currentId]) || emptyAttemptState()
 
-  const remainingMs = attempt
-    ? Math.max(0, new Date(attempt.endsAt).getTime() - now)
+  const sim = attempt?.simulation
+  const activeSection = sim?.sections[sim.active]
+  const deadline = sim?.sectionEndsAt ?? attempt?.endsAt
+  const remainingMs = deadline
+    ? Math.max(0, new Date(deadline).getTime() - now)
     : 0
 
   const load = useCallback(async () => {
@@ -64,8 +78,33 @@ export function PracticeExamPage() {
     }
     setAttempt(bundle.attempt)
     setQuestions(bundle.questions)
+    const loadedSim = bundle.attempt.simulation
     if (bundle.attempt.status === 'submitted') {
       setMode('result')
+    } else if (loadedSim) {
+      if (!loadedSim.sectionEndsAt) {
+        setMode('instructions')
+        return
+      }
+      const caught = catchUpSections(bundle.attempt)
+      if (!caught) {
+        const done: PracticeAttempt = {
+          ...bundle.attempt,
+          status: 'submitted',
+          submittedAt: new Date().toISOString(),
+        }
+        setAttempt(done)
+        await saveAttempt(done)
+        setMode('result')
+        return
+      }
+      if (caught !== bundle.attempt) {
+        setAttempt(caught)
+        await saveAttempt(caught)
+      }
+      const s = caught.simulation!.sections[caught.simulation!.active]!
+      setIndex(s.start)
+      setMode('exam')
     } else {
       // Fresh or resume → instructions first if not visited any
       const anyVisited = Object.values(bundle.attempt.answers).some(
@@ -82,7 +121,7 @@ export function PracticeExamPage() {
         setMode('instructions')
       }
     }
-  }, [attemptId, loadAttemptBundle])
+  }, [attemptId, loadAttemptBundle, saveAttempt])
 
   useEffect(() => {
     void load()
@@ -101,6 +140,7 @@ export function PracticeExamPage() {
 
   const persist = useCallback(
     async (next: PracticeAttempt) => {
+      attemptRef.current = next
       setAttempt(next)
       if (savingRef.current) return
       savingRef.current = true
@@ -185,16 +225,54 @@ export function PracticeExamPage() {
       status: 'submitted',
       submittedAt: new Date().toISOString(),
     }
-    await persist(next)
+    if (cur.status === 'submitted') return
+    attemptRef.current = next
+    setAttempt(next)
+    await saveAttempt(next)
+    const missed = questions
+      .filter((q) => {
+        const c = next.answers[q.id]?.choice
+        return c != null && c !== q.answerKey
+      })
+      .map((q) => q.topicId)
+    bumpRevisions(missed)
     setConfirmSubmit(false)
     setMode('result')
-  }, [persist])
+  }, [saveAttempt, questions, bumpRevisions])
+
+  const advanceSection = useCallback(
+    async (next: PracticeAttempt | null) => {
+      if (!next?.simulation) {
+        await submit()
+        return
+      }
+      attemptRef.current = next
+      setAttempt(next)
+      setConfirmSubmit(false)
+      setNow(Date.now())
+      setIndex(next.simulation.sections[next.simulation.active]!.start)
+      await saveAttempt(next)
+    },
+    [saveAttempt, submit],
+  )
 
   useEffect(() => {
     if (mode !== 'exam' || !attempt) return
     if (remainingMs > 0) return
+    if (attempt.simulation) {
+      const next = catchUpSections(attempt)
+      if (next !== attempt) void advanceSection(next)
+      return
+    }
     void submit()
-  }, [mode, attempt, remainingMs, submit])
+  }, [mode, attempt, remainingMs, submit, advanceSection])
+
+  const saveReviewEdit = (next: PracticeAttempt) => {
+    const stamped = { ...next, updatedAt: new Date().toISOString() }
+    attemptRef.current = stamped
+    setAttempt(stamped)
+    void saveAttempt(stamped)
+  }
 
   const score = useMemo(() => {
     if (!attempt || attempt.status !== 'submitted') return null
@@ -202,6 +280,23 @@ export function PracticeExamPage() {
   }, [attempt, questions])
 
   const startExam = () => {
+    const pending = attemptRef.current
+    if (pending?.simulation) {
+      const simNow = pending.simulation
+      if (simNow.sectionEndsAt) {
+        setIndex(simNow.sections[simNow.active]!.start)
+        setMode('exam')
+        return
+      }
+      const started = openSection(pending, 0)
+      attemptRef.current = started
+      setAttempt(started)
+      setNow(Date.now())
+      setIndex(0)
+      setMode('exam')
+      void saveAttempt(started)
+      return
+    }
     setIndex(0)
     setMode('exam')
     const cur = attemptRef.current
@@ -279,6 +374,20 @@ export function PracticeExamPage() {
                 </tr>
               </thead>
               <tbody>
+                {sim ? (
+                  sim.sections.map((s, i) => (
+                    <tr key={s.name}>
+                      <td>{i + 1}</td>
+                      <td>
+                        {s.name} · {s.durationSec / 60} min
+                      </td>
+                      <td>{s.count}</td>
+                      <td>{formatMarks(s.count * s.marksCorrect)}</td>
+                      <td>{formatMarks(s.marksCorrect)}</td>
+                      <td>{formatMarks(s.marksWrong)}</td>
+                    </tr>
+                  ))
+                ) : (
                 <tr>
                   <td>1</td>
                   <td>Sectional</td>
@@ -287,6 +396,7 @@ export function PracticeExamPage() {
                   <td>{attempt.config.marksCorrect}</td>
                   <td>{attempt.config.marksWrong}</td>
                 </tr>
+                )}
               </tbody>
             </table>
 
@@ -310,6 +420,13 @@ export function PracticeExamPage() {
             </ul>
 
             <ol className="ob-instr-steps">
+              {sim ? (
+                <li>
+                  Each section has its own timer. When a section ends, the next
+                  one opens and you can't go back.
+                </li>
+              ) : (
+                <>
               <li>
                 Total of {Math.round(attempt.config.durationSec / 60)} mins
                 duration will be given to attempt all the questions.
@@ -319,6 +436,8 @@ export function PracticeExamPage() {
                 {attempt.config.marksCorrect === 1 ? '' : 's'}; wrong answers
                 deduct {attempt.config.marksWrong}.
               </li>
+                </>
+              )}
               <li>
                 Use <em>Mark for Review &amp; Next</em> to flag a question and
                 move on. You can return via the palette.
@@ -339,7 +458,11 @@ export function PracticeExamPage() {
             </select>
           </label>
           <button type="button" className="ob-start-btn" onClick={startExam}>
-            Start Test in Sectional Tests Interface
+            {sim
+              ? sim.sectionEndsAt
+                ? 'Resume test'
+                : 'Start exam simulation'
+              : 'Start Test in Sectional Tests Interface'}
           </button>
         </footer>
       </div>
@@ -347,6 +470,21 @@ export function PracticeExamPage() {
   }
 
   if (mode === 'result' && score) {
+    const sections = sectionResults(attempt, score)
+    const saveMock = () => {
+      if (!sim || attempt.mockSaved) return
+      addMock({
+        examId: sim.examId,
+        source: 'ExamPulse',
+        score: score.marks,
+        maxScore: score.maxMarks,
+        date: todayIso(),
+        note: attempt.topicTitle,
+        stage: sim.stage,
+        sections: Object.fromEntries(sections.map((s) => [s.key, s.accuracy])),
+      })
+      saveReviewEdit({ ...attempt, mockSaved: true })
+    }
     return (
       <div className="ob-shell ob-result">
         <header className="ob-header">
@@ -376,7 +514,52 @@ export function PracticeExamPage() {
               <strong>{score.marked}</strong>
             </div>
           </div>
+          {sections.length > 0 && (
+            <div className="pi-table-wrap">
+              <table className="pi-table">
+                <thead>
+                  <tr>
+                    <th>Section</th>
+                    <th>Score</th>
+                    <th>Right</th>
+                    <th>Wrong</th>
+                    <th>Skipped</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sections.map((s) => (
+                    <tr key={s.name}>
+                      <td>{s.name}</td>
+                      <td>
+                        {s.marks}/{s.maxMarks}
+                      </td>
+                      <td>{s.correct}</td>
+                      <td>{s.wrong}</td>
+                      <td>{s.skipped}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <PaceSummary attempt={attempt} questions={questions} />
+          {score.wrong > 0 && (
+            <p className="pi-muted">
+              {score.wrong} wrong answer{score.wrong === 1 ? '' : 's'} will be due
+              for review tomorrow. Tag the reason for each in Review solutions.
+            </p>
+          )}
           <div className="pex-result-actions">
+            {sim && (
+              <button
+                type="button"
+                className="btn ghost-btn"
+                disabled={attempt.mockSaved}
+                onClick={saveMock}
+              >
+                {attempt.mockSaved ? 'Saved to mock history' : 'Save to mock history'}
+              </button>
+            )}
             <button
               type="button"
               className="btn primary"
@@ -409,8 +592,12 @@ export function PracticeExamPage() {
       ? score.perQuestion.find((p) => p.questionId === currentId)
       : null
 
+  const sectionEnd = activeSection ? activeSection.start + activeSection.count - 1 : total - 1
+  const hasNextSection = Boolean(sim && sim.active < sim.sections.length - 1)
+  const finishLabel = hasNextSection ? 'Finish section' : 'Submit'
+
   const saveAndNext = () => {
-    if (index >= total - 1) {
+    if (index >= sectionEnd) {
       setConfirmSubmit(true)
       return
     }
@@ -418,7 +605,7 @@ export function PracticeExamPage() {
   }
 
   const markReviewAndNext = () => {
-    const nextIdx = Math.min(total - 1, index + 1)
+    const nextIdx = Math.min(sectionEnd, index + 1)
     patchCurrent({ markedForReview: true }, { go: nextIdx })
   }
 
@@ -437,9 +624,27 @@ export function PracticeExamPage() {
       <div className="ob-subhead">
         <div className="ob-sections">
           <span>Sections</span>
-          <button type="button" className="ob-sec-pill active">
-            Sectional
-          </button>
+          {sim ? (
+            sim.sections.map((s, i) => (
+              <button
+                key={s.name}
+                type="button"
+                className={`ob-sec-pill${
+                  (isReview ? index >= s.start && index < s.start + s.count : i === sim.active)
+                    ? ' active'
+                    : ''
+                }`}
+                disabled={!isReview && i !== sim.active}
+                onClick={() => isReview && setIndex(s.start)}
+              >
+                {s.name}
+              </button>
+            ))
+          ) : (
+            <button type="button" className="ob-sec-pill active">
+              Sectional
+            </button>
+          )}
         </div>
         <label className="ob-lang">
           Language
@@ -460,7 +665,7 @@ export function PracticeExamPage() {
                 className="ob-pause"
                 onClick={() => setConfirmSubmit(true)}
               >
-                Submit
+                {finishLabel}
               </button>
             </>
           ) : (
@@ -576,6 +781,34 @@ export function PracticeExamPage() {
                       />
                     </div>
                   )}
+                  {reviewRow && !reviewRow.isCorrect && (
+                    <div className="pi-reasons" role="group" aria-label="Mistake reason">
+                      <span>
+                        {reviewRow.isSkipped ? 'Add to review as' : 'Why did you miss it?'}
+                      </span>
+                      {MISTAKE_REASONS.map(([reason, label]) => (
+                        <button
+                          key={reason}
+                          type="button"
+                          aria-pressed={currentState.mistakeReason === reason}
+                          className={currentState.mistakeReason === reason ? 'on' : undefined}
+                          onClick={() => {
+                            const { mistakeReason: prev, ...rest } = currentState
+                            saveReviewEdit({
+                              ...attempt,
+                              answers: {
+                                ...attempt.answers,
+                                [currentQ.id]:
+                                  prev === reason ? rest : { ...rest, mistakeReason: reason },
+                              },
+                            })
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <AiExplain
                     key={currentQ.id}
                     question={currentQ}
@@ -666,6 +899,9 @@ export function PracticeExamPage() {
               </div>
               <div className="ob-pal-grid">
                 {attempt.questionIds.map((qid, i) => {
+                  if (!isReview && activeSection && (i < activeSection.start || i > sectionEnd)) {
+                    return null
+                  }
                   const st = attempt.answers[qid] ?? emptyAttemptState()
                   const row = score?.perQuestion[i]
                   let cls = 'ob-pal'
@@ -713,7 +949,7 @@ export function PracticeExamPage() {
                     className="ob-btn solid"
                     onClick={() => setConfirmSubmit(true)}
                   >
-                    Submit
+                    {finishLabel}
                   </button>
                 )}
               </div>
@@ -725,18 +961,25 @@ export function PracticeExamPage() {
       {confirmSubmit && (
         <div className="pex-modal" role="dialog" aria-modal="true">
           <div className="pex-modal-card">
-            <h2>Submit test?</h2>
+            <h2>{hasNextSection ? `Finish ${activeSection?.name}?` : 'Submit test?'}</h2>
             <p>
-              Answered {answered}/{total}. Marked {marked}. Time left{' '}
+              {hasNextSection
+                ? 'The next section starts now and you can’t return to this one. '
+                : `Answered ${answered}/${total}. Marked ${marked}. `}
+              Time left{' '}
               {formatClock(remainingMs)}.
             </p>
             <div className="pex-result-actions">
               <button
                 type="button"
                 className="btn primary"
-                onClick={() => void submit()}
+                onClick={() =>
+                  hasNextSection && sim
+                    ? void advanceSection(openSection(attemptRef.current ?? attempt, sim.active + 1))
+                    : void submit()
+                }
               >
-                Submit now
+                {hasNextSection ? 'Next section' : 'Submit now'}
               </button>
               <button
                 type="button"

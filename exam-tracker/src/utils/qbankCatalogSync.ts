@@ -10,6 +10,7 @@ import {
   GAGAN_CATALOG_DOC,
   GAGAN_CATALOG_QUESTIONS,
   GAGAN_CATALOG_ROOT,
+  isRetiredCatalogQuestion,
 } from '../data/gaganCatalogMeta'
 import type { AnswerKey, BankQuestion } from './questionBank'
 import { listQuestions, putQuestions } from './questionBankDb'
@@ -102,8 +103,13 @@ export async function pullCatalogQbank(): Promise<CatalogPullResult> {
     const upserts: BankQuestion[] = []
     let added = 0
     let updated = 0
+    let retired = 0
 
     for (const row of snap.docs) {
+      if (isRetiredCatalogQuestion(row.id)) {
+        retired += 1
+        continue
+      }
       const next = rowToQuestion(row.id, row.data() as CatalogRow)
       if (!next) continue
       const prev = byId.get(row.id)
@@ -136,10 +142,10 @@ export async function pullCatalogQbank(): Promise<CatalogPullResult> {
     }
 
     return {
-      pulled: snap.size,
+      pulled: snap.size - retired,
       added,
       updated,
-      totalCatalog: snap.size,
+      totalCatalog: snap.size - retired,
       signedIn: true,
     }
   })().finally(() => {

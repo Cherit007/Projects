@@ -1,6 +1,7 @@
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore'
 import { getFirebaseDb } from './firebase'
 import type { AppState, ErrorEntry, MockScore } from '../hooks/useProgress'
+import { mergeCutoffTargets, normalizeCutoffTargets } from '../utils/cutoffGap'
 import { mergeExamGroups, normalizeExamGroups } from '../utils/examGroups'
 import type { RevisionCard } from '../utils/spacedRepetition'
 import {
@@ -116,6 +117,7 @@ export function normalizeCloudState(raw: unknown): AppState | null {
     examGroups: normalizeExamGroups(p.examGroups),
     videoLibrary: normalizeVideoEntries(p.videoLibrary),
     videoQueues: normalizeVideoQueues(p.videoQueues),
+    cutoffTargets: normalizeCutoffTargets(p.cutoffTargets),
   }
 }
 
@@ -181,6 +183,7 @@ export function mergeAppState(local: AppState, cloud: AppState): AppState {
     examGroups: mergeExamGroups(local.examGroups, cloud.examGroups),
     videoLibrary: mergeVideoEntries(local.videoLibrary, cloud.videoLibrary),
     videoQueues: mergeVideoQueues(local.videoQueues, cloud.videoQueues),
+    cutoffTargets: mergeCutoffTargets(local.cutoffTargets ?? {}, cloud.cutoffTargets ?? {}),
   }
 }
 
@@ -249,6 +252,11 @@ export function scheduleCloudSave(state: AppState) {
       console.warn('Cloud sync failed', err)
     })
   }, 700)
+}
+
+/** Adopt state written by another window so a later flush can't restore stale data. */
+export function adoptExternalCloudState(state: AppState) {
+  if (queuedState) queuedState = state
 }
 
 export async function flushCloudSave(

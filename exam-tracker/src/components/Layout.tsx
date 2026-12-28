@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthContext'
 import { useProgress } from '../hooks/useProgress'
 import { AppNavLink } from './AppNavLink'
 import { AuthBar } from './AuthBar'
+import { GlobalSearch } from './GlobalSearch'
 import {
   QuickScratchpad,
   useQuickScratchpadShortcut,
@@ -227,6 +228,7 @@ export function Layout() {
           </nav>
 
           <div className="topbar-aside">
+            <GlobalSearch />
             <div className="pulse-meter" aria-label="Today’s pulse">
               <span className="pulse-pct">{stats.pct}%</span>
               <span className="pulse-sep" aria-hidden />
