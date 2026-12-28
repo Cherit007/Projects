@@ -31,6 +31,10 @@ export type BankQuestion = {
     | 'catalog'
     | 'note-cloze'
   difficulty?: 'easy' | 'medium' | 'hard'
+  /** Exam the question came from, e.g. 'SSC CGL'. */
+  examTag?: string
+  /** Exam cycle year. */
+  examYear?: number
   createdAt: string
   updatedAt: string
 }
@@ -44,12 +48,38 @@ export type PracticeConfig = {
   shuffle: boolean
 }
 
+export type MistakeReason = 'concept' | 'silly' | 'time'
+
 export type QuestionAttemptState = {
   choice: AnswerKey | null
   /** Accumulated active time on this question (ms) */
   timeSpentMs: number
   markedForReview: boolean
   visited: boolean
+  /** Set during review for wrong or skipped answers. */
+  mistakeReason?: MistakeReason
+}
+
+export type AttemptSection = {
+  name: string
+  area: string
+  /** Index of the first question in questionIds. */
+  start: number
+  count: number
+  durationSec: number
+  marksCorrect: number
+  marksWrong: number
+}
+
+export type AttemptSimulation = {
+  templateId: string
+  examId: string
+  stage: 'prelims' | 'mains' | 'sectional'
+  sections: AttemptSection[]
+  /** Index of the section currently open. */
+  active: number
+  /** Wall-clock end of the active section; unset until the test starts. */
+  sectionEndsAt?: string
 }
 
 export type PracticeAttempt = {
@@ -64,6 +94,11 @@ export type PracticeAttempt = {
   endsAt: string
   submittedAt?: string
   status: 'in_progress' | 'submitted'
+  /** Last edit time, so review notes added after submitting still sync. */
+  updatedAt?: string
+  simulation?: AttemptSimulation
+  /** Mock history entry created from this attempt. */
+  mockSaved?: boolean
 }
 
 export type AttemptScore = {
@@ -166,9 +201,22 @@ export function scoreAttempt(
       markedForReview: st.markedForReview,
     }
   })
-  const marks =
+  let marks =
     correct * attempt.config.marksCorrect - wrong * attempt.config.marksWrong
-  const maxMarks = attempt.questionIds.length * attempt.config.marksCorrect
+  let maxMarks = attempt.questionIds.length * attempt.config.marksCorrect
+  if (attempt.simulation) {
+    marks = 0
+    maxMarks = 0
+    for (const s of attempt.simulation.sections) {
+      const rows = perQuestion.slice(s.start, s.start + s.count)
+      for (const r of rows) {
+        if (r.isCorrect) marks += s.marksCorrect
+        else if (!r.isSkipped) marks -= s.marksWrong
+      }
+      maxMarks += s.count * s.marksCorrect
+    }
+    maxMarks = Math.round(maxMarks * 100) / 100
+  }
   const attempted = correct + wrong
   return {
     correct,

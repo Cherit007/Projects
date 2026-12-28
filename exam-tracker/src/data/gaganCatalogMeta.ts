@@ -191,7 +191,7 @@ export const GAGAN_CATALOG_TOPICS: GaganCatalogTopic[] = [
     label: 'Probability',
     batch: 3,
   },
-  // Batch 4 — Practice King remainder + Concept King Mains
+  // Batch 4
   {
     packId: 'gagan-statistics-batch4',
     topicId: 'qa-statistics',
@@ -204,41 +204,6 @@ export const GAGAN_CATALOG_TOPICS: GaganCatalogTopic[] = [
     topicId: 'qa-ssc-mixed',
     promptPrefix: 'CHSL Q',
     label: 'CHSL Mains 2022',
-    batch: 4,
-  },
-  {
-    packId: 'gagan-number-system-mains-batch4',
-    topicId: 'qa-number-system',
-    promptPrefix: 'NS Mains Q',
-    label: 'Number System (Mains)',
-    batch: 4,
-  },
-  {
-    packId: 'gagan-simplification-mains-batch4',
-    topicId: 'qa-simplification',
-    promptPrefix: 'Simp Mains Q',
-    label: 'Simplification (Mains)',
-    batch: 4,
-  },
-  {
-    packId: 'gagan-lcm-hcf-mains-batch4',
-    topicId: 'qa-lcm-hcf',
-    promptPrefix: 'LCM Mains Q',
-    label: 'LCM & HCF (Mains)',
-    batch: 4,
-  },
-  {
-    packId: 'gagan-percentage-mains-batch4',
-    topicId: 'qa-percentage',
-    promptPrefix: 'Pct Mains Q',
-    label: 'Percentage (Mains)',
-    batch: 4,
-  },
-  {
-    packId: 'gagan-profit-loss-mains-batch4',
-    topicId: 'qa-profit-loss',
-    promptPrefix: 'P&L Mains Q',
-    label: 'Profit & Loss (Mains)',
     batch: 4,
   },
 ]
@@ -260,3 +225,16 @@ for (const t of GAGAN_CATALOG_TOPICS) {
 export const GAGAN_CATALOG_ROOT = 'catalog'
 export const GAGAN_CATALOG_DOC = 'gaganQbank'
 export const GAGAN_CATALOG_QUESTIONS = 'questions'
+
+/** Packs removed from the catalog because they duplicated Batch 1. */
+export const RETIRED_CATALOG_PACK_IDS = [
+  'gagan-number-system-mains-batch4',
+  'gagan-simplification-mains-batch4',
+  'gagan-lcm-hcf-mains-batch4',
+  'gagan-percentage-mains-batch4',
+  'gagan-profit-loss-mains-batch4',
+]
+
+export function isRetiredCatalogQuestion(id: string): boolean {
+  return RETIRED_CATALOG_PACK_IDS.some((pack) => id.startsWith(`${pack}-q`))
+}

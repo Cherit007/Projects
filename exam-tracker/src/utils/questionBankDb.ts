@@ -1,3 +1,4 @@
+import { isRetiredCatalogQuestion } from '../data/gaganCatalogMeta'
 import type { BankQuestion, PracticeAttempt } from './questionBank'
 
 const DB_NAME = 'exampulse-qbank-v1'
@@ -46,9 +47,13 @@ export async function listQuestions(): Promise<BankQuestion[]> {
   const rows = await reqToPromise(tx.objectStore(Q_STORE).getAll())
   await txDone(tx)
   db.close()
-  return (rows as BankQuestion[]).sort((a, b) =>
-    b.createdAt.localeCompare(a.createdAt),
-  )
+  let list = rows as BankQuestion[]
+  if (list.some((q) => isRetiredCatalogQuestion(q.id))) {
+    // Keep retired questions only while a past attempt still references them.
+    const used = new Set((await listAttempts()).flatMap((a) => a.questionIds))
+    list = list.filter((q) => !isRetiredCatalogQuestion(q.id) || used.has(q.id))
+  }
+  return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
 export async function putQuestion(q: BankQuestion): Promise<void> {

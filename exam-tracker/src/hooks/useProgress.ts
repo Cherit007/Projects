@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { EXAMS, examTopicIds, examsSharingTopic } from '../data/exams'
 import { TOPICS } from '../data/topics'
-import { bindCloudSaveLifecycle, scheduleCloudSave } from '../lib/cloudSync'
+import {
+  adoptExternalCloudState,
+  bindCloudSaveLifecycle,
+  scheduleCloudSave,
+} from '../lib/cloudSync'
 import {
   dueRevisions,
   reviewCard,
@@ -9,6 +13,12 @@ import {
   todayIso,
   type RevisionCard,
 } from '../utils/spacedRepetition'
+import {
+  cutoffKey,
+  normalizeCutoffTargets,
+  type CutoffStage,
+  type CutoffTargets,
+} from '../utils/cutoffGap'
 import type { ExamGroup } from '../utils/examGroups'
 import { normalizeExamGroups } from '../utils/examGroups'
 import type { VideoEntry } from '../utils/videoLibrary'
@@ -93,6 +103,8 @@ export type AppState = {
   videoLibrary: VideoEntry[]
   /** Named ordered study queues of video ids */
   videoQueues: VideoQueue[]
+  /** User-edited cutoff targets per exam and stage */
+  cutoffTargets: CutoffTargets
 }
 
 const EMPTY: AppState = {
@@ -114,6 +126,7 @@ const EMPTY: AppState = {
   examGroups: [],
   videoLibrary: [],
   videoQueues: [],
+  cutoffTargets: {},
 }
 
 function asMasteryMap(v: unknown): Record<string, MasteryLevel> {
@@ -192,6 +205,7 @@ function readStorage(): AppState {
       examGroups: normalizeExamGroups(parsed.examGroups),
       videoLibrary: normalizeVideoEntries(parsed.videoLibrary),
       videoQueues: normalizeVideoQueues(parsed.videoQueues),
+      cutoffTargets: normalizeCutoffTargets(parsed.cutoffTargets),
     }
   } catch {
     return { ...EMPTY }
@@ -205,6 +219,13 @@ const listeners = new Set<() => void>()
 // Flush progress/YouTube library when mobile Chrome backgrounds the tab
 if (typeof window !== 'undefined') {
   bindCloudSaveLifecycle(() => memoryCache)
+  // Practice drills open in a second window; keep both windows in step.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== STORAGE_KEY || !e.newValue) return
+    memoryCache = readStorage()
+    adoptExternalCloudState(memoryCache)
+    emit()
+  })
 }
 
 function emit() {
@@ -285,6 +306,7 @@ export function useProgress() {
     examGroups,
     videoLibrary,
     videoQueues,
+    cutoffTargets,
   } = state
 
   const toggleTopic = useCallback((topicId: string) => {
@@ -521,6 +543,34 @@ export function useProgress() {
       errorLog: memoryCache.errorLog.filter((e) => e.id !== id),
     })
   }, [])
+
+  /** Bring revision forward for topics missed in a practice test. */
+  const bumpRevisions = useCallback((topicIds: string[]) => {
+    if (!topicIds.length) return
+    const next = { ...memoryCache.revision }
+    for (const id of new Set(topicIds)) {
+      const card = next[id]
+      next[id] = card ? reviewCard(card, 0, todayIso()) : scheduleFirstReview(id)
+    }
+    persist({ ...memoryCache, revision: next })
+  }, [])
+
+  const setCutoffTarget = useCallback(
+    (examId: string, stage: CutoffStage, score: number, maxScore: number) => {
+      persist({
+        ...memoryCache,
+        cutoffTargets: {
+          ...memoryCache.cutoffTargets,
+          [cutoffKey(examId, stage)]: {
+            score,
+            maxScore,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      })
+    },
+    [],
+  )
 
   const reviewRevision = useCallback((topicId: string, quality: 0 | 1) => {
     const card = memoryCache.revision[topicId]
@@ -955,6 +1005,10 @@ export function useProgress() {
         incoming.videoQueues !== undefined
           ? normalizeVideoQueues(incoming.videoQueues)
           : memoryCache.videoQueues,
+      cutoffTargets:
+        incoming.cutoffTargets !== undefined
+          ? normalizeCutoffTargets(incoming.cutoffTargets)
+          : memoryCache.cutoffTargets,
     })
   }, [])
 
@@ -1046,6 +1100,9 @@ export function useProgress() {
     examGroups,
     videoLibrary,
     videoQueues,
+    cutoffTargets,
+    setCutoffTarget,
+    bumpRevisions,
     toggleTopic,
     setTopic,
     toggleSubtopic,

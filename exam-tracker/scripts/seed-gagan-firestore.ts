@@ -24,6 +24,7 @@ import { GAGAN_BATCH2_PACKS } from '../src/data/gaganBatch2'
 import { GAGAN_BATCH3_PACKS } from '../src/data/gaganBatch3'
 import { GAGAN_BATCH4_PACKS } from '../src/data/gaganBatch4'
 import type { GaganSeedPack } from '../src/data/gaganBatch1'
+import { isRetiredCatalogQuestion } from '../src/data/gaganCatalogMeta'
 
 const dryRun = process.argv.includes('--dry-run')
 
@@ -150,6 +151,15 @@ Also publish firestore.rules so signed-in users can read catalog/gaganQbank/**.
     written += slice.length
     console.log(`Upserted ${written}/${questions.length}`)
   }
+
+  const existing = await col.select().get()
+  const retired = existing.docs.filter((d) => isRetiredCatalogQuestion(d.id))
+  for (let i = 0; i < retired.length; i += BATCH_LIMIT) {
+    const batch = db.batch()
+    for (const d of retired.slice(i, i + BATCH_LIMIT)) batch.delete(d.ref)
+    await batch.commit()
+  }
+  if (retired.length) console.log(`Removed ${retired.length} retired questions`)
 
   await db
     .collection('catalog')

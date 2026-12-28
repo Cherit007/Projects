@@ -1,6 +1,6 @@
 /**
  * Gagan Practice King — Batch 3 (Ch.16–25).
- * Batch 4 continues with Statistics + CHSL Mains + Concept King ClassNotes.
+ * Batch 4 continues with Statistics + CHSL Mains.
  */
 
 import {

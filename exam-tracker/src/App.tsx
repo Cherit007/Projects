@@ -28,6 +28,7 @@ import { VideosPage } from './pages/VideosPage'
 import { VideoNotesCapturePage } from './pages/VideoNotesCapturePage'
 import { VideoSectionNotesPage } from './pages/VideoSectionNotesPage'
 import './App.css'
+import './insights.css'
 
 const useHashRouter = import.meta.env.BASE_URL.includes('/Projects/exam-tracker')
 

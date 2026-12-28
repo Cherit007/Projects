@@ -12,6 +12,8 @@ import {
   PERCENTAGE_ANSWER_KEY,
   PERCENTAGE_PACK_TOPIC_ID,
 } from '../data/percentageChampionPack'
+import { PracticeInsightsPanel } from '../components/PracticeInsightsPanel'
+import { SimulationPanel } from '../components/SimulationPanel'
 import { TOPICS } from '../data/topics'
 import type { Topic, TopicArea } from '../data/types'
 import { useQuestionBank } from '../hooks/useQuestionBank'
@@ -22,7 +24,15 @@ import {
   newId,
   scoreAttempt,
   type AnswerKey,
+  type BankQuestion,
 } from '../utils/questionBank'
+import type { SimulationTemplate } from '../utils/examSimulation'
+import {
+  examFilterOptions,
+  matchesExamFilter,
+  UNKNOWN_TAG,
+  type ExamFilter,
+} from '../utils/questionExamTag'
 import {
   buildQuestionStatusIndex,
   countByMode,
@@ -95,11 +105,13 @@ export function PracticePage() {
     ready,
     error,
     questions,
+    scoringQuestions,
     attempts,
     countsByTopic,
     addQuestions,
     removeQuestion,
     startAttempt,
+    startSimulation,
     removeAttempt,
     syncCatalogBank,
   } = useQuestionBank()
@@ -110,6 +122,10 @@ export function PracticePage() {
   )
   const [areaFilter, setAreaFilter] = useState<TopicArea | 'all'>('all')
   const [poolMode, setPoolMode] = useState<QuestionPoolMode>('all')
+  const [view, setView] = useState<'bank' | 'analysis' | 'simulate'>('bank')
+  const [examFilter, setExamFilter] = useState<ExamFilter>({ exam: 'all', year: 'all' })
+  const [ingestExam, setIngestExam] = useState('')
+  const [ingestYear, setIngestYear] = useState('')
   const [preset, setPreset] = useState<DrillPreset>('topic')
   const [qCount, setQCount] = useState(PRESETS.topic.q)
   const [mins, setMins] = useState(PRESETS.topic.mins)
@@ -141,6 +157,28 @@ export function PracticePage() {
     [attempts, questions],
   )
 
+  const examOptions = useMemo(
+    () => examFilterOptions(questions, examFilter.exam),
+    [questions, examFilter.exam],
+  )
+  const examFiltered = useMemo(
+    () => questions.filter((q) => matchesExamFilter(q, examFilter)),
+    [questions, examFilter],
+  )
+  const filteredCounts = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const q of examFiltered) m.set(q.topicId, (m.get(q.topicId) ?? 0) + 1)
+    return m
+  }, [examFiltered])
+  const dueQuestions = useMemo(
+    () => questions.filter((q) => statusIndex.due.has(q.id)),
+    [questions, statusIndex],
+  )
+  const ingestTag = {
+    examTag: ingestExam.trim() || undefined,
+    examYear: /^(19|20)\d\d$/.test(ingestYear) ? Number(ingestYear) : undefined,
+  }
+
   const gaganMixTopicIds = useMemo(() => [...GAGAN_CATALOG_TOPIC_IDS], [])
 
   const bankTopics = useMemo(() => {
@@ -168,8 +206,8 @@ export function PracticePage() {
   )
 
   const selectedPool = useMemo(
-    () => questions.filter((q) => selectedIds.includes(q.topicId)),
-    [questions, selectedIds],
+    () => examFiltered.filter((q) => selectedIds.includes(q.topicId)),
+    [examFiltered, selectedIds],
   )
 
   const filteredPool = useMemo(
@@ -195,7 +233,7 @@ export function PracticePage() {
     const set = new Set(selectedIds)
     return attempts
       .filter((a) => {
-        if (set.has(a.topicId)) return true
+        if (set.has(a.topicId) || a.simulation) return true
         if (a.topicId.startsWith('multi:')) {
           return a.topicId
             .slice(6)
@@ -331,6 +369,7 @@ export function PracticePage() {
           prompt: d.prompt,
           explanation: d.explanation,
           solutionImageDataUrl: d.solutionImageDataUrl,
+          ...ingestTag,
         })),
       )
       setDrafts([])
@@ -397,6 +436,7 @@ export function PracticePage() {
           solutionImageDataUrl: it.solutionImageDataUrl,
           source: 'ocr-screenshot' as const,
           prompt: `Q${it.number}`,
+          ...ingestTag,
         })),
       )
       setSelectedIds((prev) =>
@@ -412,6 +452,41 @@ export function PracticePage() {
     } finally {
       setOcrBusy(false)
       setOcrLabel('')
+    }
+  }
+
+  const startPool = async (pool: BankQuestion[], title: string) => {
+    if (!pool.length) return
+    setBusy(true)
+    setMsg('')
+    try {
+      const topicIds = [...new Set(pool.map((q) => q.topicId))]
+      const count = Math.min(pool.length, Math.max(1, qCount))
+      const attempt = await startAttempt(topicIds[0]!, {
+        questionCount: count,
+        durationSec: Math.max(60, Math.round((mins * 60 * count) / Math.max(1, qCount))),
+        marksCorrect,
+        marksWrong,
+        shuffle,
+      }, { topicIds, title, poolQuestionIds: pool.map((q) => q.id) })
+      openExamWindow(attempt.id)
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Could not start')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const onSimulate = async (t: SimulationTemplate) => {
+    setBusy(true)
+    setMsg('')
+    try {
+      const attempt = await startSimulation(t)
+      openExamWindow(attempt.id)
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Could not start simulation')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -550,6 +625,61 @@ export function PracticePage() {
         </div>
       )}
 
+      <div className="pb-mode-row pi-views" role="tablist" aria-label="Practice views">
+        {(
+          [
+            ['bank', 'Question bank'],
+            ['simulate', 'Exam simulation'],
+            ['analysis', 'Analysis'],
+          ] as const
+        ).map(([v, label]) => (
+          <button
+            key={v}
+            type="button"
+            role="tab"
+            aria-selected={view === v}
+            className={`pb-chip${view === v ? ' active' : ''}`}
+            onClick={() => setView(v)}
+          >
+            {label}
+          </button>
+        ))}
+        {statusIndex.reviewPending > 0 && (
+          <button
+            type="button"
+            className="pb-btn soft pi-due"
+            disabled={busy || !dueQuestions.length}
+            onClick={() => void startPool(dueQuestions, 'Mistake review')}
+          >
+            {dueQuestions.length
+              ? `Review ${dueQuestions.length} due mistake${dueQuestions.length === 1 ? '' : 's'}`
+              : `${statusIndex.reviewPending} mistake${statusIndex.reviewPending === 1 ? '' : 's'} scheduled for review`}
+          </button>
+        )}
+      </div>
+
+      {view === 'simulate' && (
+        <SimulationPanel
+          questions={questions}
+          busy={busy}
+          onStart={(t) => void onSimulate(t)}
+        />
+      )}
+      {view === 'analysis' && (
+        <PracticeInsightsPanel
+          attempts={attempts}
+          questions={scoringQuestions}
+          busy={busy}
+          onDrill={(ids) =>
+            void startPool(
+              questions.filter((q) => ids.includes(q.topicId)),
+              'Slow topics drill',
+            )
+          }
+        />
+      )}
+
+      {view === 'bank' && (
       <div className="pb-layout">
         <section className="pb-panel pb-topics" aria-label="Topic filters">
           <div className="pb-mode-row" role="tablist" aria-label="Question mode">
@@ -559,6 +689,7 @@ export function PracticePage() {
                 ['unused', 'Unused'],
                 ['incorrect', 'Incorrect'],
                 ['marked', 'Marked'],
+                ['due', 'Due for review'],
               ] as const
             ).map(([mode, label]) => (
               <button
@@ -572,6 +703,37 @@ export function PracticePage() {
                 {label} ({modeCounts[mode]})
               </button>
             ))}
+          </div>
+
+          <div className="pi-filters">
+            <label>
+              Exam
+              <select
+                value={examFilter.exam}
+                onChange={(e) => setExamFilter({ exam: e.target.value, year: 'all' })}
+              >
+                <option value="all">All exams</option>
+                {examOptions.exams.map(([e, n]) => (
+                  <option key={e} value={e}>
+                    {e === UNKNOWN_TAG ? 'Unknown' : e} ({n})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Year
+              <select
+                value={examFilter.year}
+                onChange={(e) => setExamFilter((f) => ({ ...f, year: e.target.value }))}
+              >
+                <option value="all">All years</option>
+                {examOptions.years.map(([y, n]) => (
+                  <option key={y} value={y}>
+                    {y === UNKNOWN_TAG ? 'Unknown' : y} ({n})
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
           <div className="pb-area-row">
@@ -598,7 +760,7 @@ export function PracticePage() {
 
           <div className="pb-topic-grid">
             {topicsVisible.map((t) => {
-              const count = countsByTopic.get(t.id) ?? 0
+              const count = filteredCounts.get(t.id) ?? 0
               const selected = selectedIds.includes(t.id)
               const unused = unusedPct(t.id)
               return (
@@ -785,7 +947,7 @@ export function PracticePage() {
             ) : (
               <ul className="pb-attempt-list">
                 {recentAttempts.map((a) => {
-                  const qs = questions.filter((q) =>
+                  const qs = scoringQuestions.filter((q) =>
                     a.questionIds.includes(q.id),
                   )
                   const score =
@@ -826,6 +988,7 @@ export function PracticePage() {
           </section>
         </aside>
       </div>
+      )}
 
       {/* Hidden OCR inputs */}
       <input
@@ -872,6 +1035,35 @@ export function PracticePage() {
           {scanPreview ? (
             <pre className="pb-scan-preview">{scanPreview.slice(0, 4000)}</pre>
           ) : null}
+
+          <div className="pi-filters">
+            <label>
+              Exam tag for new questions
+              <input
+                value={ingestExam}
+                placeholder="e.g. IBPS PO"
+                list="pi-exam-tags"
+                onChange={(e) => setIngestExam(e.target.value)}
+              />
+              <datalist id="pi-exam-tags">
+                {examOptions.exams
+                  .filter(([e]) => e !== UNKNOWN_TAG)
+                  .map(([e]) => (
+                    <option key={e} value={e} />
+                  ))}
+              </datalist>
+            </label>
+            <label>
+              Year
+              <input
+                value={ingestYear}
+                inputMode="numeric"
+                maxLength={4}
+                placeholder="2025"
+                onChange={(e) => setIngestYear(e.target.value.replace(/\D/g, ''))}
+              />
+            </label>
+          </div>
 
           <div className="pb-tools-grid">
             <label className="pb-file">

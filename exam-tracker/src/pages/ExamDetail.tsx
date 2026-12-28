@@ -1,4 +1,5 @@
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { CutoffTracker } from '../components/CutoffTracker'
 import { PreviousPapers } from '../components/PreviousPapers'
 import { ProgressRing } from '../components/ProgressRing'
 import { SyllabusChecklist } from '../components/SyllabusChecklist'
@@ -168,6 +169,11 @@ export function ExamDetail() {
                 </span>
               ))}
             </div>
+          </div>
+
+          <div className="info-block">
+            <h3>Cutoff gap</h3>
+            <CutoffTracker examId={exam.id} />
           </div>
 
           <div className="info-block">

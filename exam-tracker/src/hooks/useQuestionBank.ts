@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { onCloudReconciled } from '../lib/cloudEvents'
+import { isRetiredCatalogQuestion } from '../data/gaganCatalogMeta'
 import { TOPICS } from '../data/topics'
+import { buildSimulationAttempt, type SimulationTemplate } from '../utils/examSimulation'
 import {
   DEFAULT_PRACTICE_CONFIG,
   emptyAttemptState,
@@ -42,10 +44,16 @@ type AddInput = {
   solutionImageDataUrl?: string
   source?: BankQuestion['source']
   difficulty?: BankQuestion['difficulty']
+  examTag?: string
+  examYear?: number
 }
 
 export function useQuestionBank() {
-  const [questions, setQuestions] = useState<BankQuestion[]>([])
+  const [allQuestions, setQuestions] = useState<BankQuestion[]>([])
+  const questions = useMemo(
+    () => allQuestions.filter((q) => !isRetiredCatalogQuestion(q.id)),
+    [allQuestions],
+  )
   const [attempts, setAttempts] = useState<PracticeAttempt[]>([])
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
@@ -113,6 +121,8 @@ export function useQuestionBank() {
       solutionImageDataUrl: input.solutionImageDataUrl,
       source: input.source,
       difficulty: input.difficulty,
+      examTag: input.examTag?.trim() || undefined,
+      examYear: input.examYear || undefined,
       createdAt: now,
       updatedAt: now,
     }
@@ -137,6 +147,8 @@ export function useQuestionBank() {
       solutionImageDataUrl: input.solutionImageDataUrl,
       source: input.source,
       difficulty: input.difficulty,
+      examTag: input.examTag?.trim() || undefined,
+      examYear: input.examYear || undefined,
       createdAt: now,
       updatedAt: now,
     }))
@@ -182,7 +194,9 @@ export function useQuestionBank() {
         /* use IDB cache */
       }
       const latest = await listQuestions()
-      let pool = latest.filter((q) => idSet.has(q.topicId))
+      let pool = latest.filter(
+        (q) => idSet.has(q.topicId) && !isRetiredCatalogQuestion(q.id),
+      )
       if (opts?.poolQuestionIds?.length) {
         const allow = new Set(opts.poolQuestionIds)
         pool = pool.filter((q) => allow.has(q.id))
@@ -225,6 +239,21 @@ export function useQuestionBank() {
     [],
   )
 
+  const startSimulation = useCallback(async (template: SimulationTemplate) => {
+    try {
+      await pullCatalogQbank()
+    } catch {
+      /* use IDB cache */
+    }
+    const [latest, past] = await Promise.all([listQuestions(), listAttempts()])
+    const seen = new Set(past.flatMap((a) => a.questionIds))
+    const attempt = buildSimulationAttempt(template, latest, seen)
+    await putAttempt(attempt)
+    setAttempts((prev) => [attempt, ...prev])
+    scheduleQbankCloudSave()
+    return attempt
+  }, [])
+
   const saveAttempt = useCallback(async (attempt: PracticeAttempt) => {
     await putAttempt(attempt)
     setAttempts((prev) => {
@@ -254,12 +283,15 @@ export function useQuestionBank() {
     ready,
     error,
     questions,
+    /** Includes retired questions still referenced by past attempts. */
+    scoringQuestions: allQuestions,
     attempts,
     countsByTopic,
     addQuestion,
     addQuestions,
     removeQuestion,
     startAttempt,
+    startSimulation,
     saveAttempt,
     loadAttemptBundle,
     removeAttempt,

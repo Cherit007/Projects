@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import * as pdfjs from 'pdfjs-dist'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { TextLayer } from 'pdfjs-dist'
@@ -47,6 +47,8 @@ const clampZoom = (z: number) =>
 
 export function PdfReaderPage() {
   const { docId = '' } = useParams()
+  const [searchParams] = useSearchParams()
+  const linkedPage = Number(searchParams.get('page')) || 0
   const navigate = useNavigate()
   const { user } = useAuth()
   const {
@@ -175,7 +177,7 @@ export function PdfReaderPage() {
         setPdf(doc)
         setPageCount(doc.numPages)
         const restoredSpread = m.spread === 'double' ? 'double' : 'single'
-        let startPage = Math.min(Math.max(1, m.lastPage || 1), doc.numPages)
+        let startPage = Math.min(Math.max(1, linkedPage || m.lastPage || 1), doc.numPages)
         if (restoredSpread === 'double' && startPage % 2 === 0) {
           startPage = Math.max(1, startPage - 1)
         }
@@ -216,7 +218,7 @@ export function PdfReaderPage() {
     return () => {
       cancelled = true
     }
-  }, [docId, loadReader, touchMeta])
+  }, [docId, linkedPage, loadReader, touchMeta])
 
   const flushLocal = useCallback(async () => {
     if (!docId || !metaRef.current || !readyRef.current) return

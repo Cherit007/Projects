@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { CutoffTracker } from '../components/CutoffTracker'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { AfterMockPanel } from '../components/AfterMockPanel'
@@ -341,6 +342,10 @@ export function PrepLab() {
               <li className="muted-line">No mocks logged yet — add your next Oliveboard attempt.</li>
             )}
           </ul>
+          <h3 className="ct-prep-title">
+            Cutoff gap · {EXAMS.find((x) => x.id === mockExam)?.shortName}
+          </h3>
+          <CutoffTracker examId={mockExam} />
         </section>
 
         <section className="prep-panel" id="error-notebook">

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CglPackPanel } from '../components/CglPackPanel'
 import { CglPreferenceRank } from '../components/CglPreferenceRank'
+import { CutoffSummary } from '../components/CutoffTracker'
 import { DailyCheckIn } from '../components/DailyCheckIn'
 import { DeadlinesStrip } from '../components/DeadlinesStrip'
 import { ExamCard } from '../components/ExamCard'
@@ -158,6 +159,8 @@ export function Dashboard() {
         <DailyCheckIn />
         <TodayPlan compact />
       </section>
+
+      <CutoffSummary />
 
       <ExamGroupsPanel />
 
