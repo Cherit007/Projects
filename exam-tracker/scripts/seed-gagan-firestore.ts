@@ -22,11 +22,12 @@ import { createRequire } from 'node:module'
 import { GAGAN_BATCH1_PACKS } from '../src/data/gaganBatch1'
 import { GAGAN_BATCH2_PACKS } from '../src/data/gaganBatch2'
 import { GAGAN_BATCH3_PACKS } from '../src/data/gaganBatch3'
+import { GAGAN_BATCH4_PACKS } from '../src/data/gaganBatch4'
 import type { GaganSeedPack } from '../src/data/gaganBatch1'
 
 const dryRun = process.argv.includes('--dry-run')
 
-type PackWithBatch = GaganSeedPack & { batch: 1 | 2 | 3 }
+type PackWithBatch = GaganSeedPack & { batch: 1 | 2 | 3 | 4 }
 
 function loadServiceAccount(): Record<string, unknown> | null {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON
@@ -79,6 +80,7 @@ async function main() {
     ...GAGAN_BATCH1_PACKS.map((p) => ({ ...p, batch: 1 as const })),
     ...GAGAN_BATCH2_PACKS.map((p) => ({ ...p, batch: 2 as const })),
     ...GAGAN_BATCH3_PACKS.map((p) => ({ ...p, batch: 3 as const })),
+    ...GAGAN_BATCH4_PACKS.map((p) => ({ ...p, batch: 4 as const })),
   ]
   const questions = buildQuestions(packs)
   console.log(

@@ -9,7 +9,7 @@ export type GaganCatalogTopic = {
   topicId: string
   promptPrefix: string
   label: string
-  batch: 1 | 2 | 3
+  batch: 1 | 2 | 3 | 4
 }
 
 export const GAGAN_CATALOG_TOPICS: GaganCatalogTopic[] = [
@@ -191,16 +191,70 @@ export const GAGAN_CATALOG_TOPICS: GaganCatalogTopic[] = [
     label: 'Probability',
     batch: 3,
   },
+  // Batch 4 — Practice King remainder + Concept King Mains
+  {
+    packId: 'gagan-statistics-batch4',
+    topicId: 'qa-statistics',
+    promptPrefix: 'Stat Q',
+    label: 'Statistics',
+    batch: 4,
+  },
+  {
+    packId: 'gagan-chsl-mains-2022-batch4',
+    topicId: 'qa-ssc-mixed',
+    promptPrefix: 'CHSL Q',
+    label: 'CHSL Mains 2022',
+    batch: 4,
+  },
+  {
+    packId: 'gagan-number-system-mains-batch4',
+    topicId: 'qa-number-system',
+    promptPrefix: 'NS Mains Q',
+    label: 'Number System (Mains)',
+    batch: 4,
+  },
+  {
+    packId: 'gagan-simplification-mains-batch4',
+    topicId: 'qa-simplification',
+    promptPrefix: 'Simp Mains Q',
+    label: 'Simplification (Mains)',
+    batch: 4,
+  },
+  {
+    packId: 'gagan-lcm-hcf-mains-batch4',
+    topicId: 'qa-lcm-hcf',
+    promptPrefix: 'LCM Mains Q',
+    label: 'LCM & HCF (Mains)',
+    batch: 4,
+  },
+  {
+    packId: 'gagan-percentage-mains-batch4',
+    topicId: 'qa-percentage',
+    promptPrefix: 'Pct Mains Q',
+    label: 'Percentage (Mains)',
+    batch: 4,
+  },
+  {
+    packId: 'gagan-profit-loss-mains-batch4',
+    topicId: 'qa-profit-loss',
+    promptPrefix: 'P&L Mains Q',
+    label: 'Profit & Loss (Mains)',
+    batch: 4,
+  },
 ]
 
 export const GAGAN_CATALOG_TOPIC_IDS = GAGAN_CATALOG_TOPICS.map((t) => t.topicId)
 
-export const GAGAN_TOPIC_META = new Map(
-  GAGAN_CATALOG_TOPICS.map((t) => [
-    t.topicId,
-    { batch: t.batch, label: t.label } as const,
-  ]),
-)
+/** Prefer the earliest batch label when multiple packs share a topicId. */
+export const GAGAN_TOPIC_META = new Map<
+  string,
+  { batch: 1 | 2 | 3 | 4; label: string }
+>()
+for (const t of GAGAN_CATALOG_TOPICS) {
+  if (!GAGAN_TOPIC_META.has(t.topicId)) {
+    GAGAN_TOPIC_META.set(t.topicId, { batch: t.batch, label: t.label })
+  }
+}
 
 /** Firestore path constants shared by seed script + client. */
 export const GAGAN_CATALOG_ROOT = 'catalog'

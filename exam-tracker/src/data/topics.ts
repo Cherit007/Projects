@@ -262,6 +262,30 @@ export const TOPICS: Topic[] = [
     note: 'Gagan Practice King Ch.25',
   },
   {
+    id: 'qa-statistics',
+    area: 'quant',
+    title: 'Statistics',
+    subtopics: [
+      'Mean / median / mode',
+      'Grouped data mode',
+      'Standard deviation',
+      'Empirical relation Mode = 3Median − 2Mean',
+    ],
+    note: 'Gagan Practice King Batch 4',
+  },
+  {
+    id: 'qa-ssc-mixed',
+    area: 'quant',
+    title: 'SSC Mixed (CHSL / CGL)',
+    subtopics: [
+      'Arithmetic mix',
+      'Algebra & trigonometry',
+      'Mensuration & geometry',
+      'Number system / HCF-LCM',
+    ],
+    note: 'Gagan Practice King Batch 4 · CHSL Mains 2022',
+  },
+  {
     id: 'qa-permutation',
     area: 'quant',
     title: 'Permutation & Combination (legacy)',

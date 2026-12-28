@@ -104,3 +104,14 @@ export const GAGAN_BATCH3_CHAPTERS = [
   'Data Interpretation',
   'Probability',
 ] as const
+
+/** Practice King Ch.26–27 + Concept King ClassNotes Mains (NS→P&L). */
+export const GAGAN_BATCH4_CHAPTERS = [
+  'Statistics',
+  'CHSL Mains 2022',
+  'Number System (Mains)',
+  'Simplification (Mains)',
+  'LCM & HCF (Mains)',
+  'Percentage (Mains)',
+  'Profit & Loss (Mains)',
+] as const
