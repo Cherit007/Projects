@@ -6853,6 +6853,25 @@ html.practice-exam-active .app-shell {
   font-size: 0.9rem;
 }
 
+.ob-ai-explain {
+  margin-top: 0.75rem;
+}
+
+.ob-ai-explain-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0 0 0.35rem;
+}
+
+.ob-ai-explain small {
+  color: #64748b;
+}
+
+.ob-ai-explain-error {
+  color: #b91c1c;
+  margin: 0.4rem 0 0;
+}
+
 .ob-result-body {
   max-width: 720px;
   margin: 2rem auto;
