@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { AiExplain } from '../components/AiExplain'
 import { useQuestionBank } from '../hooks/useQuestionBank'
 import {
   ANSWER_KEYS,
@@ -575,6 +576,11 @@ export function PracticeExamPage() {
                       />
                     </div>
                   )}
+                  <AiExplain
+                    key={currentQ.id}
+                    question={currentQ}
+                    choice={currentState.choice}
+                  />
                 </div>
               )}
 

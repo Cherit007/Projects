@@ -10,6 +10,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "verify:sync": "node scripts/verify-sync.mjs",
+    "test:ai": "npx tsx --test ai-worker/test/worker.test.ts",
     "seed:qbank": "npx tsx scripts/seed-gagan-firestore.ts",
     "seed:qbank:dry": "npx tsx scripts/seed-gagan-firestore.ts --dry-run"
   },
