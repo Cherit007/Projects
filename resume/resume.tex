@@ -1,0 +1,77 @@
+\documentclass[10pt,a4paper,ragged2e,withhyper]{altacv}
+\geometry{left=1.35cm,right=8.15cm,marginparwidth=6.15cm,marginparsep=0.85cm,top=0.95cm,bottom=0.85cm}
+
+\iftutex
+  \setmainfont{Carlito}
+\else
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage[default]{lato}
+\fi
+
+\definecolor{VividPurple}{HTML}{000000}
+\definecolor{SlateGrey}{HTML}{2E2E2E}
+\definecolor{LightGrey}{HTML}{2E2E2E}
+\colorlet{heading}{VividPurple}
+\colorlet{accent}{VividPurple}
+\colorlet{emphasis}{SlateGrey}
+\colorlet{body}{LightGrey}
+\colorlet{name}{VividPurple}
+\colorlet{tagline}{VividPurple}
+\colorlet{headingrule}{VividPurple}
+
+\renewcommand{\cvItemMarker}{{\small\textbullet}}
+\renewcommand{\cvRatingMarker}{\faCircle}
+\renewcommand{\namefont}{\Huge\bfseries}
+\renewcommand{\taglinefont}{\large\bfseries}
+\renewcommand{\personalinfofont}{\footnotesize\bfseries}
+\renewcommand{\cvsectionfont}{\Large\bfseries}
+\renewcommand{\divider}{\textcolor{body!30}{\hdashrule{\linewidth}{0.6pt}{0.5ex}}\vspace{0.35em}}
+
+% Compact helpers used by the sidebar.
+\newcommand{\cvpro}[1]{\textbf{#1}}
+\newcommand{\cvproject}[1]{{\normalsize\color{emphasis}\textbf{#1}\par}\smallskip}
+
+\setlist[itemize]{leftmargin=*,labelsep=0.45em,nosep,itemsep=0.18em,topsep=0.15em,parsep=0pt,partopsep=0pt}
+
+\begin{document}
+\name{Nagoju Cherit Sai}
+\tagline{Software Engineer}
+\personalinfo{%
+  \phone{8328518201}
+  \email{cheritcherry@gmail.com}
+  \location{Hyderabad, Telangana - India}
+  \printinfo{\faLinkedin}{LinkedIn}
+  \github{Cherit007}
+}
+
+\begin{fullwidth}
+\makecvheader
+\end{fullwidth}
+
+\AtBeginEnvironment{itemize}{\small}
+
+\cvsection[page1sidebar]{Experience}
+
+\cvevent{Software Engineer}{\href{https://www.thoughtworks.com/}{Thoughtworks}}{Oct 2025 -- Present}{Hyderabad, India}
+\begin{itemize}
+  \item Building an asynchronous reporting platform for internal librarians to generate \textbf{COUNTER}, \textbf{MARC}, \textbf{KBART}, and related reports, either on a schedule or on demand.
+  \item Designed a burst-traffic architecture on \textbf{AWS Lambda}, \textbf{Step Functions}, and \textbf{ECS tasks} so peak report jobs scale independently and complete without blocking interactive use.
+  \item Implemented production services in \textbf{Python} and \textbf{FastAPI}, applying \textbf{SOLID} principles, clear module boundaries, and reusable workflows across report types.
+  \item Used an \textbf{AI-first software delivery (AIFSD)} approach to design, build, and ship a production-ready platform efficiently, with reviews and operational checks kept in the loop.
+  \item Collaborated with the delivery team on job orchestration, retries, status tracking, and artifact retrieval so scheduled and on-demand runs stay reliable under burst load.
+\end{itemize}
+
+\divider
+
+\cvevent{Software Engineer I \& II}{\href{https://www.sureify.com/}{Sureify}}{July 2022 -- Sept 2025}{Hitech City, Hyderabad}
+\begin{itemize}
+  \item Built event-driven pipelines with \textbf{Amazon SQS}/\textbf{SNS} and modular \textbf{Spring Boot} services using DI, JPA/Hibernate, and layered design.
+  \item Architected core services around domain boundaries, SOLID principles, and consistent API design; reviewed critical changes and mentored developers on test-driven development.
+  \item Mitigated application timeouts caused by a surge in expired \textbf{Redis} keys, improving overall system responsiveness by \textbf{30\%}.
+  \item Integrated \textbf{Okta} with \textbf{AWS Cognito} for auth, and stored environment secrets in \textbf{AWS Parameter Store}.
+  \item Optimized PDF generation with asynchronous queue-based processing, pre-mapped data, and \textbf{S3} storage for instant retrieval.
+  \item Built \textbf{React.js} UI flows and \textbf{Node.js} backend modules, and added \textbf{WebSockets} to monitor session timeouts in real time.
+\end{itemize}
+
+\end{document}
