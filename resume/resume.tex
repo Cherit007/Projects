@@ -68,10 +68,13 @@
   \item Implemented the reporting services in \textbf{Python} and \textbf{FastAPI}, with clear boundaries between \textbf{COUNTER}, \textbf{MARC}, \textbf{KBART}, and related report types.
   \item Applied \textbf{SOLID} principles and design patterns while building the reporting workflows, keeping each report type in its own module.
   \item Used an \textbf{AI-first software delivery (AIFSD)} approach to design, build, and ship the production-ready reporting platform for internal librarians.
+  \item Kept \textbf{COUNTER}, \textbf{MARC}, \textbf{KBART}, and related report generation asynchronous, separate from interactive librarian requests.
   \item Designed a \textbf{RAG} search platform that returns answers with page-level citations, using \textbf{Amazon Bedrock} (Claude), \textbf{BGE-large} embeddings, \textbf{S3}, and \textbf{AWS Fargate}.
   \item Built PDF ingestion with \textbf{unstructured.io} OCR and header-aware chunking, plus checksum-based skips and resumable jobs.
+  \item Grounded each search answer in retrieved chunks and mapped citations back to the source document and page number.
   \item Moved V1 AI-summary search from \textbf{pgvector} to \textbf{OpenSearch} with \textbf{BM25} and \textbf{k-NN} retrieval, and returned direct \textbf{ISBN}, \textbf{ISSN}, or \textbf{DOI} matches without calling the LLM.
   \item Built v3 login on a \textbf{Node.js}/\textbf{TypeScript} service with \textbf{OAuth 2.0}, \textbf{OpenID Connect}, and \textbf{SAML}, issuing \textbf{RS256} tokens.
+  \item Supported institutional \textbf{SAML} login by resolving the identity provider per request and verifying assertion signature, timestamps, and audience.
   \item Stored sessions in \textbf{Valkey}/\textbf{Redis} and verified search API calls with HMAC API keys and \textbf{RS256} JWTs from \textbf{AWS Secrets Manager}.
 \end{itemize}
 

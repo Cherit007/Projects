@@ -18,14 +18,16 @@
 \cvproject{\href{https://github.com/Cherit007/Projects/tree/cursor/update-resume-thoughtworks-0af6/pdf-rag}{PDF RAG Search}}
 \begin{itemize}
 \item \textbf{Stack:} Python, FastAPI, pypdf, sentence-transformers.
-\item Ingests a PDF page by page, embeds the text, and answers questions with a citation to the source page.
+\item Uploads a PDF through FastAPI and extracts the text page by page with pypdf.
+\item Embeds each page chunk with sentence-transformers and returns an answer that cites the source file and page.
 \end{itemize}
 
 \vspace{0.35em}
 \cvproject{\href{https://github.com/Cherit007/SD-projects/tree/order-processing-system-kafka}{Order Processing System}}
 \begin{itemize}
 \item \textbf{Stack:} Node.js, Express.js, GraphQL, Kafka, Docker, MySQL.
-\item Built GraphQL order APIs on MySQL and used Kafka consumers to mark orders completed.
+\item Built a GraphQL API to create orders and look them up by status, with orders stored in MySQL.
+\item Published new orders to Kafka, consumed them to mark orders completed, and emitted a completed-orders event.
 \end{itemize}
 
 \vspace{0.35em}
