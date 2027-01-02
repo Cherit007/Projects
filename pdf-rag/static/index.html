@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PDF RAG Search</title>
+  <style>
+    body { font-family: sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #1f1f1f; }
+    h1 { margin-bottom: 0.25rem; }
+    p { color: #444; }
+    form, section { margin: 1.25rem 0; }
+    input, button, textarea { font: inherit; }
+    textarea { width: 100%; min-height: 5rem; }
+    button { margin-top: 0.5rem; padding: 0.4rem 0.8rem; }
+    pre { white-space: pre-wrap; background: #f4f4f4; padding: 0.8rem; }
+    .citation { margin-top: 0.6rem; }
+  </style>
+</head>
+<body>
+  <h1>PDF RAG Search</h1>
+  <p>Upload a PDF, then ask a question. Answers cite the source page.</p>
+
+  <form id="upload-form">
+    <input id="pdf" type="file" accept="application/pdf" required />
+    <button type="submit">Upload PDF</button>
+  </form>
+  <pre id="upload-status">No PDF uploaded yet.</pre>
+
+  <form id="ask-form">
+    <textarea id="question" placeholder="Ask a question about the PDF" required></textarea>
+    <button type="submit">Ask</button>
+  </form>
+  <section>
+    <pre id="answer">No answer yet.</pre>
+    <div id="citations"></div>
+  </section>
+
+  <script>
+    const uploadStatus = document.getElementById("upload-status");
+    const answerBox = document.getElementById("answer");
+    const citationsBox = document.getElementById("citations");
+
+    document.getElementById("upload-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const file = document.getElementById("pdf").files[0];
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch("/documents", { method: "POST", body });
+      const data = await response.json();
+      uploadStatus.textContent = response.ok
+        ? `Uploaded ${data.filename}: ${data.pages} pages, ${data.chunks} chunks.`
+        : data.detail;
+    });
+
+    document.getElementById("ask-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const question = document.getElementById("question").value;
+      const response = await fetch("/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        answerBox.textContent = data.detail;
+        citationsBox.innerHTML = "";
+        return;
+      }
+      answerBox.textContent = data.answer;
+      citationsBox.innerHTML = data.citations.map((citation) =>
+        `<div class="citation"><strong>${citation.filename}, page ${citation.page}</strong><br>${citation.snippet}</div>`
+      ).join("");
+    });
+  </script>
+</body>
+</html>

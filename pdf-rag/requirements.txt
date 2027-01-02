@@ -1,0 +1,6 @@
+fastapi==0.170.9
+uvicorn==0.58.0
+pypdf==7.4.2
+python-multipart==0.0.37
+numpy==2.6.0
+sentence-transformers==6.3.0
