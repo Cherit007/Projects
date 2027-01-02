@@ -55,11 +55,13 @@
 
 \cvevent{Software Engineer}{\href{https://www.thoughtworks.com/}{Thoughtworks}}{Oct 2025 -- Present}{Hyderabad, India}
 \begin{itemize}
-  \item Building an asynchronous reporting platform for internal librarians to generate \textbf{COUNTER}, \textbf{MARC}, \textbf{KBART}, and related reports, either on a schedule or on demand.
-  \item Designed a burst-traffic architecture on \textbf{AWS Lambda}, \textbf{Step Functions}, and \textbf{ECS tasks} so peak report jobs scale independently and complete without blocking interactive use.
-  \item Implemented production services in \textbf{Python} and \textbf{FastAPI}, applying \textbf{SOLID} principles, clear module boundaries, and reusable workflows across report types.
-  \item Used an \textbf{AI-first software delivery (AIFSD)} approach to design, build, and ship a production-ready platform efficiently, with reviews and operational checks kept in the loop.
-  \item Collaborated with the delivery team on job orchestration, retries, status tracking, and artifact retrieval so scheduled and on-demand runs stay reliable under burst load.
+  \item Building an asynchronous reporting platform for internal librarians to generate \textbf{COUNTER}, \textbf{MARC}, \textbf{KBART}, and related reports on a schedule or on demand.
+  \item Designed burst-traffic report generation on \textbf{AWS Lambda}, \textbf{Step Functions}, and \textbf{ECS}, with \textbf{Python}/\textbf{FastAPI} services, \textbf{SOLID} design, and an \textbf{AIFSD} delivery approach.
+  \item Added retries, job-status tracking, and artifact retrieval so scheduled and on-demand report runs stay reliable under burst load.
+  \item Designed a \textbf{RAG} search platform that answers from PDF collections and returns page-level citations, using \textbf{Amazon Bedrock} (Claude), \textbf{BGE-large} embeddings, \textbf{S3}, and services on \textbf{AWS Fargate}.
+  \item Built event-driven ingestion that parses PDFs with \textbf{unstructured.io} OCR, converts layout to Markdown with page markers, and stores header-aware chunks with content ID, page number, and section hierarchy.
+  \item Extended the V1 AI-summary search from \textbf{pgvector} to \textbf{OpenSearch}, combining \textbf{BM25} keyword search with \textbf{k-NN} retrieval over the same BGE embeddings.
+  \item Made ingestion idempotent and resumable with PDF checksums and staged job status, and added an ISBN/ISSN/DOI lookup that returns a direct match without calling the LLM.
 \end{itemize}
 
 \divider
