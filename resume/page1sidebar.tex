@@ -7,29 +7,27 @@
 \item \cvpro{Languages:} Java, Python, JavaScript, TypeScript, Go, C++.
 \item \cvpro{Backend:} Spring Boot, FastAPI, Node.js, TypeScript, Express.js, GraphQL.
 \item \cvpro{Auth:} OAuth 2.0, OIDC, SAML, JWT, API keys.
-\item \cvpro{Cloud \& Data:} AWS (Lambda, Step Functions, ECS, Fargate, SQS, SNS, S3, Bedrock), OpenSearch, pgvector, Kafka, Redis, Postgres.
+\item \cvpro{Cloud \& Data:} AWS (Lambda, Step Functions, ECS, Fargate, SQS, SNS, S3, Bedrock, Secrets Manager), OpenSearch, pgvector, Kafka, Redis, Valkey, Postgres, MySQL, MongoDB.
 \item \cvpro{AI \& Search:} RAG, LangChain, BGE embeddings, unstructured.io, hybrid BM25 + k-NN retrieval.
 \item \cvpro{Frontend \& Tools:} React.js, Redux, Docker, Git, Nginx, HTML, CSS.
 \item \cvpro{Practices:} Microservices, Event-Driven Architecture, Clean Architecture, SOLID.
 \end{itemize}
 
 \cvsection{Projects}
-\cvproject{\href{https://github.com/Cherit007/MindScribe}{Article Publishing Website}}
-\begin{itemize}
-\item \textbf{Stack:} Java Spring Boot, Python, React.js, MongoDB, Elasticsearch, Flask, Docker, GPT-3.5.
-\item Built Spring Boot services for user management and content workflows, and containerized Python microservices with Docker for AWS deployment.
-\end{itemize}
-\smallskip
+\vspace{0.2em}
 \cvproject{\href{https://github.com/Cherit007/SD-projects/tree/order-processing-system-kafka}{Order Processing System}}
 \begin{itemize}
 \item \textbf{Stack:} Node.js, Express.js, GraphQL, Kafka, Docker, MySQL.
-\item Implemented an event-driven order lifecycle covering creation, payment processing, and inventory updates.
+\item Built a GraphQL API to create orders and look them up by status, with orders stored in MySQL.
+\item Published new orders to Kafka, consumed them to mark orders completed, and emitted a completed-orders event.
+\item Ran Kafka and MySQL with Docker Compose for local event-driven processing.
 \end{itemize}
 
+\vspace{0.7em}
 \cvsection{Achievements}
 \smallskip
 \begin{itemize}
 \item Won an internal Sureify hackathon for best design and demo.
-\item Received client appreciation for delivery quality and contribution.
+\item Earned client appreciation for outstanding performance and contribution.
 \item Solved 500+ coding problems on \href{https://leetcode.com/u/Cherit/}{LeetCode}, \href{https://www.hackerrank.com/profile/cheritcherry}{HackerRank}, and \href{https://auth.geeksforgeeks.org/user/cherithsai/practice}{GeeksforGeeks}.
 \end{itemize}
