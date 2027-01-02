@@ -34,15 +34,20 @@
 
 \setlist[itemize]{leftmargin=*,labelsep=0.45em,nosep,itemsep=0.18em,topsep=0.15em,parsep=0pt,partopsep=0pt}
 
+% AltaCV hides links at begin document; restore colored labeled links after that.
+\AddToHook{begindocument/before}{%
+  \hypersetup{colorlinks=true,urlcolor=blue,linkcolor=blue,citecolor=blue,filecolor=blue}%
+}
+
 \begin{document}
 \name{Nagoju Cherit Sai}
-\tagline{Software Engineer}
+\tagline{Software Engineer 2}
 \personalinfo{%
   \phone{8328518201}
   \email{cheritcherry@gmail.com}
   \location{Hyderabad, Telangana - India}
-  \printinfo{\faLinkedin}{LinkedIn}
-  \github{Cherit007}
+  \printinfo{\faLinkedin}{LinkedIn}[https://www.linkedin.com/in/cherit-sai-nagoju-49893b1a8]
+  \printinfo{\faGithub}{GitHub}[https://github.com/Cherit007]
 }
 
 \begin{fullwidth}
@@ -53,20 +58,19 @@
 
 \cvsection[page1sidebar]{Experience}
 
-\cvevent{Software Engineer}{\href{https://www.thoughtworks.com/}{Thoughtworks}}{Oct 2025 -- Present}{Hyderabad, India}
+\cvevent{Software Engineer 2}{\href{https://www.thoughtworks.com/}{Thoughtworks}}{Oct 2025 -- Present}{Hyderabad, India}
 \begin{itemize}
-  \item Building an asynchronous reporting platform for internal librarians to generate \textbf{COUNTER}, \textbf{MARC}, \textbf{KBART}, and related reports on a schedule or on demand.
-  \item Designed burst-traffic report generation on \textbf{AWS Lambda}, \textbf{Step Functions}, and \textbf{ECS}, with \textbf{Python}/\textbf{FastAPI} services, \textbf{SOLID} design, and an \textbf{AIFSD} delivery approach.
-  \item Added retries, job-status tracking, and artifact retrieval so scheduled and on-demand report runs stay reliable under burst load.
-  \item Designed a \textbf{RAG} search platform that answers from PDF collections and returns page-level citations, using \textbf{Amazon Bedrock} (Claude), \textbf{BGE-large} embeddings, \textbf{S3}, and services on \textbf{AWS Fargate}.
-  \item Built event-driven ingestion that parses PDFs with \textbf{unstructured.io} OCR, converts layout to Markdown with page markers, and stores header-aware chunks with content ID, page number, and section hierarchy.
-  \item Extended the V1 AI-summary search from \textbf{pgvector} to \textbf{OpenSearch}, combining \textbf{BM25} keyword search with \textbf{k-NN} retrieval over the same BGE embeddings.
+  \item Building an asynchronous reporting platform for internal librarians to generate \textbf{COUNTER}, \textbf{MARC}, \textbf{KBART}, and related reports on a schedule or on demand, using \textbf{AWS Lambda}, \textbf{Step Functions}, \textbf{ECS}, and \textbf{Python}/\textbf{FastAPI}.
+  \item Designed a \textbf{RAG} search platform that answers from PDF collections and returns page-level citations, using \textbf{Amazon Bedrock} (Claude), \textbf{BGE-large} embeddings, \textbf{S3}, and \textbf{AWS Fargate}.
+  \item Built event-driven ingestion with \textbf{unstructured.io} OCR, page-aware Markdown chunking, and a move of V1 AI-summary search from \textbf{pgvector} to \textbf{OpenSearch} with \textbf{BM25} and \textbf{k-NN} retrieval.
   \item Made ingestion idempotent and resumable with PDF checksums and staged job status, and added an ISBN/ISSN/DOI lookup that returns a direct match without calling the LLM.
+  \item Built v3 login on a \textbf{Node.js}/\textbf{TypeScript} service with \textbf{OAuth 2.0}, \textbf{OpenID Connect}, and \textbf{SAML}, issuing \textbf{RS256} access, ID, and refresh tokens.
+  \item Stored sessions and refresh-token revocation in \textbf{Valkey}/\textbf{Redis}, rotated refresh tokens so a replay fails, and verified search API calls with HMAC API keys and \textbf{RS256} JWTs using a public key from \textbf{AWS Secrets Manager}.
 \end{itemize}
 
 \divider
 
-\cvevent{Software Engineer I \& II}{\href{https://www.sureify.com/}{Sureify}}{July 2022 -- Sept 2025}{Hitech City, Hyderabad}
+\cvevent{Software Engineer I \& II}{\href{https://www.sureify.com/}{Sureify}}{July 2022 -- Oct 2025}{Hitech City, Hyderabad}
 \begin{itemize}
   \item Built event-driven pipelines with \textbf{Amazon SQS}/\textbf{SNS} and modular \textbf{Spring Boot} services using DI, JPA/Hibernate, and layered design.
   \item Architected core services around domain boundaries, SOLID principles, and consistent API design; reviewed critical changes and mentored developers on test-driven development.
